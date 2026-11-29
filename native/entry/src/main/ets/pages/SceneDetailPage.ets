@@ -190,14 +190,22 @@ struct SceneDetailPage {
     return t.length >= 16 ? t.substring(0, 16) : t
   }
 
-  /** ISO 时间（created_at/updated_at）转成简短可读格式 */
+  /** ISO 时间（created_at/updated_at）是 UTC，转成本地时区的简短格式 */
   private isoText(t: string): string {
     if (t === undefined || t.length < 10) {
       return '—'
     }
-    const d: string = t.substring(0, 10)
-    const tm: string = t.length >= 19 ? (' ' + t.substring(11, 19)) : ''
-    return d + tm
+    const d: Date = new Date(t)
+    const ms: number = d.getTime()
+    if (isNaN(ms)) {
+      // 不是合法 ISO：退回原串截取，至少不显示 '—'
+      const fallbackDate: string = t.substring(0, 10)
+      const fallbackTime: string = t.length >= 19 ? (' ' + t.substring(11, 19)) : ''
+      return fallbackDate + fallbackTime
+    }
+    const pad = (n: number): string => n < 10 ? '0' + n.toString() : n.toString()
+    return d.getFullYear().toString() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) +
+      ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes())
   }
 
   /** 字幕类型：如 "srt · ass"，无字幕返回 '—' */

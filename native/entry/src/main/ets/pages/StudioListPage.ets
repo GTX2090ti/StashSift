@@ -135,18 +135,23 @@ struct StudioListPage {
   private async pullRefresh(): Promise<void> {
     if (this.loading) {
       this.refreshing = false
+      this.say('正在加载，请稍后再下拉')
       return
     }
-    await this.softRefresh()
+    const ok: boolean = await this.softRefresh()
     this.refreshing = false
+    if (!ok) {
+      this.say('刷新失败，已保留当前内容')
+    }
   }
 
-  /** 只重拉已加载的页并原地替换，保住滚动位置 */
-  private async softRefresh(): Promise<void> {
+  /** 只重拉已加载的页并原地替换，保住滚动位置；返回是否成功 */
+  private async softRefresh(): Promise<boolean> {
     if (this.loading) {
-      return
+      return false
     }
     this.loading = true
+    let ok: boolean = false
     try {
       const api = new StashApi(AppSettings.instance.baseUrl, AppSettings.instance.apiKey)
       const so: SortOption = STUDIO_SORTS[this.sortIndex]
@@ -170,10 +175,13 @@ struct StudioListPage {
       this.items = out
       this.hasMore = full
       this.page = fetched + 1
+      ok = true
     } catch (e) {
       console.error('[StudioListPage] softRefresh ' + (e as Error).message)
+      this.say('刷新失败：' + (e as Error).message)
     }
     this.loading = false
+    return ok
   }
 
   /** 系统深浅色变化时即时跟随 */

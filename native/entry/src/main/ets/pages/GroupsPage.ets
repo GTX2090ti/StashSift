@@ -242,18 +242,23 @@ struct GroupsPage {
   private async pullRefresh(): Promise<void> {
     if (this.loading) {
       this.refreshing = false
+      this.say('正在加载，请稍后再下拉')
       return
     }
-    await this.softRefresh()
+    const ok: boolean = await this.softRefresh()
     this.refreshing = false
+    if (!ok) {
+      this.say('刷新失败，已保留当前内容')
+    }
   }
 
-  /** 只重拉已加载的页并原地替换，保住滚动位置 */
-  private async softRefresh(): Promise<void> {
+  /** 只重拉已加载的页并原地替换，保住滚动位置；返回是否成功 */
+  private async softRefresh(): Promise<boolean> {
     if (this.loading) {
-      return
+      return false
     }
     this.loading = true
+    let ok: boolean = false
     try {
       const so: SortOption = GROUP_SORTS[this.sortIndex]
       const dir: string = this.sortDir.length > 0 ? this.sortDir : so.dir
@@ -275,10 +280,13 @@ struct GroupsPage {
       this.items = out
       this.hasMore = full
       this.page = fetched + 1
+      ok = true
     } catch (e) {
       console.error('[GroupsPage] softRefresh ' + (e as Error).message)
+      this.say('刷新失败：' + (e as Error).message)
     }
     this.loading = false
+    return ok
   }
   /** 返回本页时刷新主题（设置页切换外观后立即生效） */
   onPageShow(): void {

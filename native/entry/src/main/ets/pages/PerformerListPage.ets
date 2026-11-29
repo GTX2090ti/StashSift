@@ -380,7 +380,7 @@ struct PerformerListPage {
             GridItem() {
               this.avatarCard(p)
             }
-          }, (p: Performer) => p.id + '|' + p.image_path)
+          }, (p: Performer) => p.id)
 
           if (this.loading) {
             GridItem() {

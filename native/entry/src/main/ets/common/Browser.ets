@@ -13,7 +13,9 @@ export async function openInBrowser(ctx: common.UIAbilityContext, url: string): 
   if (uri.length === 0) {
     return false
   }
-  if (!uri.startsWith('http://') && !uri.startsWith('https://')) {
+  // 协议判断要忽略大小写：HTTP:// 也是合法 URL，别拼成 https://HTTP://…
+  const lower: string = uri.toLowerCase()
+  if (!lower.startsWith('http://') && !lower.startsWith('https://')) {
     uri = 'https://' + uri
   }
   const want: Want = {

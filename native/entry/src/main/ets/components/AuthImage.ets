@@ -9,47 +9,152 @@ import { image } from '@kit.ImageKit'
 import { BusinessError } from '@kit.BasicServicesKit'
 import { AppSettings } from '../settings/AppSettings'
 
+/**
+ * 缓存条目：一张被实例共用的像素图 + 引用计数。
+ * 多个 AuthImage 可能指向同一个 URL（详情页头像卡和垫底大图就是这样），
+ * 所以像素图只能在最后一个使用者归还后才 release。
+ */
+class PixelEntry {
+  readonly url: string
+  readonly pm: image.PixelMap
+  refs: number = 0
+  retired: boolean = false
+
+  constructor(url: string, pm: image.PixelMap) {
+    this.url = url
+    this.pm = pm
+  }
+}
+
 /** 全局像素图缓存（按 URL，最多 120 张） */
 class PixelCache {
   private static instance: PixelCache = new PixelCache()
-  private map: Map<string, image.PixelMap> = new Map<string, image.PixelMap>()
+  private map: Map<string, PixelEntry> = new Map<string, PixelEntry>()
+  private inflight: Map<string, Promise<image.PixelMap | null>> = new Map<string, Promise<image.PixelMap | null>>()
   private max: number = 120
 
   static get(): PixelCache {
     return PixelCache.instance
   }
 
-  get(url: string): image.PixelMap | undefined {
-    return this.map.get(url)
+  /** 命中缓存并占一份引用；已退役的条目不算命中 */
+  acquire(url: string): PixelEntry | undefined {
+    const e: PixelEntry | undefined = this.map.get(url)
+    if (e === undefined || e.retired) {
+      return undefined
+    }
+    e.refs = e.refs + 1
+    return e
   }
 
-  put(url: string, pm: image.PixelMap): void {
+  /** 归还一份引用：还有别人拿着就不动，最后一个走且已退役才真正 release */
+  release(entry: PixelEntry): void {
+    if (entry.refs > 0) {
+      entry.refs = entry.refs - 1
+    }
+    if (entry.refs === 0 && entry.retired) {
+      entry.pm.release()
+    }
+  }
+
+  /**
+   * 退役：把条目从查找表摘掉，下次取这个 URL 会重新下载。
+   * 但正被渲染的旧图仍然有效 —— 等它最后一个使用者 release 时才释放内存。
+   */
+  retire(url: string): void {
+    const e: PixelEntry | undefined = this.map.get(url)
+    if (e === undefined) {
+      return
+    }
+    this.map.delete(url)
+    e.retired = true
+    if (e.refs === 0) {
+      e.pm.release()
+    }
+  }
+
+  /** 登记新下载的图（refs 由调用 obtain 的实例占） */
+  private store(url: string, pm: image.PixelMap): PixelEntry {
     if (this.map.size >= this.max) {
+      // 超限时退役最旧一张：被引用中的图不会因此失效
       const first: string | undefined = this.map.keys().next().value
       if (first !== undefined) {
-        const old: image.PixelMap | undefined = this.map.get(first)
-        if (old !== undefined) {
-          old.release()
-        }
-        this.map.delete(first)
+        this.retire(first)
       }
     }
-    this.map.set(url, pm)
+    const entry: PixelEntry = new PixelEntry(url, pm)
+    this.map.set(url, entry)
+    return entry
   }
 
-  clear(): void {
-    this.map.forEach((pm: image.PixelMap) => {
+  /**
+   * 取图：force=true 表示绕过缓存重新下载（旧图对正在渲染的实例仍然有效）。
+   * 同一 URL 的并发请求合流成一次下载。
+   */
+  async obtain(url: string, apiKey: string, force: boolean): Promise<PixelEntry | null> {
+    if (url.length === 0) {
+      return null
+    }
+    if (force) {
+      this.retire(url)
+    }
+    const hit: PixelEntry | undefined = this.acquire(url)
+    if (hit !== undefined) {
+      return hit
+    }
+    let task: Promise<image.PixelMap | null> | undefined = this.inflight.get(url)
+    if (task === undefined) {
+      task = this.download(url, apiKey)
+      this.inflight.set(url, task)
+      const started: Promise<image.PixelMap | null> = task
+      started.then(() => {
+        if (this.inflight.get(url) === started) {
+          this.inflight.delete(url)
+        }
+      }).catch(() => {
+        if (this.inflight.get(url) === started) {
+          this.inflight.delete(url)
+        }
+      })
+    }
+    const pm: image.PixelMap | null = await task
+    if (pm === null) {
+      return null
+    }
+    let entry: PixelEntry | undefined = this.map.get(url)
+    if (entry === undefined) {
+      entry = this.store(url, pm)
+    } else if (entry.pm !== pm) {
+      // 等待期间别人已经换了一张，这张多余的自己收掉
       pm.release()
-    })
-    this.map.clear()
+    }
+    entry.refs = entry.refs + 1
+    return entry
   }
 
-  /** 丢弃某个 URL 的旧缓存，强制下次重新下载 */
-  remove(url: string): void {
-    const old: image.PixelMap | undefined = this.map.get(url)
-    if (old !== undefined) {
-      old.release()
-      this.map.delete(url)
+  /** 真正发请求 + 解码；不加缓存，由 obtain 统一登记 */
+  private async download(url: string, apiKey: string): Promise<image.PixelMap | null> {
+    const req = http.createHttp()
+    try {
+      const resp: http.HttpResponse = await req.request(url, {
+        method: http.RequestMethod.GET,
+        header: { 'ApiKey': apiKey },
+        expectDataType: http.HttpDataType.ARRAY_BUFFER,
+        connectTimeout: 15000,
+        readTimeout: 20000
+      })
+      if (resp.responseCode !== 200) {
+        return null
+      }
+      const buf: ArrayBuffer = resp.result as ArrayBuffer
+      const src: image.ImageSource = image.createImageSource(buf)
+      const pm: image.PixelMap = await src.createPixelMap()
+      return pm
+    } catch (e) {
+      console.error('[AuthImage] load failed: ' + (e as BusinessError).message)
+      return null
+    } finally {
+      req.destroy()
     }
   }
 }
@@ -93,41 +198,19 @@ export function rewriteImage(raw: string, base: string): string {
   return out
 }
 
-/** 取图片像素图（带缓存） */
+/**
+ * 取图片像素图（带缓存）。只给一次性用途，组件请直接用 AuthImage ——
+ * 它会按组件生命周期持有 / 归还引用。
+ */
 export async function loadPixel(url: string, apiKey: string, force: boolean = false): Promise<image.PixelMap | null> {
-  if (url.length === 0) {
+  const entry: PixelEntry | null = await PixelCache.get().obtain(url, apiKey, force)
+  if (entry === null) {
     return null
   }
-  if (force) {
-    PixelCache.get().remove(url)
-  }
-  const cached: image.PixelMap | undefined = PixelCache.get().get(url)
-  if (cached !== undefined) {
-    return cached
-  }
-  const req = http.createHttp()
-  try {
-    const resp: http.HttpResponse = await req.request(url, {
-      method: http.RequestMethod.GET,
-      header: { 'ApiKey': apiKey },
-      expectDataType: http.HttpDataType.ARRAY_BUFFER,
-      connectTimeout: 15000,
-      readTimeout: 20000
-    })
-    if (resp.responseCode !== 200) {
-      return null
-    }
-    const buf: ArrayBuffer = resp.result as ArrayBuffer
-    const src: image.ImageSource = image.createImageSource(buf)
-    const pm: image.PixelMap = await src.createPixelMap()
-    PixelCache.get().put(url, pm)
-    return pm
-  } catch (e) {
-    console.error('[AuthImage] load failed: ' + (e as BusinessError).message)
-    return null
-  } finally {
-    req.destroy()
-  }
+  const pm: image.PixelMap = entry.pm
+  // 只是借用一下像素图，立刻把引用还回去（缓存仍持有这张图）
+  PixelCache.get().release(entry)
+  return pm
 }
 
 /**
@@ -140,17 +223,30 @@ export struct AuthImage {
   @Prop @Watch('onPathChanged') rawPath: string = ''
   @State pm: image.PixelMap | undefined = undefined
   @State loaded: boolean = false
-  /** 全局数据版本：任意写回（刮削/编辑/合并）都会 bump，用它强制刷新头像缓存 */
+  /** 全局数据版本：任意写回（刮削/编辑/合并）都会 bump，用它刷新头像缓存 */
   @StorageProp('sceneVersion') @Watch('onDataChanged') dataVersion: number = 0
+  /** 当前持有的缓存条目；组件销毁时归还，避免把别人在用的图 release 掉 */
+  private held: PixelEntry | undefined = undefined
+  /** 请求序号：地址/版本连续变化时只认最后一次结果，避免旧图盖新图 */
+  private seq: number = 0
 
   aboutToAppear(): void {
     this.fetch(false)
   }
 
+  aboutToDisappear(): void {
+    this.seq = this.seq + 1
+    const old: PixelEntry | undefined = this.held
+    this.held = undefined
+    if (old !== undefined) {
+      PixelCache.get().release(old)
+    }
+  }
+
   onPathChanged(): void {
     this.pm = undefined
     this.loaded = false
-    this.fetch(true)
+    this.fetch(false)
   }
 
   /** 数据写回后重新拉图：绕过 URL 缓存，避免同名 ?t= 命中旧像素图 */
@@ -158,8 +254,6 @@ export struct AuthImage {
     if (this.rawPath.length === 0) {
       return
     }
-    this.pm = undefined
-    this.loaded = false
     this.fetch(true)
   }
 
@@ -168,16 +262,33 @@ export struct AuthImage {
   }
 
   private async fetch(force: boolean): Promise<void> {
-    if (this.rawPath.length === 0) {
+    const path: string = this.rawPath
+    if (path.length === 0) {
       this.loaded = true
       return
     }
-    const url: string = rewriteImage(this.rawPath, AppSettings.instance.baseUrl)
-    const out: image.PixelMap | null = await loadPixel(url, AppSettings.instance.apiKey, force)
-    if (out !== null) {
-      this.pm = out
+    const seq: number = this.seq + 1
+    this.seq = seq
+    const url: string = rewriteImage(path, AppSettings.instance.baseUrl)
+    const entry: PixelEntry | null = await PixelCache.get().obtain(url, AppSettings.instance.apiKey, force)
+    // 期间又发起了新请求或组件已销毁：这次结果没人要，归还引用
+    if (seq !== this.seq) {
+      if (entry !== null) {
+        PixelCache.get().release(entry)
+      }
+      return
     }
+    if (entry === null) {
+      this.loaded = true
+      return
+    }
+    const old: PixelEntry | undefined = this.held
+    this.held = entry
+    this.pm = entry.pm
     this.loaded = true
+    if (old !== undefined && old !== entry) {
+      PixelCache.get().release(old)
+    }
   }
 
   /** 安全模式：全局模糊成人图像 */

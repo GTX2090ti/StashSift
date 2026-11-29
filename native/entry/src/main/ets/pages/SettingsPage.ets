@@ -27,13 +27,16 @@ struct SettingsPage {
   @State bd: GlassBackdrop = currentBackdrop()
   @State versionName: string = ''
   @State versionCode: number = 0
-  private readonly githubUrl: string = 'https://github.com/GTX2090ti/StashScrubber-Harmony'
+  private readonly githubUrl: string = 'https://github.com/GTX2090ti/StashSift'
 
   aboutToAppear(): void {
     bundleManager.getBundleInfoForSelf(bundleManager.BundleFlag.GET_BUNDLE_INFO_WITH_APPLICATION)
       .then((info: bundleManager.BundleInfo) => {
         this.versionName = info.versionName
         this.versionCode = info.versionCode
+      })
+      .catch((e: Error) => {
+        console.error('[SettingsPage] getBundleInfoForSelf failed: ' + e.message)
       })
     this.appearance = AppSettings.instance.appearance
     this.safeMode = AppSettings.instance.safeMode
@@ -393,7 +396,7 @@ struct SettingsPage {
                 SymbolGlyph($r('sys.symbol.info_circle'))
                   .fontSize(22).fontColor([this.theme.brandColor]).margin({ right: 12 })
                 Column() {
-                  Text('StashGo').fontSize(14).fontColor(this.theme.textPrimary)
+                  Text('StashSift').fontSize(14).fontColor(this.theme.textPrimary)
                   Text('Stash 媒体库的鸿蒙原生客户端')
                     .fontSize(12).fontColor(this.theme.textSecondary).margin({ top: 2 })
                 }

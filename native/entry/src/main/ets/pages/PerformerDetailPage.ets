@@ -51,7 +51,6 @@ struct PerformerDetailPage {
   /** 参演短片搜索（服务端 q 过滤，不是本地筛已加载的页） */
   @State searchMode: boolean = false
   @State keyword: string = ''
-  @State lastUrl: string = ''
   @State theme: GlassTheme = currentGlassTheme()
   @State bd: GlassBackdrop = currentBackdrop()
   @StorageProp('winWidthVp') winW: number = 360
@@ -1524,10 +1523,10 @@ struct PerformerDetailPage {
     .backgroundEffect({ radius: 24, saturation: 1.35 })
   }
 
-  /** 两位国家代码 → 国旗 emoji + 中文名称 */
+  /** 两位国家代码 → 国旗 emoji + 中文名称（只认 A-Z 两位，其他值回退纯文本） */
   private countryChip(code: string): string {
     const c: string = code.trim().toUpperCase()
-    if (c.length !== 2) {
+    if (!/^[A-Z]{2}$/.test(c)) {
       return countryText(code)
     }
     const a: number = c.charCodeAt(0) - 65 + 0x1F1E6

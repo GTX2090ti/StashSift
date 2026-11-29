@@ -1626,6 +1626,12 @@ export class StashApi {
       if (buf === undefined || buf === null || buf.byteLength === 0) {
         return ''
       }
+      // 大图转 base64 会膨胀约 33%，再叠进 GraphQL body 容易顶满 60s 超时甚至 OOM：
+      // 超过 8MB 就不转，返回空串让调用方降级成直链（由服务端去下载）
+      if (buf.byteLength > 8 * 1024 * 1024) {
+        console.warn('[StashApi] image too large for base64: ' + buf.byteLength.toString())
+        return ''
+      }
       const hs: Record<string, string> = resp.header as Record<string, string>
       const up: string | undefined = hs['Content-Type']
       const lo: string | undefined = hs['content-type']

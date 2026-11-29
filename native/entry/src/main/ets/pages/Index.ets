@@ -1,5 +1,5 @@
 /**
- * LiquidGlass Demo — 主页面（API 26）
+ * StashSift — 主页面（API 26）
  *
  * 演示：
  * - 顶部玻璃导航栏（沉浸式，内容穿透）
