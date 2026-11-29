@@ -19,7 +19,7 @@ import { L10n } from '../settings/L10n'
 import { openInBrowser } from '../common/Browser'
 import {
   MetadataOption, COUNTRIES, HAIR_COLORS, EYE_COLORS, BREAST_TYPES, ETHNICITIES,
-  countryText, hairColorText, eyeColorText, breastTypeText, ethnicityText, optionsWithCurrent
+  countryText, hairColorText, eyeColorText, breastTypeText, ethnicityText, optionsWithCurrent, CLEAR_VALUE
 } from '../common/PerformerMetadata'
 
 /** 性别可选项（value 为空 = 不修改） */
@@ -360,24 +360,34 @@ struct PerformerDetailPage {
     return current.length > 0 ? current : '请选择'
   }
 
+  /**
+ * 枚举字段的标题行 + 清空入口。
+ * 注意：清空只改状态，字段本体必须内联绑定 this.editXxx，
+ * 不能走 @Builder 按值传参（参数变化不会触发 builder 内重绘）。
+ */
   @Builder
-  selectField(title: string, options: MetadataOption[], current: string,
-    onPick: (value: string) => void) {
-    this.fieldLabel(title)
-    Select(options.map((o: MetadataOption): SelectOption => ({ value: o.label })))
-      .value(this.selectedLabel(options, current))
-      .font({ size: 13 })
-      .fontColor(this.theme.textPrimary)
-      .selectedOptionFontColor(this.theme.textPrimary)
-      .optionFontColor(this.theme.textPrimary)
-      .selectedOptionBgColor(this.theme.chipBg)
-      .optionBgColor(this.theme.cardBg)
-      .backgroundColor(this.theme.chipBg)
-      .borderRadius(RADIUS_CHIP)
-      .height(40).width('100%').margin({ top: 4 })
-      .onSelect((index: number) => {
-        onPick(options[index].value)
-      })
+  clearRow(title: string, onClear: () => void) {
+    Row() {
+      Text(title).fontSize(11).fontColor(this.theme.textSecondary).layoutWeight(1)
+      Text('清空')
+        .fontSize(11)
+        .fontColor(this.theme.brandColor)
+        .padding({ left: 10, right: 2, top: 2, bottom: 2 })
+        .onClick(() => {
+          onClear()
+        })
+    }
+    .width('100%')
+    .margin({ top: GAP_S })
+  }
+
+  /** Select 选中项 → 原始值（选项列表随当前值变化，按 index 取可能越界） */
+  private optionValueAt(options: MetadataOption[], current: string, index: number): string {
+    const opts: MetadataOption[] = optionsWithCurrent(options, current)
+    if (index >= 0 && index < opts.length) {
+      return opts[index].value
+    }
+    return current
   }
 
   /* ---------------- 编辑资料 ---------------- */
@@ -849,24 +859,80 @@ struct PerformerDetailPage {
           this.editDeathDate = v
         })
 
-      this.selectField('国家 / 地区', optionsWithCurrent(COUNTRIES, this.editCountry),
-        this.editCountry, (v: string) => {
-          this.editCountry = v
+      this.clearRow('国家 / 地区', () => {
+        this.editCountry = CLEAR_VALUE
+      })
+      Select(optionsWithCurrent(COUNTRIES, this.editCountry)
+        .map((o: MetadataOption): SelectOption => ({ value: o.label })))
+        .value(this.selectedLabel(optionsWithCurrent(COUNTRIES, this.editCountry), this.editCountry))
+        .font({ size: 13 })
+        .fontColor(this.theme.textPrimary)
+        .selectedOptionFontColor(this.theme.textPrimary)
+        .optionFontColor(this.theme.textPrimary)
+        .selectedOptionBgColor(this.theme.chipBg)
+        .optionBgColor(this.theme.cardBg)
+        .backgroundColor(this.theme.chipBg)
+        .borderRadius(RADIUS_CHIP)
+        .height(40).width('100%').margin({ top: 4 })
+        .onSelect((index: number) => {
+          this.editCountry = this.optionValueAt(COUNTRIES, this.editCountry, index)
         })
 
-      this.selectField('种族', optionsWithCurrent(ETHNICITIES, this.editEthnicity),
-        this.editEthnicity, (v: string) => {
-          this.editEthnicity = v
+      this.clearRow('种族', () => {
+        this.editEthnicity = CLEAR_VALUE
+      })
+      Select(optionsWithCurrent(ETHNICITIES, this.editEthnicity)
+        .map((o: MetadataOption): SelectOption => ({ value: o.label })))
+        .value(this.selectedLabel(optionsWithCurrent(ETHNICITIES, this.editEthnicity), this.editEthnicity))
+        .font({ size: 13 })
+        .fontColor(this.theme.textPrimary)
+        .selectedOptionFontColor(this.theme.textPrimary)
+        .optionFontColor(this.theme.textPrimary)
+        .selectedOptionBgColor(this.theme.chipBg)
+        .optionBgColor(this.theme.cardBg)
+        .backgroundColor(this.theme.chipBg)
+        .borderRadius(RADIUS_CHIP)
+        .height(40).width('100%').margin({ top: 4 })
+        .onSelect((index: number) => {
+          this.editEthnicity = this.optionValueAt(ETHNICITIES, this.editEthnicity, index)
         })
 
-      this.selectField('发色', optionsWithCurrent(HAIR_COLORS, this.editHair),
-        this.editHair, (v: string) => {
-          this.editHair = v
+      this.clearRow('发色', () => {
+        this.editHair = CLEAR_VALUE
+      })
+      Select(optionsWithCurrent(HAIR_COLORS, this.editHair)
+        .map((o: MetadataOption): SelectOption => ({ value: o.label })))
+        .value(this.selectedLabel(optionsWithCurrent(HAIR_COLORS, this.editHair), this.editHair))
+        .font({ size: 13 })
+        .fontColor(this.theme.textPrimary)
+        .selectedOptionFontColor(this.theme.textPrimary)
+        .optionFontColor(this.theme.textPrimary)
+        .selectedOptionBgColor(this.theme.chipBg)
+        .optionBgColor(this.theme.cardBg)
+        .backgroundColor(this.theme.chipBg)
+        .borderRadius(RADIUS_CHIP)
+        .height(40).width('100%').margin({ top: 4 })
+        .onSelect((index: number) => {
+          this.editHair = this.optionValueAt(HAIR_COLORS, this.editHair, index)
         })
 
-      this.selectField('瞳色', optionsWithCurrent(EYE_COLORS, this.editEye),
-        this.editEye, (v: string) => {
-          this.editEye = v
+      this.clearRow('瞳色', () => {
+        this.editEye = CLEAR_VALUE
+      })
+      Select(optionsWithCurrent(EYE_COLORS, this.editEye)
+        .map((o: MetadataOption): SelectOption => ({ value: o.label })))
+        .value(this.selectedLabel(optionsWithCurrent(EYE_COLORS, this.editEye), this.editEye))
+        .font({ size: 13 })
+        .fontColor(this.theme.textPrimary)
+        .selectedOptionFontColor(this.theme.textPrimary)
+        .optionFontColor(this.theme.textPrimary)
+        .selectedOptionBgColor(this.theme.chipBg)
+        .optionBgColor(this.theme.cardBg)
+        .backgroundColor(this.theme.chipBg)
+        .borderRadius(RADIUS_CHIP)
+        .height(40).width('100%').margin({ top: 4 })
+        .onSelect((index: number) => {
+          this.editEye = this.optionValueAt(EYE_COLORS, this.editEye, index)
         })
 
       Row() {
@@ -910,9 +976,23 @@ struct PerformerDetailPage {
           this.editMeasurements = v
         })
 
-      this.selectField('胸部', optionsWithCurrent(BREAST_TYPES, this.editFakeTits),
-        this.editFakeTits, (v: string) => {
-          this.editFakeTits = v
+      this.clearRow('胸部', () => {
+        this.editFakeTits = CLEAR_VALUE
+      })
+      Select(optionsWithCurrent(BREAST_TYPES, this.editFakeTits)
+        .map((o: MetadataOption): SelectOption => ({ value: o.label })))
+        .value(this.selectedLabel(optionsWithCurrent(BREAST_TYPES, this.editFakeTits), this.editFakeTits))
+        .font({ size: 13 })
+        .fontColor(this.theme.textPrimary)
+        .selectedOptionFontColor(this.theme.textPrimary)
+        .optionFontColor(this.theme.textPrimary)
+        .selectedOptionBgColor(this.theme.chipBg)
+        .optionBgColor(this.theme.cardBg)
+        .backgroundColor(this.theme.chipBg)
+        .borderRadius(RADIUS_CHIP)
+        .height(40).width('100%').margin({ top: 4 })
+        .onSelect((index: number) => {
+          this.editFakeTits = this.optionValueAt(BREAST_TYPES, this.editFakeTits, index)
         })
 
       this.fieldLabel('纹身')

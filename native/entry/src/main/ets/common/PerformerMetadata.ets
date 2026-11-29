@@ -113,7 +113,16 @@ export function ethnicityText(v: string): string {
   return metadataText(v, ETHNICITIES)
 }
 
-/** 未收录的历史值也显示在当前选项中，不会被编辑面板静默清掉。 */
+/** 「清空」写回值：服务端收到空串会把该字段置空 */
+export const CLEAR_VALUE: string = ''
+
+/**
+ * 未收录的历史值也显示在当前选项中，不会被编辑面板静默清掉。
+ *
+ * 清空入口放在字段旁的按钮上（写回 CLEAR_VALUE），不塞进选项列表：
+ * 这样「当前值是表外值」时也不会把清空项挤掉，选项列表本身保持纯只读，
+ * 将来要加自定义输入（表外值手填）时不必再改这里的取舍。
+ */
 export function optionsWithCurrent(options: MetadataOption[], current: string): MetadataOption[] {
   const out: MetadataOption[] = options.slice()
   const s: string = current.trim()
