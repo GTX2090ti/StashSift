@@ -66,14 +66,25 @@ export interface StudioRefDto {
   name?: string
 }
 
+export interface FingerprintDto {
+  type?: string
+  value?: string
+}
+
 export interface SceneFileDto {
   id?: string
+  width?: number
   height?: number
   duration?: number
   size?: number
   path?: string
   basename?: string
   mod_time?: string
+  video_codec?: string
+  audio_codec?: string
+  frame_rate?: number
+  bit_rate?: number
+  fingerprints?: FingerprintDto[]
 }
 
 /** 刮削器 / 插件包（installedPackages、availablePackages 返回的形状） */
@@ -165,6 +176,8 @@ export interface SceneDto {
   groups?: SceneGroupDto[]
   files?: SceneFileDto[]
   captions?: SceneCaptionDto[]
+  /** ISO 时间：创建时间 */
+  created_at?: string
   /** ISO 时间：最近一次被修改（收藏/打标签也会更新它） */
   updated_at?: string
   /** 自定义字段：收藏时间记在 favorite_at（Stash 没给标签打时间，只能自己存） */
@@ -370,22 +383,49 @@ export class Studio {
 
 export class SceneFile {
   id: string = ''
+  width: number = 0
   height: number = 0
   duration: number = 0
   size: number = 0
   path: string = ''
   basename: string = ''
   mod_time: string = ''
+  video_codec: string = ''
+  audio_codec: string = ''
+  frame_rate: number = 0
+  bit_rate: number = 0
+  phash: string = ''
+  oshash: string = ''
 
   static fromDto(j: SceneFileDto): SceneFile {
     const f = new SceneFile()
     f.id = (j.id === undefined || j.id === null) ? '' : j.id
+    f.width = (j.width === undefined || j.width === null) ? 0 : j.width
     f.height = (j.height === undefined || j.height === null) ? 0 : j.height
     f.duration = (j.duration === undefined || j.duration === null) ? 0 : j.duration
     f.size = (j.size === undefined || j.size === null) ? 0 : j.size
     f.path = (j.path === undefined || j.path === null) ? '' : j.path
     f.basename = (j.basename === undefined || j.basename === null) ? '' : j.basename
     f.mod_time = (j.mod_time === undefined || j.mod_time === null) ? '' : j.mod_time
+    f.video_codec = (j.video_codec === undefined || j.video_codec === null) ? '' : j.video_codec
+    f.audio_codec = (j.audio_codec === undefined || j.audio_codec === null) ? '' : j.audio_codec
+    f.frame_rate = (j.frame_rate === undefined || j.frame_rate === null) ? 0 : j.frame_rate
+    f.bit_rate = (j.bit_rate === undefined || j.bit_rate === null) ? 0 : j.bit_rate
+    const fps: FingerprintDto[] | null = j.fingerprints === undefined ? null : j.fingerprints
+    if (fps !== null && fps !== undefined) {
+      for (let i = 0; i < fps.length; i++) {
+        const fp: FingerprintDto = fps[i]
+        if (fp === null || fp === undefined) {
+          continue
+        }
+        const v: string = (fp.value === undefined || fp.value === null) ? '' : fp.value
+        if (fp.type === 'phash') {
+          f.phash = v
+        } else if (fp.type === 'oshash') {
+          f.oshash = v
+        }
+      }
+    }
     return f
   }
 }
@@ -405,6 +445,8 @@ export class Scene {
   favoriteAt: string = ''
   /** 服务端 updated_at（打标签也会刷新它） */
   updatedAt: string = ''
+  /** 服务端 created_at */
+  createdAt: string = ''
   performerNames: string[] = []
   urls: string[] = []
   details: string = ''
@@ -414,6 +456,11 @@ export class Scene {
   filePath: string = ''
   fileSize: number = 0
   fileModTime: string = ''
+  fileWidth: number = 0
+  videoCodec: string = ''
+  audioCodec: string = ''
+  frameRate: number = 0
+  bitRate: number = 0
   studioNames: string[] = []
   studioId: string = ''
   tagNames: string[] = []
@@ -421,6 +468,7 @@ export class Scene {
   groupNames: string[] = []
   groupIds: string[] = []
   hasCaption: boolean = false
+  captionTypes: string[] = []
   files: SceneFile[] = []
 
   constructor(id: string, title: string) {
@@ -439,6 +487,7 @@ export class Scene {
     s.play_count = (j.play_count === undefined || j.play_count === null) ? 0 : j.play_count
     s.organized = (j.organized === undefined || j.organized === null) ? false : j.organized
     s.updatedAt = (j.updated_at === undefined || j.updated_at === null) ? '' : j.updated_at
+    s.createdAt = (j.created_at === undefined || j.created_at === null) ? '' : j.created_at
     const cf: Record<string, string> | undefined = j.custom_fields
     if (cf !== undefined && cf !== null) {
       const fa = cf['favorite_at']
@@ -518,6 +567,15 @@ export class Scene {
     const cps: SceneCaptionDto[] | null = j.captions === undefined ? null : j.captions
     if (cps !== null && cps !== undefined) {
       s.hasCaption = cps.length > 0
+      const cts: string[] = []
+      for (let i = 0; i < cps.length; i++) {
+        const cp: SceneCaptionDto = cps[i]
+        if (cp !== null && cp.caption_type !== undefined && cp.caption_type !== null &&
+          cp.caption_type.length > 0 && cts.indexOf(cp.caption_type) < 0) {
+          cts.push(cp.caption_type)
+        }
+      }
+      s.captionTypes = cts
     }
 
     const fs: SceneFileDto[] | null = j.files === undefined ? null : j.files
@@ -535,6 +593,11 @@ export class Scene {
       s.filePath = fl[0].path
       s.fileSize = fl[0].size
       s.fileModTime = fl[0].mod_time
+      s.fileWidth = fl[0].width
+      s.videoCodec = fl[0].video_codec
+      s.audioCodec = fl[0].audio_codec
+      s.frameRate = fl[0].frame_rate
+      s.bitRate = fl[0].bit_rate
     }
     return s
   }

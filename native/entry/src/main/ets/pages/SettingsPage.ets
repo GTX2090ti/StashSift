@@ -2,7 +2,7 @@
  * StashSift — 设置页（ArkTS 原生）
  */
 import { router, window, promptAction } from '@kit.ArkUI'
-import { common } from '@kit.AbilityKit'
+import { common, bundleManager } from '@kit.AbilityKit'
 import { AppSettings, Appearance } from '../settings/AppSettings'
 import { Profile } from '../models/Models'
 import { StashApi } from '../api/StashApi'
@@ -11,6 +11,7 @@ import { GlassCard } from '../components/GlassCard'
 import { GlassNavBar } from '../components/GlassNavBar'
 import { GlassStyle, GlassTheme, GLASS_THEME_LIGHT, GlassBackdrop, currentGlassTheme, currentBackdrop, buildMaterial, syncSystemBar } from '../common/GlassUtils'
 import { L10n } from '../settings/L10n'
+import { openInBrowser } from '../common/Browser'
 
 @Entry
 @Component
@@ -24,8 +25,16 @@ struct SettingsPage {
   @State scanning: boolean = false
   @State theme: GlassTheme = currentGlassTheme()
   @State bd: GlassBackdrop = currentBackdrop()
+  @State versionName: string = ''
+  @State versionCode: number = 0
+  private readonly githubUrl: string = 'https://github.com/GTX2090ti/StashScrubber-Harmony'
 
   aboutToAppear(): void {
+    bundleManager.getBundleInfoForSelf(bundleManager.BundleFlag.GET_BUNDLE_INFO_WITH_APPLICATION)
+      .then((info: bundleManager.BundleInfo) => {
+        this.versionName = info.versionName
+        this.versionCode = info.versionCode
+      })
     this.appearance = AppSettings.instance.appearance
     this.safeMode = AppSettings.instance.safeMode
     this.bioLock = AppSettings.instance.biometricLock
@@ -136,6 +145,14 @@ struct SettingsPage {
       if (divider) {
         Divider().color(this.theme.divider).margin({ left: 48 })
       }
+    }
+  }
+
+  private async openGithub(): Promise<void> {
+    const ctx = getContext(this) as common.UIAbilityContext
+    const ok: boolean = await openInBrowser(ctx, this.githubUrl)
+    if (!ok) {
+      promptAction.showToast({ message: '打开 GitHub 失败，请检查浏览器是否可用' })
     }
   }
 
@@ -365,6 +382,47 @@ struct SettingsPage {
           .borderRadius(16)
           .border({ width: 1, color: this.theme.cardBorder })
           .backgroundEffect({ radius: 20, saturation: 1.35 })
+
+          Text('关于')
+            .fontSize(16).fontWeight(FontWeight.Bold).fontColor(this.theme.textPrimary)
+            .width('100%').margin({ top: 20, bottom: 10 })
+
+          GlassCard({ style: GlassStyle.THIN, theme: this.theme }) {
+            Column() {
+              Row() {
+                SymbolGlyph($r('sys.symbol.info_circle'))
+                  .fontSize(22).fontColor([this.theme.brandColor]).margin({ right: 12 })
+                Column() {
+                  Text('StashGo').fontSize(14).fontColor(this.theme.textPrimary)
+                  Text('Stash 媒体库的鸿蒙原生客户端')
+                    .fontSize(12).fontColor(this.theme.textSecondary).margin({ top: 2 })
+                }
+                .alignItems(HorizontalAlign.Start).layoutWeight(1)
+                Text(this.versionName.length > 0
+                  ? 'v' + this.versionName + ' (' + this.versionCode.toString() + ')' : '读取中…')
+                  .fontSize(12).fontColor(this.theme.textSecondary)
+              }
+              .width('100%').height(60)
+              Divider().color(this.theme.divider).margin({ left: 34 })
+              Row() {
+                SymbolGlyph($r('sys.symbol.link'))
+                  .fontSize(22).fontColor([this.theme.brandColor]).margin({ right: 12 })
+                Column() {
+                  Text('GitHub').fontSize(14).fontColor(this.theme.textPrimary)
+                  Text('查看项目与下载更新')
+                    .fontSize(12).fontColor(this.theme.textSecondary).margin({ top: 2 })
+                }
+                .alignItems(HorizontalAlign.Start).layoutWeight(1)
+                SymbolGlyph($r('sys.symbol.chevron_right'))
+                  .fontSize(10).fontColor([this.theme.textSecondary])
+              }
+              .width('100%').height(60)
+              .onClick(() => {
+                this.openGithub()
+              })
+            }
+            .width('100%')
+          }
         }
         .width('100%')
         .padding({ left: 16, right: 16, top: 12, bottom: 24 })

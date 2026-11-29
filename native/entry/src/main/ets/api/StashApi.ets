@@ -2,6 +2,7 @@
  * StashSift — Stash GraphQL 客户端（ArkTS 原生）
  */
 import { http } from '@kit.NetworkKit'
+import { util } from '@kit.ArkTS'
 import { BusinessError } from '@kit.BasicServicesKit'
 import { AppSettings } from '../settings/AppSettings'
 import { NetSwitch } from '../common/NetSwitch'
@@ -442,9 +443,11 @@ export class StashApi {
     const gq: string =
       'query FindScene($id: ID!) { findScene(id: $id) {' +
       ' id title date rating100 o_counter play_count organized details code director' +
-      ' urls paths { screenshot webp }' +
+      ' created_at updated_at urls paths { screenshot webp }' +
       ' studio { id name } performers { id name birthdate } tags { id name } groups { group { id name } }' +
-      ' files { id height duration size path mod_time basename } } }'
+      ' captions { caption_type }' +
+      ' files { id width height duration size path mod_time basename video_codec audio_codec frame_rate bit_rate' +
+      ' fingerprints { type value } } } }'
     const vars: string = '{"id":' + JSON.stringify(id) + '}'
     const text: string = await this.query(gq, vars, 15000)
     const env = JSON.parse(text) as SceneEnvelope
@@ -1214,7 +1217,9 @@ export class StashApi {
       input = input + ',"cover_image":' + JSON.stringify(cv)
     }
     input = input + '}'
-    const text: string = await this.query(m, '{"input":' + input + '}', 15000)
+    // 带封面时要下载 + 缩放 + 落盘，15s 不够
+    const ms: number = cv.length > 0 ? 60000 : 15000
+    const text: string = await this.query(m, '{"input":' + input + '}', ms)
     const env = JSON.parse(text) as SceneUpdateEnvelope
     const data: SceneUpdateData | undefined = env.data
     if (data === undefined) {
@@ -1570,6 +1575,80 @@ export class StashApi {
     return idv === undefined || idv === null ? '' : idv as string
   }
 
+  private static hostOf(url: string): string {
+    const s: number = url.indexOf('://')
+    if (s < 0) {
+      return ''
+    }
+    const rest: string = url.substring(s + 3)
+    const slash: number = rest.indexOf('/')
+    const cut: string = slash < 0 ? rest : rest.substring(0, slash)
+    const port: number = cut.indexOf(':')
+    return port < 0 ? cut : cut.substring(0, port)
+  }
+
+  /**
+   * 下载图片转成 base64 data URL；失败返回空串。
+   *
+   * Stash 的 image / cover_image 也接受直链（服务端去拉源站），但源站的防盗链、
+   * UA 校验会让它悄悄失败且没有错误返回，所以这里由客户端取字节流。
+   * ApiKey 只发给本机 Stash，避免外站请求带着密钥出去。
+   */
+  async fetchImageAsBase64(ref: string): Promise<string> {
+    if (ref.startsWith('data:')) {
+      return ref
+    }
+    let url: string = ref
+    if (!url.startsWith('http://') && !url.startsWith('https://')) {
+      const bs: string = StashApi.normalizeBase(this.baseUrl)
+      if (bs.length === 0) {
+        return ''
+      }
+      url = bs + (url.startsWith('/') ? url : '/' + url)
+    }
+    const hd: Record<string, string> = {}
+    if (this.apiKey.length > 0 && StashApi.hostOf(url) === StashApi.hostOf(StashApi.normalizeBase(this.baseUrl))) {
+      hd['ApiKey'] = this.apiKey
+    }
+    const req = http.createHttp()
+    try {
+      const resp: http.HttpResponse = await req.request(url, {
+        method: http.RequestMethod.GET,
+        header: hd,
+        expectDataType: http.HttpDataType.ARRAY_BUFFER,
+        connectTimeout: 15000,
+        readTimeout: 30000
+      })
+      if (resp.responseCode < 200 || resp.responseCode > 299) {
+        return ''
+      }
+      const buf: ArrayBuffer = resp.result as ArrayBuffer
+      if (buf === undefined || buf === null || buf.byteLength === 0) {
+        return ''
+      }
+      const hs: Record<string, string> = resp.header as Record<string, string>
+      const up: string | undefined = hs['Content-Type']
+      const lo: string | undefined = hs['content-type']
+      let raw: string = ''
+      if (up !== undefined && up !== null) {
+        raw = up
+      } else if (lo !== undefined && lo !== null) {
+        raw = lo
+      }
+      raw = raw.toLowerCase()
+      const semi: number = raw.indexOf(';')
+      const declared: string = semi < 0 ? raw : raw.substring(0, semi)
+      const mime: string = declared.indexOf('image/') === 0 ? declared : 'image/jpeg'
+      const b64: string = new util.Base64Helper().encodeToStringSync(new Uint8Array(buf))
+      return 'data:' + mime + ';base64,' + b64
+    } catch (e) {
+      console.warn('[StashApi] image fetch failed: ' + (e as BusinessError).message)
+      return ''
+    } finally {
+      req.destroy()
+    }
+  }
+
   /** 更新演员（整表写回，空串清空字段；别名 / URL 传空数组即清空） */
   async updatePerformer(id: string, u: PerformerUpdate): Promise<boolean> {
     const m: string =
@@ -1605,7 +1684,9 @@ export class StashApi {
       i = i + ',"tag_ids":' + JSON.stringify(u.tag_ids)
     }
     i = i + '}'
-    return this.mutationOk(await this.query(m, '{"i":' + i + '}', 20000), 'performerUpdate')
+    // 带头像时要下载 + 缩放 + 落盘，20s 不够
+    const ms: number = u.image.length > 0 ? 60000 : 20000
+    return this.mutationOk(await this.query(m, '{"i":' + i + '}', ms), 'performerUpdate')
   }
 
   /** 合并演员：sourceIds 全部并入 destinationId，返回是否成功 */

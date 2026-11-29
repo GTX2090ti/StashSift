@@ -427,7 +427,6 @@ struct ScrapePage {
     let curDate: string = ''
     let curCode: string = ''
     let curDirector: string = ''
-    let curImage: string = ''
     let hasStudio: boolean = false
     let curPerfIds: string[] = []
     let curTagIds: string[] = []
@@ -487,7 +486,19 @@ struct ScrapePage {
     const fDate: string = curDate.length > 0 ? curDate : this.rDate
     const fCode: string = curCode.length > 0 ? curCode : this.rCode
     const fDirector: string = curDirector.length > 0 ? curDirector : this.rDirector
-    const fImage: string = curImage.length > 0 ? curImage : this.rImage
+    // 封面：Stash 的 cover_image 要 base64，直链是给服务端去下载用的（源站防盗链时会静默失败）
+    let coverPayload: string = ''
+    let coverText: string = ''
+    if (this.rImage.length > 0) {
+      const b64: string = await api.fetchImageAsBase64(this.rImage)
+      if (b64.length > 0) {
+        coverPayload = b64
+        coverText = '　封面已写入'
+      } else {
+        coverPayload = this.rImage
+        coverText = '　封面改用直链，由服务端下载'
+      }
+    }
     const kept: string[] = []
     if (titleDup && curTitle.length > 0) {
       kept.push('标题')
@@ -507,7 +518,7 @@ struct ScrapePage {
 
     try {
       const ok: boolean = await api.updateScene(this.sceneId, rating, organized,
-        fTitle, fDetails, fDate, fCode, fDirector, fImage)
+        fTitle, fDetails, fDate, fCode, fDirector, coverPayload)
       if (!ok) {
         this.statusError = true
         this.status = '基础字段写回失败（服务端未返回 id）'
@@ -597,7 +608,7 @@ struct ScrapePage {
         ' · 标签 ' + tagIds.length.toString()
       const keepText: string = kept.length > 0 ? ('　保留原有：' + kept.join('、')) : ''
       this.statusError = !ok2
-      this.status = head + '　' + added + keepText + studioText
+      this.status = head + '　' + added + keepText + studioText + coverText
     } catch (e) {
       const msg: string = (e as Error).message
       hilog.error(0x0000, 'StashSift-Scrape', 'meta failed: %{public}s', msg)

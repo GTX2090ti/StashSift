@@ -5,6 +5,7 @@
  */
 import { router, promptAction } from '@kit.ArkUI'
 import { pasteboard } from '@kit.BasicServicesKit'
+import { common } from '@kit.AbilityKit'
 import { StashApi } from '../api/StashApi'
 import { AppSettings } from '../settings/AppSettings'
 import { Scene, SceneDto, ScenePerformer, SceneFile, Performer, PerformerDto, StudioDto, TagDto, GroupDto, StashBoxSource } from '../models/Models'
@@ -16,6 +17,7 @@ import { GlassStyle, GlassTheme, GlassBackdrop, currentGlassTheme, currentBackdr
 import { RADIUS_CARD, RADIUS_CHIP, RADIUS_XS, PAD_PAGE, GAP_M, GAP_S } from '../common/Responsive'
 import { L10n } from '../settings/L10n'
 import { PickItem, PickCache, loadOptions as loadOptionList } from '../common/OptionCache'
+import { openInBrowser } from '../common/Browser'
 
 @Entry
 @Component
@@ -188,6 +190,25 @@ struct SceneDetailPage {
     return t.length >= 16 ? t.substring(0, 16) : t
   }
 
+  /** ISO 时间（created_at/updated_at）转成简短可读格式 */
+  private isoText(t: string): string {
+    if (t === undefined || t.length < 10) {
+      return '—'
+    }
+    const d: string = t.substring(0, 10)
+    const tm: string = t.length >= 19 ? (' ' + t.substring(11, 19)) : ''
+    return d + tm
+  }
+
+  /** 字幕类型：如 "srt · ass"，无字幕返回 '—' */
+  private captionText(): string {
+    const cts: string[] = this.scene.captionTypes
+    if (cts.length === 0) {
+      return this.scene.hasCaption ? '有' : '—'
+    }
+    return cts.join(' · ')
+  }
+
   private resText(h: number): string {
     if (h >= 2160) {
       return '4K'
@@ -203,6 +224,33 @@ struct SceneDetailPage {
 
   private resHeight(): number {
     return this.scene.files.length > 0 ? this.scene.files[0].height : 0
+  }
+
+  /** 码率：bps 转 Mbps */
+  private bitRateText(f: SceneFile): string {
+    if (f.bit_rate <= 0) {
+      return '—'
+    }
+    return (f.bit_rate / 1000000).toFixed(1) + ' Mbps'
+  }
+
+  /** 编码摘要：video/audio + 帧率 + 码率 */
+  private codecText(f: SceneFile): string {
+    const parts: string[] = []
+    if (f.video_codec.length > 0) {
+      parts.push(f.video_codec.toUpperCase())
+    }
+    if (f.frame_rate > 0) {
+      parts.push(f.frame_rate.toString() + 'fps')
+    }
+    const br: string = this.bitRateText(f)
+    if (br !== '—') {
+      parts.push(br)
+    }
+    if (f.audio_codec.length > 0) {
+      parts.push('音频 ' + f.audio_codec.toUpperCase())
+    }
+    return parts.length > 0 ? parts.join(' · ') : '—'
   }
 
   /** 拍摄时年龄：用短片日期与生日精确到月日；短片没有日期时回退到当前年龄 */
@@ -1716,6 +1764,20 @@ struct SceneDetailPage {
       // Toast 不可用时仅记录状态
     }
   }
+  /** 点击 URL：用系统浏览器打开，失败则复制网址 */
+  private async openUrl(url: string): Promise<void> {
+    try {
+      const ctx = getContext(this) as common.UIAbilityContext
+      const ok: boolean = await openInBrowser(ctx, url)
+      if (!ok) {
+        this.copyText(url)
+        this.say('没有可用浏览器，网址已复制')
+      }
+    } catch (e) {
+      this.say('打开链接失败：' + (e as Error).message)
+    }
+  }
+
   /** 复制文本到系统剪贴板 */
   private copyText(text: string): void {
     if (text.length === 0) {
@@ -1915,11 +1977,20 @@ struct SceneDetailPage {
             Column() {
               this.sectionTitle('基本情報')
               this.infoRow('日期', this.scene.date)
+              if (this.scene.code.length > 0) {
+                this.infoRow('番号', this.scene.code)
+              }
+              if (this.scene.director.length > 0) {
+                this.infoRow('导演', this.scene.director)
+              }
+              this.infoRow('字幕', this.captionText())
               this.infoRow('O 计数', this.scene.o_counter.toString())
               this.infoRow('已看次数', this.scene.play_count.toString())
               this.infoRow('分辨率', this.resText(this.resHeight()))
               this.infoRow('时长', this.durText(this.scene.duration))
               this.infoRow('整理', this.scene.organized ? '已整理' : '未整理')
+              this.infoRow('创建时间', this.isoText(this.scene.createdAt))
+              this.infoRow('修改时间', this.isoText(this.scene.updatedAt))
               Row() {
                 Text('评分').fontSize(12).fontColor(this.theme.textSecondary).width(56)
                 StarRating({
@@ -2077,6 +2148,9 @@ struct SceneDetailPage {
                     .fontSize(11).fontColor(this.theme.brandColor)
                     .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
                     .width('100%').margin({ top: 6 })
+                    .onClick(() => {
+                      this.openUrl(u)
+                    })
                 }, (u: string) => u)
               }
               .width('100%').padding(PAD_PAGE).alignItems(HorizontalAlign.Start)
@@ -2129,7 +2203,13 @@ struct SceneDetailPage {
                       .maxLines(2)
                       .textOverflow({ overflow: TextOverflow.Ellipsis })
 
-                    Text(this.sizeText(f.size) + '  ·  ' + this.durText(f.duration))
+                    Text(this.sizeText(f.size) + '  ·  ' + this.durText(f.duration) +
+                      (f.width > 0 && f.height > 0 ? ('  ·  ' + f.width.toString() + 'x' + f.height.toString()) : ''))
+                      .fontSize(10)
+                      .fontColor(this.theme.textSecondary)
+                      .width('100%')
+
+                    Text(this.codecText(f))
                       .fontSize(10)
                       .fontColor(this.theme.textSecondary)
                       .width('100%')

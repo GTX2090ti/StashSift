@@ -18,6 +18,7 @@ import { PickCache } from '../common/OptionCache'
 @Component
 struct StudioListPage {
   @State items: Studio[] = []
+  @State refreshing: boolean = false
   @State loading: boolean = false
   @State hasMore: boolean = true
   private page: number = 1
@@ -128,6 +129,16 @@ struct StudioListPage {
   onScenesChanged(): void {
     // 详情页改名/收藏/写回后 bump 版本：静默替换已加载页，不清空，避免列表回顶
     this.softRefresh()
+  }
+
+  /** 下拉刷新：原地重拉已加载的页，不清空、不回顶 */
+  private async pullRefresh(): Promise<void> {
+    if (this.loading) {
+      this.refreshing = false
+      return
+    }
+    await this.softRefresh()
+    this.refreshing = false
   }
 
   /** 只重拉已加载的页并原地替换，保住滚动位置 */
@@ -260,6 +271,7 @@ struct StudioListPage {
       .width('100%')
       .alignItems(VerticalAlign.Center)
       .padding({ left: PAD_PAGE, right: PAD_PAGE, top: 8, bottom: 2 })
+      Refresh({ refreshing: $$this.refreshing, promptText: '下拉刷新列表' }) {
       List({ space: 10 }) {
         ForEach(this.items, (item: Studio) => {
           ListItem() {
@@ -323,10 +335,16 @@ struct StudioListPage {
         }
       }
       .width('100%')
-      .layoutWeight(1)
+      .height('100%')
       .padding({ left: 16, right: 16, top: 12 })
       .onReachEnd(() => {
         this.load()
+      })
+      }
+      .layoutWeight(1)
+      .width('100%')
+      .onRefreshing(() => {
+        this.pullRefresh()
       })
 
       // 新建面板

@@ -21,6 +21,7 @@ import { RADIUS_CHIP, RADIUS_CARD, PAD_PAGE, GAP_M, GAP_S, GAP_XS } from '../com
 @Component
 struct GroupsPage {
   @State items: GroupDto[] = []
+  @State refreshing: boolean = false
   @State sortIndex: number = 0
   @State sortDir: string = ''
   @State searchMode: boolean = false
@@ -237,6 +238,16 @@ struct GroupsPage {
     this.softRefresh()
   }
 
+  /** 下拉刷新：原地重拉已加载的页，不清空、不回顶 */
+  private async pullRefresh(): Promise<void> {
+    if (this.loading) {
+      this.refreshing = false
+      return
+    }
+    await this.softRefresh()
+    this.refreshing = false
+  }
+
   /** 只重拉已加载的页并原地替换，保住滚动位置 */
   private async softRefresh(): Promise<void> {
     if (this.loading) {
@@ -358,6 +369,7 @@ struct GroupsPage {
         this.newPanel()
       }
 
+      Refresh({ refreshing: $$this.refreshing, promptText: '下拉刷新列表' }) {
       List({ space: 8 }) {
         ForEach(this.items, (item: GroupDto, idx: number) => {
           ListItem() {
@@ -428,10 +440,16 @@ struct GroupsPage {
         }
       }
       .width('100%')
-      .layoutWeight(1)
+      .height('100%')
       .padding({ left: 16, right: 16, top: 12 })
       .onReachEnd(() => {
         this.load()
+      })
+      }
+      .layoutWeight(1)
+      .width('100%')
+      .onRefreshing(() => {
+        this.pullRefresh()
       })
     }
     .width('100%')

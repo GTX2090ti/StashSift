@@ -2,6 +2,7 @@
  * StashSift — 演员详情（资料 + 收藏/评分 + 参演短片）
  */
 import { router, promptAction } from '@kit.ArkUI'
+import { common } from '@kit.AbilityKit'
 import { StashApi } from '../api/StashApi'
 import { AppSettings } from '../settings/AppSettings'
 import { Performer, PerformerDto, PerformerUpdate, Scene, SceneDto, Tag } from '../models/Models'
@@ -15,6 +16,11 @@ import {
 } from '../common/GlassUtils'
 import { layoutFor, columnsTemplate, RADIUS_CARD, RADIUS_CHIP, PAD_PAGE, GAP_M, GAP_S, GAP_XS } from '../common/Responsive'
 import { L10n } from '../settings/L10n'
+import { openInBrowser } from '../common/Browser'
+import {
+  MetadataOption, COUNTRIES, HAIR_COLORS, EYE_COLORS, BREAST_TYPES, ETHNICITIES,
+  countryText, hairColorText, eyeColorText, breastTypeText, ethnicityText, optionsWithCurrent
+} from '../common/PerformerMetadata'
 
 /** 性别可选项（value 为空 = 不修改） */
 class GenderOpt {
@@ -289,6 +295,19 @@ struct PerformerDetailPage {
     return new StashApi(AppSettings.instance.baseUrl, AppSettings.instance.apiKey)
   }
 
+  /** 点击链接：用系统浏览器打开 */
+  private async openUrl(url: string): Promise<void> {
+    try {
+      const ctx = getContext(this) as common.UIAbilityContext
+      const ok: boolean = await openInBrowser(ctx, url)
+      if (!ok) {
+        this.say('没有可用的浏览器：' + url)
+      }
+    } catch (e) {
+      this.say('打开链接失败：' + (e as Error).message)
+    }
+  }
+
   /** 统一提示：系统 Toast + 记录到状态 */
   private say(msg: string): void {
     this.toast = msg
@@ -331,6 +350,35 @@ struct PerformerDetailPage {
       new GenderOpt('INTERSEX', '间性'),
       new GenderOpt('NON_BINARY', '非二元')
     ]
+  }
+
+  private selectedLabel(options: MetadataOption[], current: string): string {
+    for (let i = 0; i < options.length; i++) {
+      if (options[i].value.toLowerCase() === current.trim().toLowerCase()) {
+        return options[i].label
+      }
+    }
+    return current.length > 0 ? current : '请选择'
+  }
+
+  @Builder
+  selectField(title: string, options: MetadataOption[], current: string,
+    onPick: (value: string) => void) {
+    this.fieldLabel(title)
+    Select(options.map((o: MetadataOption): SelectOption => ({ value: o.label })))
+      .value(this.selectedLabel(options, current))
+      .font({ size: 13 })
+      .fontColor(this.theme.textPrimary)
+      .selectedOptionFontColor(this.theme.textPrimary)
+      .optionFontColor(this.theme.textPrimary)
+      .selectedOptionBgColor(this.theme.chipBg)
+      .optionBgColor(this.theme.cardBg)
+      .backgroundColor(this.theme.chipBg)
+      .borderRadius(RADIUS_CHIP)
+      .height(40).width('100%').margin({ top: 4 })
+      .onSelect((index: number) => {
+        onPick(options[index].value)
+      })
   }
 
   /* ---------------- 编辑资料 ---------------- */
@@ -802,43 +850,23 @@ struct PerformerDetailPage {
           this.editDeathDate = v
         })
 
-      this.fieldLabel('国家')
-      TextInput({ text: this.editCountry, placeholder: '如 Japan' })
-        .fontSize(13).fontColor(this.theme.textPrimary)
-        .placeholderColor(this.theme.textSecondary)
-        .backgroundColor(this.theme.chipBg).borderRadius(RADIUS_CHIP)
-        .height(40).width('100%').margin({ top: 4 })
-        .onChange((v: string) => {
+      this.selectField('国家 / 地区', optionsWithCurrent(COUNTRIES, this.editCountry),
+        this.editCountry, (v: string) => {
           this.editCountry = v
         })
 
-      this.fieldLabel('种族')
-      TextInput({ text: this.editEthnicity, placeholder: '如 Asian' })
-        .fontSize(13).fontColor(this.theme.textPrimary)
-        .placeholderColor(this.theme.textSecondary)
-        .backgroundColor(this.theme.chipBg).borderRadius(RADIUS_CHIP)
-        .height(40).width('100%').margin({ top: 4 })
-        .onChange((v: string) => {
+      this.selectField('种族', optionsWithCurrent(ETHNICITIES, this.editEthnicity),
+        this.editEthnicity, (v: string) => {
           this.editEthnicity = v
         })
 
-      this.fieldLabel('发色')
-      TextInput({ text: this.editHair, placeholder: '如 Black' })
-        .fontSize(13).fontColor(this.theme.textPrimary)
-        .placeholderColor(this.theme.textSecondary)
-        .backgroundColor(this.theme.chipBg).borderRadius(RADIUS_CHIP)
-        .height(40).width('100%').margin({ top: 4 })
-        .onChange((v: string) => {
+      this.selectField('发色', optionsWithCurrent(HAIR_COLORS, this.editHair),
+        this.editHair, (v: string) => {
           this.editHair = v
         })
 
-      this.fieldLabel('瞳色')
-      TextInput({ text: this.editEye, placeholder: '如 Brown' })
-        .fontSize(13).fontColor(this.theme.textPrimary)
-        .placeholderColor(this.theme.textSecondary)
-        .backgroundColor(this.theme.chipBg).borderRadius(RADIUS_CHIP)
-        .height(40).width('100%').margin({ top: 4 })
-        .onChange((v: string) => {
+      this.selectField('瞳色', optionsWithCurrent(EYE_COLORS, this.editEye),
+        this.editEye, (v: string) => {
           this.editEye = v
         })
 
@@ -883,13 +911,8 @@ struct PerformerDetailPage {
           this.editMeasurements = v
         })
 
-      this.fieldLabel('胸部')
-      TextInput({ text: this.editFakeTits, placeholder: '如 Natural / Fake' })
-        .fontSize(13).fontColor(this.theme.textPrimary)
-        .placeholderColor(this.theme.textSecondary)
-        .backgroundColor(this.theme.chipBg).borderRadius(RADIUS_CHIP)
-        .height(40).width('100%').margin({ top: 4 })
-        .onChange((v: string) => {
+      this.selectField('胸部', optionsWithCurrent(BREAST_TYPES, this.editFakeTits),
+        this.editFakeTits, (v: string) => {
           this.editFakeTits = v
         })
 
@@ -1284,9 +1307,9 @@ struct PerformerDetailPage {
         this.basicRow('身高', this.performer.height_cm > 0 ? this.performer.height_cm.toString() + ' cm' : '')
         this.basicRow('体重', this.performer.weight > 0 ? this.performer.weight.toString() + ' kg' : '')
         this.basicRow('三围', this.performer.measurements)
-        this.basicRow('胸部', this.performer.fake_tits)
-        this.basicRow('发色', this.performer.hair_color)
-        this.basicRow('瞳色', this.performer.eye_color)
+        this.basicRow('胸部', breastTypeText(this.performer.fake_tits))
+        this.basicRow('发色', hairColorText(this.performer.hair_color))
+        this.basicRow('瞳色', eyeColorText(this.performer.eye_color))
         this.basicRow('纹身', this.performer.tattoos)
         this.basicRow('穿孔', this.performer.piercings)
       }
@@ -1340,7 +1363,7 @@ struct PerformerDetailPage {
             .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
             .width('100%').margin({ top: 6 })
             .onClick(() => {
-              this.lastUrl = u
+              this.openUrl(u)
             })
         }, (u: string) => u)
       }
@@ -1378,21 +1401,14 @@ struct PerformerDetailPage {
   }
 
   /**
-   * 头像卡里的一行补充信息：生日 / 逝世 / 种族。
-   * 性别、年龄已经在 chip 里，这里不重复；空值不占位，也不留多余分隔符。
+   * 头像卡里的一行补充信息：逝世。
+   * 生日、种族、性别、年龄已经在 chip 里，这里不重复；空值不占位。
    */
   private bioLine(): string {
-    const parts: string[] = []
-    if (this.performer.birthdate.length > 0) {
-      parts.push('生日 ' + this.performer.birthdate)
-    }
     if (this.performer.death_date.length > 0) {
-      parts.push('逝世 ' + this.performer.death_date)
+      return '逝世 ' + this.performer.death_date
     }
-    if (this.performer.ethnicity.length > 0) {
-      parts.push('种族 ' + this.performer.ethnicity)
-    }
-    return parts.join(' · ')
+    return ''
   }
 
   @Builder
@@ -1456,25 +1472,42 @@ struct PerformerDetailPage {
               .margin({ top: 2 })
           }
 
+          // 第一排：出生日期
+          Flex({ wrap: FlexWrap.Wrap }) {
+            if (this.performer.birthdate.length > 0) {
+              this.chip(this.performer.birthdate)
+            }
+          }
+          .width('100%')
+          .margin({ top: 6 })
+
+          // 第二排：岁数 + 性别 + 身高
           Flex({ wrap: FlexWrap.Wrap }) {
             if (this.ageText().length > 0) {
               this.chip(this.ageText())
             }
-            if (this.performer.country.length > 0) {
-              this.chip(this.performer.country)
+            if (this.performer.gender.length > 0) {
+              this.chip(this.genderText(this.performer.gender))
             }
             if (this.performer.height_cm > 0) {
               this.chip(this.performer.height_cm.toString() + ' cm')
             }
-            if (this.performer.gender.length > 0) {
-              this.chip(this.genderText(this.performer.gender))
+          }
+          .width('100%')
+
+          // 第三排：国籍（国旗 + 缩写）+ 种族（中文）+ 评分
+          Flex({ wrap: FlexWrap.Wrap }) {
+            if (this.performer.country.length > 0) {
+              this.chip(this.countryChip(this.performer.country))
+            }
+            if (this.performer.ethnicity.length > 0) {
+              this.chip(ethnicityText(this.performer.ethnicity))
             }
             if (this.performer.rating100 > 0) {
               this.chip('★ ' + (this.performer.rating100 / 20).toFixed(1))
             }
           }
           .width('100%')
-          .margin({ top: 6 })
         }
         .layoutWeight(1)
         .alignItems(HorizontalAlign.Start)
@@ -1489,6 +1522,17 @@ struct PerformerDetailPage {
     .borderRadius(RADIUS_CARD)
     .border({ width: 1, color: this.theme.cardBorder })
     .backgroundEffect({ radius: 24, saturation: 1.35 })
+  }
+
+  /** 两位国家代码 → 国旗 emoji + 中文名称 */
+  private countryChip(code: string): string {
+    const c: string = code.trim().toUpperCase()
+    if (c.length !== 2) {
+      return countryText(code)
+    }
+    const a: number = c.charCodeAt(0) - 65 + 0x1F1E6
+    const b: number = c.charCodeAt(1) - 65 + 0x1F1E6
+    return String.fromCodePoint(a) + String.fromCodePoint(b) + ' ' + countryText(c)
   }
 
   private genderText(g: string): string {

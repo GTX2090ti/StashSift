@@ -223,7 +223,6 @@ struct FantiaPage {
     let curDate: string = ''
     let curCode: string = ''
     let curDirector: string = ''
-    let curImage: string = ''
     let curPerfIds: string[] = []
     let curTagIds: string[] = []
     let curUrls: string[] = []
@@ -280,10 +279,22 @@ struct FantiaPage {
     const fDate: string = curDate.length > 0 ? curDate : this.rDate
     const fCode: string = curCode.length > 0 ? curCode : this.rCode
     const fDirector: string = curDirector.length > 0 ? curDirector : ''
-    const fImage: string = curImage.length > 0 ? curImage : this.rImage
+    // 封面：Stash 的 cover_image 要 base64，直链是给服务端去下载用的（源站防盗链时会静默失败）
+    let coverPayload: string = ''
+    let coverText: string = ''
+    if (this.rImage.length > 0) {
+      const b64: string = await api.fetchImageAsBase64(this.rImage)
+      if (b64.length > 0) {
+        coverPayload = b64
+        coverText = '　封面已写入'
+      } else {
+        coverPayload = this.rImage
+        coverText = '　封面改用直链，由服务端下载'
+      }
+    }
     try {
       const ok: boolean = await api.updateScene(this.sceneId, 0, false,
-        fTitle, fDetails, fDate, fCode, fDirector, fImage)
+        fTitle, fDetails, fDate, fCode, fDirector, coverPayload)
       if (!ok) {
         this.statusError = true
         this.status = '基础字段写回失败（服务端未返回 id）'
@@ -358,7 +369,7 @@ struct FantiaPage {
       }
       this.statusError = !ok2
       this.status = head + '　' + titleText + '　演员 ' + perfIds.length.toString() +
-        ' · 标签 ' + tagIds.length.toString() + studioText
+        ' · 标签 ' + tagIds.length.toString() + studioText + coverText
     } catch (e) {
       this.statusError = true
       this.status = '关联字段写回失败：' + (e as Error).message

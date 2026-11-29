@@ -43,6 +43,15 @@ class PixelCache {
     })
     this.map.clear()
   }
+
+  /** 丢弃某个 URL 的旧缓存，强制下次重新下载 */
+  remove(url: string): void {
+    const old: image.PixelMap | undefined = this.map.get(url)
+    if (old !== undefined) {
+      old.release()
+      this.map.delete(url)
+    }
+  }
 }
 
 /** 图片地址重写（对齐原版 rewriteImage） */
@@ -85,9 +94,12 @@ export function rewriteImage(raw: string, base: string): string {
 }
 
 /** 取图片像素图（带缓存） */
-export async function loadPixel(url: string, apiKey: string): Promise<image.PixelMap | null> {
+export async function loadPixel(url: string, apiKey: string, force: boolean = false): Promise<image.PixelMap | null> {
   if (url.length === 0) {
     return null
+  }
+  if (force) {
+    PixelCache.get().remove(url)
   }
   const cached: image.PixelMap | undefined = PixelCache.get().get(url)
   if (cached !== undefined) {
@@ -128,28 +140,40 @@ export struct AuthImage {
   @Prop @Watch('onPathChanged') rawPath: string = ''
   @State pm: image.PixelMap | undefined = undefined
   @State loaded: boolean = false
+  /** 全局数据版本：任意写回（刮削/编辑/合并）都会 bump，用它强制刷新头像缓存 */
+  @StorageProp('sceneVersion') @Watch('onDataChanged') dataVersion: number = 0
 
   aboutToAppear(): void {
-    this.fetch()
+    this.fetch(false)
   }
 
   onPathChanged(): void {
     this.pm = undefined
     this.loaded = false
-    this.fetch()
+    this.fetch(true)
+  }
+
+  /** 数据写回后重新拉图：绕过 URL 缓存，避免同名 ?t= 命中旧像素图 */
+  onDataChanged(): void {
+    if (this.rawPath.length === 0) {
+      return
+    }
+    this.pm = undefined
+    this.loaded = false
+    this.fetch(true)
   }
 
   /** 外部数据变化时需要重新拉图 */
   onDidBuild(): void {
   }
 
-  private async fetch(): Promise<void> {
+  private async fetch(force: boolean): Promise<void> {
     if (this.rawPath.length === 0) {
       this.loaded = true
       return
     }
     const url: string = rewriteImage(this.rawPath, AppSettings.instance.baseUrl)
-    const out: image.PixelMap | null = await loadPixel(url, AppSettings.instance.apiKey)
+    const out: image.PixelMap | null = await loadPixel(url, AppSettings.instance.apiKey, force)
     if (out !== null) {
       this.pm = out
     }

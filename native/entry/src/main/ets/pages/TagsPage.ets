@@ -21,6 +21,7 @@ import { PickItem, PickCache } from '../common/OptionCache'
 @Component
 struct TagsPage {
   @State items: Tag[] = []
+  @State refreshing: boolean = false
   @State sortIndex: number = 0
   @State sortDir: string = ''
   @State searchMode: boolean = false
@@ -214,6 +215,16 @@ struct TagsPage {
     }
   }
 
+  /** 下拉刷新：原地重拉已加载的页，不清空、不回顶 */
+  private async pullRefresh(): Promise<void> {
+    if (this.loading) {
+      this.refreshing = false
+      return
+    }
+    await this.softRefresh()
+    this.refreshing = false
+  }
+
   /** 只重拉已加载的页并原地替换，保住滚动位置 */
   private async softRefresh(): Promise<void> {
     if (this.loading) {
@@ -340,6 +351,7 @@ struct TagsPage {
         .padding({ left: PAD_PAGE, right: PAD_PAGE, top: 6 })
       }
 
+      Refresh({ refreshing: $$this.refreshing, promptText: '下拉刷新列表' }) {
       List({ space: 8 }) {
         ForEach(this.items, (item: Tag) => {
           ListItem() {
@@ -380,10 +392,16 @@ struct TagsPage {
         }
       }
       .width('100%')
-      .layoutWeight(1)
+      .height('100%')
       .padding({ left: 16, right: 16, top: 12 })
       .onReachEnd(() => {
         this.load()
+      })
+      }
+      .layoutWeight(1)
+      .width('100%')
+      .onRefreshing(() => {
+        this.pullRefresh()
       })
     }
     .width('100%')

@@ -16,6 +16,7 @@ import { L10n } from '../settings/L10n'
 import { SortBar } from '../components/SortBar'
 import { SortOption, PERFORMER_SORTS } from '../common/Sorts'
 import { scenesVersion } from '../common/DataVersion'
+import { countryText } from '../common/PerformerMetadata'
 
 interface PerformerSort {
   label: string
@@ -26,6 +27,7 @@ interface PerformerSort {
 @Component
 struct PerformerListPage {
   @State items: Performer[] = []
+  @State refreshing: boolean = false
   @State loading: boolean = false
   @State hasMore: boolean = true
   @State keyword: string = ''
@@ -66,6 +68,16 @@ struct PerformerListPage {
       // 编辑保存 / 合并 / 写回后返回：静默替换，不清空，列表才不会回顶
       this.softRefresh()
     }
+  }
+
+  /** 下拉刷新：原地重拉已加载的页，不清空、不回顶 */
+  private async pullRefresh(): Promise<void> {
+    if (this.loading) {
+      this.refreshing = false
+      return
+    }
+    await this.softRefresh()
+    this.refreshing = false
   }
 
   /** 只重拉已加载的页并原地替换，保住滚动位置（reload 会清空回顶，只用于切排序/搜索） */
@@ -171,7 +183,7 @@ struct PerformerListPage {
       parts.push(p.scene_count.toString() + ' 部')
     }
     if (p.country.length > 0) {
-      parts.push(p.country)
+      parts.push(countryText(p.country))
     }
     if (p.rating100 > 0) {
       parts.push('★ ' + (p.rating100 / 20).toFixed(1))
@@ -362,12 +374,13 @@ struct PerformerListPage {
         .width('100%')
         .justifyContent(FlexAlign.Center)
       } else {
+        Refresh({ refreshing: $$this.refreshing, promptText: '下拉刷新列表' }) {
         Grid() {
           ForEach(this.items, (p: Performer) => {
             GridItem() {
               this.avatarCard(p)
             }
-          }, (p: Performer) => p.id)
+          }, (p: Performer) => p.id + '|' + p.image_path)
 
           if (this.loading) {
             GridItem() {
@@ -387,11 +400,17 @@ struct PerformerListPage {
         .columnsGap(GAP_S)
         .rowsGap(GAP_S + 2)
         .width('100%')
-        .layoutWeight(1)
+        .height('100%')
         .padding({ left: PAD_PAGE, right: PAD_PAGE, top: 4, bottom: 24 })
         .scrollBar(BarState.Off)
         .onReachEnd(() => {
           this.load()
+        })
+        }
+        .layoutWeight(1)
+        .width('100%')
+        .onRefreshing(() => {
+          this.pullRefresh()
         })
       }
     }

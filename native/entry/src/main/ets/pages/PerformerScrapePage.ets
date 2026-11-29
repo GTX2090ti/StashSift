@@ -19,6 +19,9 @@ import { GlassCard } from '../components/GlassCard'
 import { GlassNavBar } from '../components/GlassNavBar'
 import { GlassStyle, GlassTheme, GlassBackdrop, currentGlassTheme, currentBackdrop } from '../common/GlassUtils'
 import { L10n } from '../settings/L10n'
+import {
+  countryText, hairColorText, eyeColorText, breastTypeText, ethnicityText
+} from '../common/PerformerMetadata'
 
 interface ScrapeParams {
   performerId?: string
@@ -452,9 +455,23 @@ struct PerformerScrapePage {
         }
       }
       u.urls = urls
-      // 4) 封面：本地没有才写
-      if (cur.image_path.length === 0 && this.rImage.length > 0) {
-        u.image = this.rImage
+      // 4) 封面：本地没有才写。Stash 对没有头像的演员也回一条 image_path，
+      //    只是末尾带 default=true（内容是占位图），所以不能只判空。
+      let imageNote: string = ''
+      if (this.rImage.length > 0) {
+        if (this.hasImage(cur.image_path)) {
+          imageNote = '　保留原有封面'
+        } else {
+          const b64: string = await api.fetchImageAsBase64(this.rImage)
+          if (b64.length > 0) {
+            u.image = b64
+            imageNote = '　已补封面'
+          } else {
+            // 客户端拉不动（源站拒绝 / 超时）：把直链交给服务端下载，结果写进状态栏
+            u.image = this.rImage
+            imageNote = '　封面改用直链，由服务端下载'
+          }
+        }
       }
       // 5) 标签：与原有并集去重（并发分批，避免一次性打太多请求；查不到的标签会被服务端新建）
       let tagIds: string[] = []
@@ -501,7 +518,7 @@ struct PerformerScrapePage {
         '　标签 ' + tagIds.length.toString() +
         (newTagCount > 0 ? ('，已新建 ' + newTagCount.toString() + ' 个') : '') +
         '　链接 ' + urls.length.toString() +
-        (this.rImage.length > 0 && cur.image_path.length === 0 ? '　已补封面' : '') +
+        imageNote +
         (keptCount > 0 ? ('　保留原有资料 ' + keptCount.toString() + ' 项') : '')
     } catch (e) {
       const msg: string = (e as Error).message
@@ -510,6 +527,14 @@ struct PerformerScrapePage {
       this.status = '写回失败：' + msg
     }
     this.busy = false
+  }
+
+  /**
+   * 演员是否已有头像：Stash 对没有头像的演员也返回 image_path，用 default=true 标记内容是占位图。
+   * （v0.32 的 Performer 没有 has_image 字段，这是唯一可靠信号。）
+   */
+  private hasImage(imagePath: string): boolean {
+    return imagePath.length > 0 && imagePath.indexOf('default=true') < 0
   }
 
   /** 字符串转数字：兼容 "165cm" / "55 kg" 这类写法 */
@@ -789,10 +814,11 @@ struct PerformerScrapePage {
                   this.infoRow('性别', this.rGender)
                   this.infoRow('生日', this.rBirthdate)
                   this.infoRow('逝世', this.rDeathDate)
-                  this.infoRow('国家', this.rCountry)
-                  this.infoRow('种族', this.rEthnicity)
-                  this.infoRow('瞳色', this.rEyeColor)
-                  this.infoRow('发色', this.rHairColor)
+                  this.infoRow('国家', countryText(this.rCountry))
+                  this.infoRow('种族', ethnicityText(this.rEthnicity))
+                  this.infoRow('瞳色', eyeColorText(this.rEyeColor))
+                  this.infoRow('发色', hairColorText(this.rHairColor))
+                  this.infoRow('胸部', breastTypeText(this.rFakeTits))
                   this.infoRow('身高', this.rHeight)
                   this.infoRow('体重', this.rWeight)
                   this.infoRow('三围', this.rMeasurements)
