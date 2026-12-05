@@ -645,6 +645,25 @@ export class StashBoxSource {
   }
 }
 
+/** 批量识别的来源：二选一（scraperId 非空走刮削器，否则走 stash-box 端点） */
+export class IdentifySource {
+  scraperId: string = ''
+  stashBoxEndpoint: string = ''
+
+  constructor(scraperId: string, stashBoxEndpoint: string) {
+    this.scraperId = scraperId
+    this.stashBoxEndpoint = stashBoxEndpoint
+  }
+
+  static scraper(id: string): IdentifySource {
+    return new IdentifySource(id, '')
+  }
+
+  static box(endpoint: string): IdentifySource {
+    return new IdentifySource('', endpoint)
+  }
+}
+
 /** 任务队列项 */
 export interface JobDto {
   id?: string

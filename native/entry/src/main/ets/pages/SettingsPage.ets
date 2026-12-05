@@ -373,6 +373,8 @@ struct SettingsPage {
               'pages/StatsPage', true)
             this.funcRow($r('sys.symbol.magnifyingglass'), '刮削', '刮削 / Fantia 刮削',
               'pages/ScrapeHubPage', true)
+            this.funcRow($r('sys.symbol.checkmark_circle'), '批量识别', '按来源顺序自动匹配短片元数据',
+              'pages/IdentifyPage', true)
             this.funcRow($r('sys.symbol.arrow_clockwise'), '刮削器安装', '从索引源安装 / 卸载刮削器包',
               'pages/ScraperStorePage', true)
             this.funcRow($r('sys.symbol.gearshape'), '插件', '管理 Stash 插件与插件任务',

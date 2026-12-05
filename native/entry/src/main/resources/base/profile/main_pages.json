@@ -27,6 +27,7 @@
     "pages/PerformerScrapePage",
     "pages/ScrapeHubPage",
     "pages/FantiaPage",
-    "pages/ScraperStorePage"
+    "pages/ScraperStorePage",
+    "pages/IdentifyPage"
   ]
 }

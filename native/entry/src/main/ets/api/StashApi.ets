@@ -6,7 +6,7 @@ import { util } from '@kit.ArkTS'
 import { BusinessError } from '@kit.BasicServicesKit'
 import { AppSettings } from '../settings/AppSettings'
 import { NetSwitch } from '../common/NetSwitch'
-import { PackageDto, SceneGroupRow, PerformerDto, StudioDto, TagDto, GroupDto, PluginTaskDto, SceneDto, JobDto, StatsDto, ScraperDto, ScrapedSceneDto, ScrapedPerformerDto, PluginDto, FolderOption, PerformerUpdate, TagUpdate, StudioUpdate, GroupUpdate, StashBoxSource } from '../models/Models'
+import { PackageDto, SceneGroupRow, PerformerDto, StudioDto, TagDto, GroupDto, PluginTaskDto, SceneDto, JobDto, StatsDto, ScraperDto, ScrapedSceneDto, ScrapedPerformerDto, PluginDto, FolderOption, PerformerUpdate, TagUpdate, StudioUpdate, GroupUpdate, StashBoxSource, IdentifySource } from '../models/Models'
 
 export class ApiException extends Error {
   constructor(message: string) {
@@ -2394,6 +2394,144 @@ export class StashApi {
     }
     const jid = data['metadataIdentify']
     return jid === undefined || jid === null ? '' : jid as string
+  }
+
+  /**
+   * 批量识别（Identify）：按 sources 顺序自动匹配短片元数据（服务端后台任务）。
+   * sources 顺序即优先级，第一个命中即采用；只把开启的选项写进 input，
+   * 兼容不认新字段的旧服务端。返回服务端任务 id（没有则空串）。
+   */
+  async identifyScenes(sources: IdentifySource[], setCoverImage: boolean = true,
+    setOrganized: boolean = true, skipMultipleMatches: boolean = true,
+    skipSingleNamePerformers: boolean = true, paths: string[] = []): Promise<string> {
+    if (sources.length === 0) {
+      throw new ApiException('请至少选择一个识别来源')
+    }
+    const mutation: string = await this.identifyMutationName()
+    const varDecls: string[] = []
+    const inputFields: string[] = []
+    const varPairs: string[] = []
+    if (setCoverImage) {
+      varDecls.push('$setCoverImage: Boolean')
+      inputFields.push('setCoverImage: $setCoverImage')
+      varPairs.push('"setCoverImage":true')
+    }
+    if (setOrganized) {
+      varDecls.push('$setOrganized: Boolean')
+      inputFields.push('setOrganized: $setOrganized')
+      varPairs.push('"setOrganized":true')
+    }
+    if (skipMultipleMatches) {
+      varDecls.push('$skipMultipleMatches: Boolean')
+      inputFields.push('skipMultipleMatches: $skipMultipleMatches')
+      varPairs.push('"skipMultipleMatches":true')
+    }
+    if (skipSingleNamePerformers) {
+      varDecls.push('$skipSingleNamePerformers: Boolean')
+      inputFields.push('skipSingleNamePerformers: $skipSingleNamePerformers')
+      varPairs.push('"skipSingleNamePerformers":true')
+    }
+    let srcJson: string = '['
+    for (let i = 0; i < sources.length; i++) {
+      const s: IdentifySource = sources[i]
+      if (i > 0) {
+        srcJson = srcJson + ','
+      }
+      if (s.scraperId.length > 0) {
+        srcJson = srcJson + '{"scraper_id":' + JSON.stringify(s.scraperId) + '}'
+      } else {
+        srcJson = srcJson + '{"stash_box_endpoint":' + JSON.stringify(s.stashBoxEndpoint) + '}'
+      }
+    }
+    srcJson = srcJson + ']'
+    varDecls.push('$sources: [IdentifySourceInput!]!')
+    inputFields.push('sources: $sources')
+    varPairs.push('"sources":' + srcJson)
+    if (paths.length > 0) {
+      let pathJson: string = '['
+      for (let i = 0; i < paths.length; i++) {
+        if (i > 0) {
+          pathJson = pathJson + ','
+        }
+        pathJson = pathJson + JSON.stringify(paths[i])
+      }
+      pathJson = pathJson + ']'
+      varDecls.push('$paths: [String!]')
+      inputFields.push('paths: $paths')
+      varPairs.push('"paths":' + pathJson)
+    }
+    const gq: string = 'mutation(' + varDecls.join(', ') + ') { ' + mutation +
+      '(input: { ' + inputFields.join(', ') + ' }) }'
+    const vars: string = '{' + varPairs.join(',') + '}'
+    const text: string = await this.query(gq, vars, 60000)
+    this.throwIfErrors(text)
+    const env = JSON.parse(text) as Record<string, Object>
+    const data = env['data'] as Record<string, Object> | undefined
+    if (data === undefined || data === null) {
+      return ''
+    }
+    const raw = data[mutation]
+    if (raw === undefined || raw === null) {
+      return ''
+    }
+    if (typeof raw === 'string') {
+      return raw
+    }
+    return ''
+  }
+
+  /** 当前服务端可用的识别 mutation 名（0.31+ 为 metadataIdentify，旧版为 identify） */
+  private async identifyMutationName(): Promise<string> {
+    const fields: string[] = await this.mutationFields()
+    if (fields.length === 0) {
+      return 'metadataIdentify'
+    }
+    let hasOld: boolean = false
+    for (let i = 0; i < fields.length; i++) {
+      if (fields[i] === 'metadataIdentify') {
+        return 'metadataIdentify'
+      }
+      if (fields[i] === 'identify') {
+        hasOld = true
+      }
+    }
+    return hasOld ? 'identify' : 'metadataIdentify'
+  }
+
+  /** 读取 Mutation 类型支持哪些字段（introspection 被禁用或请求失败时返回空数组） */
+  private async mutationFields(): Promise<string[]> {
+    const out: string[] = []
+    try {
+      const gq: string = 'query { __type(name: "Mutation") { fields { name } } }'
+      const text: string = await this.query(gq, '{}', 15000)
+      const env = JSON.parse(text) as Record<string, Object>
+      const errs = env['errors']
+      if (errs !== undefined && errs !== null) {
+        return out
+      }
+      const data = env['data'] as Record<string, Object> | undefined
+      if (data === undefined || data === null) {
+        return out
+      }
+      const t = data['__type'] as Record<string, Object> | undefined
+      if (t === undefined || t === null) {
+        return out
+      }
+      const fields = t['fields'] as Object[] | undefined
+      if (fields === undefined || fields === null) {
+        return out
+      }
+      for (let i = 0; i < fields.length; i++) {
+        const f = fields[i] as Record<string, Object>
+        const nm = f['name']
+        if (nm !== undefined && nm !== null) {
+          out.push(nm as string)
+        }
+      }
+    } catch (e) {
+      return out
+    }
+    return out
   }
 
   /** 任务状态：READY / RUNNING / FINISHED / CANCELLED / FAILED */

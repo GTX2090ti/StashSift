@@ -84,6 +84,9 @@ struct ScrapeHubPage {
                 Divider().color(this.theme.divider).margin({ left: 34 })
                 this.entryRow($r('sys.symbol.film'), L10n.translate('Fantia 刮削'),
                   '按 Fantia 作品 ID 单独刮削', 'pages/FantiaPage')
+                Divider().color(this.theme.divider).margin({ left: 34 })
+                this.entryRow($r('sys.symbol.checkmark_circle'), '批量识别',
+                  '按刮削器 / Stash-box 顺序自动匹配短片', 'pages/IdentifyPage')
               }
               .width('100%')
             }
