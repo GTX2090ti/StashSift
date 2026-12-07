@@ -349,15 +349,28 @@ struct SettingsPage {
             .margin({ bottom: 12 })
           }
 
-          Button('切换服务器档案')
-            .width('100%')
-            .height(44)
-            .backgroundColor(this.theme.brandColor)
-            .fontColor(Color.White)
-            .borderRadius(8)
-            .onClick(() => {
-              router.replaceUrl({ url: 'pages/LoginPage' })
-            })
+          Row() {
+            Button('服务器设置')
+              .layoutWeight(1)
+              .height(44)
+              .backgroundColor(this.theme.brandColor)
+              .fontColor(Color.White)
+              .borderRadius(8)
+              .onClick(() => {
+                router.pushUrl({ url: 'pages/ServerSettingsPage' })
+              })
+            Blank().width(10)
+            Button('切换服务器档案')
+              .layoutWeight(1)
+              .height(44)
+              .backgroundColor(this.theme.chipBg)
+              .fontColor(this.theme.textPrimary)
+              .borderRadius(8)
+              .onClick(() => {
+                router.replaceUrl({ url: 'pages/LoginPage' })
+              })
+          }
+          .width('100%')
 
           // 功能入口
           Text('功能')

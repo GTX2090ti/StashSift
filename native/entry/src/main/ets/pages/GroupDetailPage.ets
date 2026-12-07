@@ -4,8 +4,10 @@
  * v1.0.7：只读区补评分 / URL / 标签 / 工作室（可跳转），
  * 并支持页面内嵌编辑（名称 / 别名 / 日期 / 时长 / 评分 / 导演 / 简介 / URL / 工作室 / 标签）与删除。
  */
-import { router, promptAction } from '@kit.ArkUI'
+import { router, promptAction, KeyboardAvoidMode } from '@kit.ArkUI'
+import { common } from '@kit.AbilityKit'
 import { StashApi } from '../api/StashApi'
+import { openInBrowser } from '../common/Browser'
 import { AppSettings } from '../settings/AppSettings'
 import { GroupDto, GroupUpdate, Scene, SceneDto, TagDto, StudioRefDto } from '../models/Models'
 import { AuthImage } from '../components/AuthImage'
@@ -52,6 +54,12 @@ struct GroupDetailPage {
   private hasMore: boolean = true
 
   aboutToAppear(): void {
+    // 编辑表单较长：键盘弹起时压缩页面而不是整体上移
+    try {
+      this.getUIContext().setKeyboardAvoidMode(KeyboardAvoidMode.RESIZE)
+    } catch (e) {
+      console.error('[GroupDetail] setKeyboardAvoidMode failed')
+    }
     const p = router.getParams() as Record<string, string>
     if (p !== undefined && p !== null) {
       const id: string | undefined = p['id']
@@ -76,6 +84,22 @@ struct GroupDetailPage {
 
   private api(): StashApi {
     return new StashApi(AppSettings.instance.baseUrl, AppSettings.instance.apiKey)
+  }
+
+  /** 点击链接：用系统浏览器打开 */
+  private async openUrl(url: string): Promise<void> {
+    if (url === null || url === undefined || url.trim().length === 0) {
+      return
+    }
+    try {
+      const ctx = getContext(this) as common.UIAbilityContext
+      const ok: boolean = await openInBrowser(ctx, url)
+      if (!ok) {
+        this.say('没有可用的浏览器：' + url)
+      }
+    } catch (e) {
+      this.say('打开链接失败：' + (e as Error).message)
+    }
   }
 
   private async load(): Promise<void> {
@@ -625,6 +649,9 @@ struct GroupDetailPage {
               .width('100%').maxLines(1)
               .textOverflow({ overflow: TextOverflow.Ellipsis })
               .margin({ top: GAP_XS })
+              .onClick(() => {
+                this.openUrl(u)
+              })
           }, (u: string, idx: number) => idx.toString() + u)
         }
       }

@@ -136,12 +136,14 @@ class PixelCache {
   private async download(url: string, apiKey: string): Promise<image.PixelMap | null> {
     const req = http.createHttp()
     try {
+      const remoteValidation: http.RemoteValidation = AppSettings.instance.verifyTls ? 'system' : 'skip'
       const resp: http.HttpResponse = await req.request(url, {
         method: http.RequestMethod.GET,
         header: { 'ApiKey': apiKey },
         expectDataType: http.HttpDataType.ARRAY_BUFFER,
         connectTimeout: 15000,
-        readTimeout: 20000
+        readTimeout: 20000,
+        remoteValidation: remoteValidation
       })
       if (resp.responseCode !== 200) {
         return null

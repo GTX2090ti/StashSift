@@ -228,8 +228,9 @@ struct LoginPage {
               .borderRadius(8)
               .margin({ bottom: 6 })
               .onClick(() => {
-                const p: Profile | null = AppSettings.instance.currentProfile
-                if (p !== null) {
+                // 用被点击的档案，而不是当前生效档案
+                if (idx >= 0 && idx < AppSettings.instance.profiles.length) {
+                  const p: Profile = AppSettings.instance.profiles[idx]
                   this.nameText = p.name
                   this.lanText = p.lanUrl
                   this.wanText = p.wanUrl

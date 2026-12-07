@@ -1,8 +1,10 @@
 /**
  * StashSift — 工作室详情（分组折叠结构，与演员详情一致）
  */
-import { router, promptAction } from '@kit.ArkUI'
+import { router, promptAction, KeyboardAvoidMode } from '@kit.ArkUI'
+import { common } from '@kit.AbilityKit'
 import { StashApi } from '../api/StashApi'
+import { openInBrowser } from '../common/Browser'
 import { AppSettings } from '../settings/AppSettings'
 import { Studio, StudioDto, StudioRefDto, StudioUpdate, Scene, SceneDto, Tag } from '../models/Models'
 import { AuthImage } from '../components/AuthImage'
@@ -58,6 +60,12 @@ struct StudioDetailPage {
   private pageSize: number = 24
 
   aboutToAppear(): void {
+    // 编辑表单较长：键盘弹起时压缩页面而不是整体上移，底部的保存行仍可滚动到
+    try {
+      this.getUIContext().setKeyboardAvoidMode(KeyboardAvoidMode.RESIZE)
+    } catch (e) {
+      console.error('[StudioDetail] setKeyboardAvoidMode failed')
+    }
     const p = router.getParams() as Record<string, string>
     let id: string = ''
     if (p !== undefined && p !== null) {
@@ -225,6 +233,22 @@ struct StudioDetailPage {
 
   private api(): StashApi {
     return new StashApi(AppSettings.instance.baseUrl, AppSettings.instance.apiKey)
+  }
+
+  /** 点击链接：用系统浏览器打开 */
+  private async openUrl(url: string): Promise<void> {
+    if (url === null || url === undefined || url.trim().length === 0) {
+      return
+    }
+    try {
+      const ctx = getContext(this) as common.UIAbilityContext
+      const ok: boolean = await openInBrowser(ctx, url)
+      if (!ok) {
+        this.say('没有可用的浏览器：' + url)
+      }
+    } catch (e) {
+      this.say('打开链接失败：' + (e as Error).message)
+    }
   }
 
   /** 统一提示：系统 Toast + 记录到状态 */
@@ -752,6 +776,9 @@ struct StudioDetailPage {
             .fontSize(11).fontColor(this.theme.brandColor)
             .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
             .width('100%').margin({ top: 6 })
+            .onClick(() => {
+              this.openUrl(u)
+            })
         }, (u: string) => u)
       }
     }

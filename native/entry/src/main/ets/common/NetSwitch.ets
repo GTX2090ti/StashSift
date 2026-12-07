@@ -21,6 +21,7 @@ export class NetSwitch {
     const client = http.createHttp()
     try {
       const body: string = '{"query":"query { version { version } }"}'
+      const remoteValidation: http.RemoteValidation = AppSettings.instance.verifyTls ? 'system' : 'skip'
       const resp = await client.request(url + '/graphql', {
         method: http.RequestMethod.POST,
         header: {
@@ -30,7 +31,8 @@ export class NetSwitch {
         extraData: body,
         connectTimeout: timeoutMs,
         readTimeout: timeoutMs,
-        expectDataType: http.HttpDataType.STRING
+        expectDataType: http.HttpDataType.STRING,
+        remoteValidation: remoteValidation
       })
       const code: number = resp.responseCode
       return code >= 200 && code < 500

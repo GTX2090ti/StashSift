@@ -1,7 +1,7 @@
 /**
  * StashSift — 演员详情（资料 + 收藏/评分 + 参演短片）
  */
-import { router, promptAction } from '@kit.ArkUI'
+import { router, promptAction, KeyboardAvoidMode } from '@kit.ArkUI'
 import { common } from '@kit.AbilityKit'
 import { StashApi } from '../api/StashApi'
 import { AppSettings } from '../settings/AppSettings'
@@ -109,6 +109,12 @@ struct PerformerDetailPage {
   private pageSize: number = 24
 
   aboutToAppear(): void {
+    // 演员编辑 20 字段：键盘弹起时压缩页面，保存行仍可滚动到
+    try {
+      this.getUIContext().setKeyboardAvoidMode(KeyboardAvoidMode.RESIZE)
+    } catch (e) {
+      console.error('[PerformerDetail] setKeyboardAvoidMode failed')
+    }
     const params = router.getParams() as Record<string, string>
     let id: string = ''
     if (params !== undefined && params !== null) {
@@ -296,6 +302,9 @@ struct PerformerDetailPage {
 
   /** 点击链接：用系统浏览器打开 */
   private async openUrl(url: string): Promise<void> {
+    if (url === null || url === undefined || url.trim().length === 0) {
+      return
+    }
     try {
       const ctx = getContext(this) as common.UIAbilityContext
       const ok: boolean = await openInBrowser(ctx, url)
@@ -1210,64 +1219,78 @@ struct PerformerDetailPage {
       }
 
       if (this.mergeStep === 2) {
-        Row() {
-          Text('保留：' + this.mergeDestName)
-            .fontSize(12).fontColor(this.theme.brandColor).layoutWeight(1)
-            .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-          Text('重选')
-            .fontSize(11).fontColor(this.theme.textSecondary)
-            .onClick(() => {
-              this.mergeStep = 1
-            })
-        }
-        .width('100%').margin({ top: GAP_S })
-
-        Text('已选并入 ' + this.mergeSrcIds.length.toString() + ' 个')
-          .fontSize(11).fontColor(this.theme.textSecondary)
-          .width('100%').margin({ top: 4 })
-
-        ForEach(this.srcCandidates(), (p: Performer) => {
+        // 固定高度：候选再多也只占一块区域，底部操作条始终可见
+        Column() {
           Row() {
-            Text(this.isSrcSelected(p.id) ? '☑' : '☐')
-              .fontSize(16)
-              .fontColor(this.isSrcSelected(p.id) ? this.theme.brandColor : this.theme.textSecondary)
-              .width(24)
-            Text(this.nameOf(p))
-              .fontSize(12).fontColor(this.theme.textPrimary)
-              .layoutWeight(1).maxLines(1)
-              .textOverflow({ overflow: TextOverflow.Ellipsis })
-            Text(p.scene_count.toString() + ' 部')
-              .fontSize(10).fontColor(this.theme.textSecondary)
+            Text('保留：' + this.mergeDestName)
+              .fontSize(12).fontColor(this.theme.brandColor).layoutWeight(1)
+              .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+            Text('重选')
+              .fontSize(11).fontColor(this.theme.textSecondary)
+              .onClick(() => {
+                this.mergeStep = 1
+              })
           }
-          .width('100%').alignItems(VerticalAlign.Center)
-          .padding({ top: 9, bottom: 9 })
-          .border({ width: { bottom: 1 }, color: this.theme.cardBorder })
-          .onClick(() => {
-            this.toggleSrc(p)
-          })
-        }, (p: Performer) => p.id)
+          .width('100%').margin({ top: GAP_S })
 
-        Row() {
-          Text('上一步')
-            .fontSize(14).fontColor(this.theme.textPrimary)
-            .textAlign(TextAlign.Center).layoutWeight(1)
-            .backgroundColor(this.theme.chipBg).borderRadius(RADIUS_CHIP)
-            .padding({ top: 9, bottom: 9 })
-            .margin({ right: 4 })
-            .onClick(() => {
-              this.mergeStep = 1
-            })
-          Text('下一步')
-            .fontSize(14).fontColor(Color.White)
-            .textAlign(TextAlign.Center).layoutWeight(1)
-            .backgroundColor(this.theme.brandColor).borderRadius(RADIUS_CHIP)
-            .padding({ top: 9, bottom: 9 })
-            .margin({ left: 4 })
-            .onClick(() => {
-              this.askConfirmMerge()
-            })
+          Text('已选并入 ' + this.mergeSrcIds.length.toString() + ' 个')
+            .fontSize(11).fontColor(this.theme.textSecondary)
+            .width('100%').margin({ top: 4 })
+
+          List() {
+            ForEach(this.srcCandidates(), (p: Performer) => {
+              ListItem() {
+                Row() {
+                  Text(this.isSrcSelected(p.id) ? '☑' : '☐')
+                    .fontSize(16)
+                    .fontColor(this.isSrcSelected(p.id) ? this.theme.brandColor : this.theme.textSecondary)
+                    .width(24)
+                  Text(this.nameOf(p))
+                    .fontSize(12).fontColor(this.theme.textPrimary)
+                    .layoutWeight(1).maxLines(1)
+                    .textOverflow({ overflow: TextOverflow.Ellipsis })
+                  Text(p.scene_count.toString() + ' 部')
+                    .fontSize(10).fontColor(this.theme.textSecondary)
+                }
+                .width('100%').alignItems(VerticalAlign.Center)
+                .padding({ top: 9, bottom: 9 })
+                .border({ width: { bottom: 1 }, color: this.theme.cardBorder })
+                .onClick(() => {
+                  this.toggleSrc(p)
+                })
+              }
+            }, (p: Performer) => p.id)
+          }
+          .width('100%').layoutWeight(1).margin({ top: 4 })
+          .scrollBar(BarState.Auto)
+          .nestedScroll({
+            scrollForward: NestedScrollMode.SELF_FIRST,
+            scrollBackward: NestedScrollMode.SELF_FIRST
+          })
+
+          Row() {
+            Text('上一步')
+              .fontSize(14).fontColor(this.theme.textPrimary)
+              .textAlign(TextAlign.Center).layoutWeight(1)
+              .backgroundColor(this.theme.chipBg).borderRadius(RADIUS_CHIP)
+              .padding({ top: 9, bottom: 9 })
+              .margin({ right: 4 })
+              .onClick(() => {
+                this.mergeStep = 1
+              })
+            Text('下一步')
+              .fontSize(14).fontColor(Color.White)
+              .textAlign(TextAlign.Center).layoutWeight(1)
+              .backgroundColor(this.theme.brandColor).borderRadius(RADIUS_CHIP)
+              .padding({ top: 9, bottom: 9 })
+              .margin({ left: 4 })
+              .onClick(() => {
+                this.askConfirmMerge()
+              })
+          }
+          .width('100%').margin({ top: GAP_S })
         }
-        .width('100%').margin({ top: GAP_M })
+        .width('100%').height(400).alignItems(HorizontalAlign.Start)
       }
 
       if (this.mergeStep === 3) {

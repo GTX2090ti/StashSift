@@ -1774,6 +1774,9 @@ struct SceneDetailPage {
   }
   /** 点击 URL：用系统浏览器打开，失败则复制网址 */
   private async openUrl(url: string): Promise<void> {
+    if (url === null || url === undefined || url.trim().length === 0) {
+      return
+    }
     try {
       const ctx = getContext(this) as common.UIAbilityContext
       const ok: boolean = await openInBrowser(ctx, url)

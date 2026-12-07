@@ -5,7 +5,7 @@
  * 新增「编辑」面板（name / sort_name / description / aliases / favorite / 父标签多选）
  * 与「合并」流程（选目标 → 选多个来源 → 二次确认 → tagsMerge）。
  */
-import { router, promptAction } from '@kit.ArkUI'
+import { router, promptAction, KeyboardAvoidMode } from '@kit.ArkUI'
 import { StashApi } from '../api/StashApi'
 import { AppSettings } from '../settings/AppSettings'
 import { TagDto, TagUpdate, Scene, SceneDto } from '../models/Models'
@@ -62,6 +62,12 @@ struct TagDetailPage {
   private hasMore: boolean = true
 
   aboutToAppear(): void {
+    // 长表单：键盘弹起时压缩页面，底部保存行仍可滚动到
+    try {
+      this.getUIContext().setKeyboardAvoidMode(KeyboardAvoidMode.RESIZE)
+    } catch (e) {
+      console.error('[TagDetail] setKeyboardAvoidMode failed')
+    }
     const p = router.getParams() as Record<string, string>
     if (p !== undefined && p !== null) {
       const id: string | undefined = p['id']
@@ -849,62 +855,76 @@ struct TagDetailPage {
       }
 
       if (this.mergeStep === 2) {
-        Row() {
-          Text('保留：' + this.mergeDestName)
-            .fontSize(12).fontColor(this.theme.brandColor).layoutWeight(1)
-            .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-          Text('重选')
-            .fontSize(11).fontColor(this.theme.textSecondary)
-            .onClick(() => {
-              this.mergeStep = 1
-            })
-        }
-        .width('100%').margin({ top: GAP_S })
-
-        Text('已选并入 ' + this.mergeSrcIds.length.toString() + ' 个')
-          .fontSize(11).fontColor(this.theme.textSecondary)
-          .width('100%').margin({ top: 4 })
-
-        ForEach(this.srcCandidates(), (it: PickItem) => {
+        // 固定高度：候选再多也只占一块区域，底部操作条始终可见
+        Column() {
           Row() {
-            Text(this.isSrcSelected(it.id) ? '☑' : '☐')
-              .fontSize(16)
-              .fontColor(this.isSrcSelected(it.id) ? this.theme.brandColor : this.theme.textSecondary)
-              .width(24)
-            Text(it.name.length === 0 ? ('#' + it.id) : it.name)
-              .fontSize(12).fontColor(this.theme.textPrimary)
-              .layoutWeight(1).maxLines(1)
-              .textOverflow({ overflow: TextOverflow.Ellipsis })
+            Text('保留：' + this.mergeDestName)
+              .fontSize(12).fontColor(this.theme.brandColor).layoutWeight(1)
+              .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+            Text('重选')
+              .fontSize(11).fontColor(this.theme.textSecondary)
+              .onClick(() => {
+                this.mergeStep = 1
+              })
           }
-          .width('100%').alignItems(VerticalAlign.Center)
-          .padding({ top: 9, bottom: 9 })
-          .border({ width: { bottom: 1 }, color: this.theme.cardBorder })
-          .onClick(() => {
-            this.toggleSrc(it)
-          })
-        }, (it: PickItem) => it.id)
+          .width('100%').margin({ top: GAP_S })
 
-        Row() {
-          Text('上一步')
-            .fontSize(12).fontColor(this.theme.textPrimary)
-            .textAlign(TextAlign.Center).layoutWeight(1)
-            .backgroundColor(this.theme.chipBg).borderRadius(RADIUS_CHIP)
-            .padding({ top: 9, bottom: 9 })
-            .margin({ right: 4 })
-            .onClick(() => {
-              this.mergeStep = 1
-            })
-          Text('下一步')
-            .fontSize(12).fontColor(Color.White)
-            .textAlign(TextAlign.Center).layoutWeight(1)
-            .backgroundColor(this.theme.brandColor).borderRadius(RADIUS_CHIP)
-            .padding({ top: 9, bottom: 9 })
-            .margin({ left: 4 })
-            .onClick(() => {
-              this.askConfirmMerge()
-            })
+          Text('已选并入 ' + this.mergeSrcIds.length.toString() + ' 个')
+            .fontSize(11).fontColor(this.theme.textSecondary)
+            .width('100%').margin({ top: 4 })
+
+          List() {
+            ForEach(this.srcCandidates(), (it: PickItem) => {
+              ListItem() {
+                Row() {
+                  Text(this.isSrcSelected(it.id) ? '☑' : '☐')
+                    .fontSize(16)
+                    .fontColor(this.isSrcSelected(it.id) ? this.theme.brandColor : this.theme.textSecondary)
+                    .width(24)
+                  Text(it.name.length === 0 ? ('#' + it.id) : it.name)
+                    .fontSize(12).fontColor(this.theme.textPrimary)
+                    .layoutWeight(1).maxLines(1)
+                    .textOverflow({ overflow: TextOverflow.Ellipsis })
+                }
+                .width('100%').alignItems(VerticalAlign.Center)
+                .padding({ top: 9, bottom: 9 })
+                .border({ width: { bottom: 1 }, color: this.theme.cardBorder })
+                .onClick(() => {
+                  this.toggleSrc(it)
+                })
+              }
+            }, (it: PickItem) => it.id)
+          }
+          .width('100%').layoutWeight(1).margin({ top: 4 })
+          .scrollBar(BarState.Auto)
+          .nestedScroll({
+            scrollForward: NestedScrollMode.SELF_FIRST,
+            scrollBackward: NestedScrollMode.SELF_FIRST
+          })
+
+          Row() {
+            Text('上一步')
+              .fontSize(12).fontColor(this.theme.textPrimary)
+              .textAlign(TextAlign.Center).layoutWeight(1)
+              .backgroundColor(this.theme.chipBg).borderRadius(RADIUS_CHIP)
+              .padding({ top: 9, bottom: 9 })
+              .margin({ right: 4 })
+              .onClick(() => {
+                this.mergeStep = 1
+              })
+            Text('下一步')
+              .fontSize(12).fontColor(Color.White)
+              .textAlign(TextAlign.Center).layoutWeight(1)
+              .backgroundColor(this.theme.brandColor).borderRadius(RADIUS_CHIP)
+              .padding({ top: 9, bottom: 9 })
+              .margin({ left: 4 })
+              .onClick(() => {
+                this.askConfirmMerge()
+              })
+          }
+          .width('100%').margin({ top: GAP_S })
         }
-        .width('100%').margin({ top: GAP_M })
+        .width('100%').height(380).alignItems(HorizontalAlign.Start)
       }
 
       if (this.mergeStep === 3) {

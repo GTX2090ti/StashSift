@@ -28,6 +28,10 @@ export class AppSettings {
   activeSlot: AddrSlot = AddrSlot.LAN
   safeMode: boolean = false
   biometricLock: boolean = false
+  /** 普通 GraphQL 请求的默认超时（秒）；长任务（>=60s）仍用调用方自己的值 */
+  requestTimeoutSec: number = 15
+  /** HTTPS 是否校验服务器证书；关闭用于自签名证书 */
+  verifyTls: boolean = true
   unlockedThisSession: boolean = false
   storageAvailable: boolean = true
   loaded: boolean = false
@@ -190,6 +194,12 @@ export class AppSettings {
       this.safeMode = safe as boolean
       const bio: preferences.ValueType = await this.prefs.get('biometric_lock', false)
       this.biometricLock = bio as boolean
+      // v1.0.51 新增：旧存档没有这两个键时用默认值（15s / 校验证书）
+      const timeout: preferences.ValueType = await this.prefs.get('request_timeout_sec', 15)
+      const timeoutNum: number = timeout as number
+      this.requestTimeoutSec = timeoutNum > 0 ? Math.floor(timeoutNum) : 15
+      const tls: preferences.ValueType = await this.prefs.get('verify_tls', true)
+      this.verifyTls = tls as boolean
       this.storageAvailable = true
     } catch (e) {
       this.storageAvailable = false
@@ -235,6 +245,19 @@ export class AppSettings {
     await this.flush()
   }
 
+  /** 更新当前档案的地址与 ApiKey（服务器设置页用，不需要重新登录） */
+  async updateCurrentProfile(lanUrl: string, wanUrl: string, apiKey: string): Promise<boolean> {
+    const p: Profile | null = this.currentProfile
+    if (p === null) {
+      return false
+    }
+    p.lanUrl = AppSettings.normalizeBase(lanUrl)
+    p.wanUrl = AppSettings.normalizeBase(wanUrl)
+    p.apiKey = apiKey.trim()
+    await this.flush()
+    return true
+  }
+
   async flush(): Promise<void> {
     if (!this.storageAvailable || this.prefs === null) {
       return
@@ -257,6 +280,8 @@ export class AppSettings {
       await this.prefs.put('active_slot', this.activeSlot)
       await this.prefs.put('safe_mode', this.safeMode)
       await this.prefs.put('biometric_lock', this.biometricLock)
+      await this.prefs.put('request_timeout_sec', this.requestTimeoutSec)
+      await this.prefs.put('verify_tls', this.verifyTls)
       await this.prefs.flush()
     } catch (e) {
       this.storageAvailable = false

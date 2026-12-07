@@ -307,10 +307,37 @@ export class ApiSession {
 export class StashApi {
   private baseUrl: string = ''
   private apiKey: string = ''
+  /** 临时覆盖设置页里的超时（用于「测试连接」未保存的值）；0 表示跟随 AppSettings */
+  private timeoutOverrideSec: number = 0
+  /** 临时覆盖 TLS 校验：-1 跟随设置，0 关闭，1 开启 */
+  private tlsOverride: number = -1
 
-  constructor(baseUrl: string, apiKey: string) {
+  constructor(baseUrl: string, apiKey: string, timeoutOverrideSec: number = 0, tlsOverride: number = -1) {
     this.baseUrl = baseUrl
     this.apiKey = apiKey
+    this.timeoutOverrideSec = timeoutOverrideSec
+    this.tlsOverride = tlsOverride
+  }
+
+  /** 普通请求跟随设置页的超时；调用方显式给出的长超时（>=60s，扫描/刮削等）保持不变 */
+  private resolveTimeout(requestedMs: number): number {
+    if (requestedMs >= 60000) {
+      return requestedMs
+    }
+    const sec: number = this.timeoutOverrideSec > 0
+      ? this.timeoutOverrideSec
+      : AppSettings.instance.requestTimeoutSec
+    if (sec > 0) {
+      return sec * 1000
+    }
+    return requestedMs > 0 ? requestedMs : 60000
+  }
+
+  private tlsVerifyEnabled(): boolean {
+    if (this.tlsOverride >= 0) {
+      return this.tlsOverride === 1
+    }
+    return AppSettings.instance.verifyTls
   }
 
   static normalizeBase(base: string): string {
@@ -346,12 +373,15 @@ export class StashApi {
     const url: string = this.endpoint()
     const body: string = '{"query":' + JSON.stringify(q) + ',"variables":' + vars + '}'
     const request = ApiSession.instance.getClient()
+    const effectiveTimeout: number = this.resolveTimeout(timeoutMs)
+    const remoteValidation: http.RemoteValidation = this.tlsVerifyEnabled() ? 'system' : 'skip'
     const options: http.HttpRequestOptions = {
       method: http.RequestMethod.POST,
       header: this.headerMap(),
       extraData: body,
-      connectTimeout: timeoutMs,
-      readTimeout: timeoutMs
+      connectTimeout: effectiveTimeout,
+      readTimeout: effectiveTimeout,
+      remoteValidation: remoteValidation
     }
     let resp: http.HttpResponse
     try {
@@ -1612,12 +1642,18 @@ export class StashApi {
     }
     const req = http.createHttp()
     try {
+      const sec: number = this.timeoutOverrideSec > 0
+        ? this.timeoutOverrideSec
+        : AppSettings.instance.requestTimeoutSec
+      const readMs: number = sec > 0 ? Math.max(sec * 1000, 30000) : 30000
+      const remoteValidation: http.RemoteValidation = this.tlsVerifyEnabled() ? 'system' : 'skip'
       const resp: http.HttpResponse = await req.request(url, {
         method: http.RequestMethod.GET,
         header: hd,
         expectDataType: http.HttpDataType.ARRAY_BUFFER,
         connectTimeout: 15000,
-        readTimeout: 30000
+        readTimeout: readMs,
+        remoteValidation: remoteValidation
       })
       if (resp.responseCode < 200 || resp.responseCode > 299) {
         return ''
