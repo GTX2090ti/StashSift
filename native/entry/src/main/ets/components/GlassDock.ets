@@ -78,6 +78,8 @@ export struct GlassDock {
 
   build() {
     Column() {
+      // 语言切换广播：读取 langVersion 让底栏在切语言时重建
+      Text(this.langVersion >= 0 ? '' : '').fontSize(0).height(0).width(0)
       Stack({ alignContent: Alignment.TopStart }) {
         Row() {
           this.navItem(0)

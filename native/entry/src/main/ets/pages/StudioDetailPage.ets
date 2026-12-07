@@ -832,6 +832,8 @@ struct StudioDetailPage {
 
   build() {
     Column() {
+      // 语言切换广播：读取 langVersion 让本页在切语言时重建
+      Text(this.langVersion >= 0 ? '' : '').fontSize(0).height(0).width(0)
       GlassNavBar({
         title: this.studio.name.length === 0 ? L10n.translate('工作室') : this.studio.name,
         subtitle: this.studio.scene_count > 0 ? (this.studio.scene_count.toString() + ' 部作品') : '',

@@ -907,6 +907,8 @@ struct IdentifyPage {
 
   build() {
     Stack({ alignContent: Alignment.Center }) {
+      // 语言切换广播：读取 langVersion 让本页在切语言时重建
+      Text(this.langVersion >= 0 ? '' : '').fontSize(0).height(0).width(0)
       Column() {
         GlassNavBar({
           title: '批量识别',

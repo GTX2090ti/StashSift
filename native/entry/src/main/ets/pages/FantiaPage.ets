@@ -408,6 +408,8 @@ struct FantiaPage {
 
   build() {
     Column() {
+      // 语言切换广播：读取 langVersion 让本页在切语言时重建
+      Text(this.langVersion >= 0 ? '' : '').fontSize(0).height(0).width(0)
       GlassNavBar({
         title: 'Fantia 刮削',
         subtitle: this.sceneId.length > 0 ? '写回目标已就绪' : '从短片详情进入可写回',

@@ -2037,8 +2037,8 @@ export class StashApi {
       if (i > 0) {
         out = out + ','
       }
-      out = out + '{"id":' + JSON.stringify(ids[i]) +
-        ',"sourceURL":' + JSON.stringify(source) + '}'
+      out = out + '{id:' + JSON.stringify(ids[i]) +
+        ',sourceURL:' + JSON.stringify(source) + '}'
     }
     return out + ']'
   }

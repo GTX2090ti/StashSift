@@ -158,6 +158,8 @@ struct ServerSettingsPage {
 
   build() {
     Column() {
+      // 语言切换广播：读取 langVersion 让本页在切语言时重建
+      Text(this.langVersion >= 0 ? '' : '').fontSize(0).height(0).width(0)
       GlassNavBar({
         title: '服务器设置',
         subtitle: this.profileName.length > 0 ? ('当前档案：' + this.profileName) : '尚未配置档案',

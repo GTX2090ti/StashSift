@@ -454,6 +454,8 @@ struct ScraperStorePage {
 
   build() {
     Column() {
+      // 语言切换广播：读取 langVersion 让本页在切语言时重建
+      Text(this.langVersion >= 0 ? '' : '').fontSize(0).height(0).width(0)
       GlassNavBar({
         title: '刮削器安装',
         subtitle: '已安装 ' + this.installed.length.toString() + ' 个 · 可用 ' +

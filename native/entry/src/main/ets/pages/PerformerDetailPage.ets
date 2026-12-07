@@ -1341,7 +1341,7 @@ struct PerformerDetailPage {
     .width('100%').padding(PAD_PAGE).alignItems(HorizontalAlign.Start)
     .backgroundColor(this.theme.cardBg).borderRadius(RADIUS_CARD)
     .border({ width: 1, color: this.theme.brandColor })
-    .backgroundEffect({ radius: 24, saturation: 1.35 }).margin({ top: GAP_M })
+    .backgroundEffect({ radius: 24, saturation: 1.35 }).margin({ top: GAP_M, bottom: 110 })
   }
 
   /** 基础信息行 */
@@ -1802,6 +1802,8 @@ struct PerformerDetailPage {
 
   build() {
     Stack({ alignContent: Alignment.TopStart }) {
+      // 语言切换广播：读取 langVersion 让本页在切语言时重建
+      Text(this.langVersion >= 0 ? '' : '').fontSize(0).height(0).width(0)
       // 页面底色
       Column()
         .width('100%')
