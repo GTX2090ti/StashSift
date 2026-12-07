@@ -20,6 +20,7 @@ struct DedupePage {
   @State message: string = ''
   @State theme: GlassTheme = currentGlassTheme()
   @State bd: GlassBackdrop = currentBackdrop()
+  @StorageProp('langVersion') langVersion: number = 0
 
   onPageShow(): void {
     this.theme = currentGlassTheme()

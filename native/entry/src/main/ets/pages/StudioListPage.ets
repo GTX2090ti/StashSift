@@ -6,6 +6,7 @@ import { StashApi } from '../api/StashApi'
 import { AppSettings } from '../settings/AppSettings'
 import { Studio, StudioDto } from '../models/Models'
 import { GlassCard } from '../components/GlassCard'
+import { ScrollMemory } from '../common/ScrollMemory'
 import { GlassNavBar } from '../components/GlassNavBar'
 import { GlassStyle, GlassTheme, GLASS_THEME_LIGHT, GlassBackdrop, currentGlassTheme, currentBackdrop, buildMaterial } from '../common/GlassUtils'
 import { L10n } from '../settings/L10n'
@@ -22,6 +23,7 @@ struct StudioListPage {
   @State loading: boolean = false
   @State hasMore: boolean = true
   private page: number = 1
+  private scroller: Scroller = new Scroller()
   @State sortIndex: number = 0
   @State sortDir: string = ''
   @State searchMode: boolean = false
@@ -33,9 +35,11 @@ struct StudioListPage {
   private pushing: boolean = false
   @State theme: GlassTheme = currentGlassTheme()
   @State bd: GlassBackdrop = currentBackdrop()
+  @StorageProp('langVersion') langVersion: number = 0
 
   aboutToAppear(): void {
     this.load()
+    ScrollMemory.restore(this.scroller, 'studioList')
   }
 
   private async load(): Promise<void> {
@@ -280,7 +284,7 @@ struct StudioListPage {
       .alignItems(VerticalAlign.Center)
       .padding({ left: PAD_PAGE, right: PAD_PAGE, top: 8, bottom: 2 })
       Refresh({ refreshing: $$this.refreshing, promptText: '下拉刷新列表' }) {
-      List({ space: 10 }) {
+      List({ space: 10, scroller: this.scroller }) {
         ForEach(this.items, (item: Studio) => {
           ListItem() {
             GlassCard({ style: GlassStyle.THIN, title: item.name, desc: item.details, theme: this.theme }) {
@@ -347,6 +351,9 @@ struct StudioListPage {
       .padding({ left: 16, right: 16, top: 12 })
       .onReachEnd(() => {
         this.load()
+      })
+      .onScrollStop(() => {
+        ScrollMemory.save('studioList', this.scroller.currentOffset().yOffset)
       })
       }
       .layoutWeight(1)

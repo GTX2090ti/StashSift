@@ -134,6 +134,7 @@ struct IdentifyOptionRow {
 struct IdentifyPage {
   @State theme: GlassTheme = currentGlassTheme()
   @State bd: GlassBackdrop = currentBackdrop()
+  @StorageProp('langVersion') langVersion: number = 0
 
   @State loading: boolean = true
   @State error: string = ''

@@ -53,6 +53,7 @@ struct PerformerDetailPage {
   @State keyword: string = ''
   @State theme: GlassTheme = currentGlassTheme()
   @State bd: GlassBackdrop = currentBackdrop()
+  @StorageProp('langVersion') langVersion: number = 0
   @StorageProp('winWidthVp') winW: number = 360
   @StorageProp('sceneVersion') @Watch('onScenesChanged') sceneVersion: number = 0
 

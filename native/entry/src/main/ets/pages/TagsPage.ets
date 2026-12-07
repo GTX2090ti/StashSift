@@ -8,6 +8,7 @@ import { StashApi } from '../api/StashApi'
 import { AppSettings } from '../settings/AppSettings'
 import { Tag, TagDto } from '../models/Models'
 import { GlassCard } from '../components/GlassCard'
+import { ScrollMemory } from '../common/ScrollMemory'
 import { GlassNavBar } from '../components/GlassNavBar'
 import { GlassStyle, GlassTheme, GLASS_THEME_LIGHT, GlassBackdrop, currentGlassTheme, currentBackdrop, buildMaterial } from '../common/GlassUtils'
 import { L10n } from '../settings/L10n'
@@ -34,16 +35,19 @@ struct TagsPage {
   @State newName: string = ''
   @State newBusy: boolean = false
   private page: number = 1
+  private scroller: Scroller = new Scroller()
   /** 上次看到的短片数据版本号，用于从详情页返回时判断是否需要刷新 */
   private lastVersion: number = 0
   /** 加载中被要求刷新时先记账，等本次加载结束再补一次 */
   private pendingReload: boolean = false
   @State theme: GlassTheme = currentGlassTheme()
   @State bd: GlassBackdrop = currentBackdrop()
+  @StorageProp('langVersion') langVersion: number = 0
 
   aboutToAppear(): void {
     this.lastVersion = scenesVersion()
     this.load()
+    ScrollMemory.restore(this.scroller, 'tagList')
   }
 
   private reloadWithSort(): void {
@@ -360,7 +364,7 @@ struct TagsPage {
       }
 
       Refresh({ refreshing: $$this.refreshing, promptText: '下拉刷新列表' }) {
-      List({ space: 8 }) {
+      List({ space: 8, scroller: this.scroller }) {
         ForEach(this.items, (item: Tag) => {
           ListItem() {
             GlassCard({ style: GlassStyle.ULTRA_THIN, title: item.name, theme: this.theme }) {
@@ -404,6 +408,9 @@ struct TagsPage {
       .padding({ left: 16, right: 16, top: 12 })
       .onReachEnd(() => {
         this.load()
+      })
+      .onScrollStop(() => {
+        ScrollMemory.save('tagList', this.scroller.currentOffset().yOffset)
       })
       }
       .layoutWeight(1)

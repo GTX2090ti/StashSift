@@ -257,6 +257,29 @@ export interface NetLogEntry {
   url: string
   status: number
   ms: number
+  /** GraphQL 操作名（如 FindScenes / SceneUpdate）；解析不到时为 query / mutation */
+  op: string
+  /** 本次请求是否成功（HTTP 200 且无异常） */
+  ok: boolean
+}
+
+/** 按 operation 聚合的请求统计 */
+export class OperationStat {
+  op: string = ''
+  count: number = 0
+  okCount: number = 0
+  totalMs: number = 0
+  maxMs: number = 0
+  /** 最近一次失败原因（entries 最新在前，取第一条） */
+  lastFailure: string = ''
+
+  avgMs(): number {
+    return this.count === 0 ? 0 : Math.round(this.totalMs / this.count)
+  }
+
+  successRate(): number {
+    return this.count === 0 ? 0 : this.okCount * 100 / this.count
+  }
 }
 
 export class NetLog {
@@ -276,6 +299,38 @@ export class NetLog {
 
   clear(): void {
     this.entries = []
+  }
+
+  /** 按 operation 聚合（最多 200 条内存记录） */
+  stats(): OperationStat[] {
+    const map: Map<string, OperationStat> = new Map<string, OperationStat>()
+    for (let i = 0; i < this.entries.length; i++) {
+      const e: NetLogEntry = this.entries[i]
+      const key: string = e.op.length > 0 ? e.op : e.title
+      let s: OperationStat | undefined = map.get(key)
+      if (s === undefined) {
+        s = new OperationStat()
+        s.op = key
+        map.set(key, s)
+      }
+      s.count = s.count + 1
+      if (e.ok) {
+        s.okCount = s.okCount + 1
+      }
+      s.totalMs = s.totalMs + e.ms
+      if (e.ms > s.maxMs) {
+        s.maxMs = e.ms
+      }
+      if (!e.ok && s.lastFailure.length === 0) {
+        s.lastFailure = e.message.length > 0 ? e.message : ('HTTP ' + e.status.toString())
+      }
+    }
+    const out: OperationStat[] = []
+    map.forEach((v: OperationStat) => {
+      out.push(v)
+    })
+    out.sort((a: OperationStat, b: OperationStat) => b.count - a.count)
+    return out
   }
 }
 
@@ -369,9 +424,71 @@ export class StashApi {
     return h
   }
 
+  /** 从 GraphQL 文本里取操作名（FindScenes / SceneUpdate / query / mutation） */
+  private static operationName(q: string): string {
+    const s: string = q.trim()
+    let i: number = 0
+    while (i < s.length) {
+      const c: string = s.charAt(i)
+      if (c === ' ' || c === '\n' || c === '\t' || c === '(' || c === '{') {
+        break
+      }
+      i = i + 1
+    }
+    const head: string = s.substring(0, i)
+    if (head === 'query' || head === 'mutation' || head === 'subscription') {
+      let j: number = i
+      while (j < s.length) {
+        const c: string = s.charAt(j)
+        if (c !== ' ' && c !== '\n' && c !== '\t') {
+          break
+        }
+        j = j + 1
+      }
+      if (j < s.length && s.charAt(j) !== '(' && s.charAt(j) !== '{') {
+        let k: number = j
+        while (k < s.length) {
+          const c: string = s.charAt(k)
+          if (c === ' ' || c === '\n' || c === '\t' || c === '(' || c === '{') {
+            break
+          }
+          k = k + 1
+        }
+        return s.substring(j, k)
+      }
+      // 匿名 query/mutation：取第一个根字段名，统计才按真实操作聚合
+      let b: number = s.indexOf('{')
+      if (b >= 0) {
+        let f: number = b + 1
+        while (f < s.length) {
+          const c: string = s.charAt(f)
+          if (c !== ' ' && c !== '\n' && c !== '\t') {
+            break
+          }
+          f = f + 1
+        }
+        let g: number = f
+        while (g < s.length) {
+          const c: string = s.charAt(g)
+          if (c === ' ' || c === '\n' || c === '\t' || c === '(' || c === '{') {
+            break
+          }
+          g = g + 1
+        }
+        if (g > f) {
+          return s.substring(f, g)
+        }
+      }
+      return head
+    }
+    return head.length > 0 ? head : 'query'
+  }
+
   private async post(q: string, vars: string, timeoutMs: number): Promise<string> {
     const url: string = this.endpoint()
     const body: string = '{"query":' + JSON.stringify(q) + ',"variables":' + vars + '}'
+    const op: string = StashApi.operationName(q)
+    const started: number = Date.now()
     const request = ApiSession.instance.getClient()
     const effectiveTimeout: number = this.resolveTimeout(timeoutMs)
     const remoteValidation: http.RemoteValidation = this.tlsVerifyEnabled() ? 'system' : 'skip'
@@ -387,12 +504,26 @@ export class StashApi {
     try {
       resp = await request.request(url, options)
     } catch (e) {
-      throw new ApiException('网络错误: ' + (e as BusinessError).message)
+      const msg: string = '网络错误: ' + (e as BusinessError).message
+      NetLog.instance.record({
+        category: 'GraphQL', level: 'ERROR', title: op, message: msg,
+        method: 'POST', url: url, status: 0, ms: Date.now() - started, op: op, ok: false
+      })
+      throw new ApiException(msg)
     }
     const text: string = resp.result === undefined || resp.result === null ? '' : resp.result as string
     if (resp.responseCode !== 200) {
-      throw new ApiException('HTTP ' + resp.responseCode + '：' + text.substring(0, 160))
+      const msg: string = 'HTTP ' + resp.responseCode + '：' + text.substring(0, 160)
+      NetLog.instance.record({
+        category: 'GraphQL', level: 'ERROR', title: op, message: msg,
+        method: 'POST', url: url, status: resp.responseCode, ms: Date.now() - started, op: op, ok: false
+      })
+      throw new ApiException(msg)
     }
+    NetLog.instance.record({
+      category: 'GraphQL', level: 'INFO', title: op, message: '',
+      method: 'POST', url: url, status: resp.responseCode, ms: Date.now() - started, op: op, ok: true
+    })
     return text
   }
 
@@ -1874,7 +2005,7 @@ export class StashApi {
   }
   /** 已安装的刮削器包 */
   async installedScraperPackages(): Promise<PackageDto[]> {
-    const gq: string = 'query { installedPackages(type: Scraper) { package_id name version } }'
+    const gq: string = 'query { installedPackages(type: Scraper) { package_id name version sourceURL } }'
     const text: string = await this.query(gq, '{}', 20000)
     this.throwIfErrors(text)
     const env = JSON.parse(text) as InstalledPackagesEnvelope
@@ -1888,7 +2019,7 @@ export class StashApi {
   /** 索引里可安装的刮削器包；source 是索引 index.yml 的地址 */
   async availableScraperPackages(source: string): Promise<PackageDto[]> {
     const gq: string = 'query { availablePackages(type: Scraper, source: ' +
-      JSON.stringify(source) + ') { package_id name version } }'
+      JSON.stringify(source) + ') { package_id name version sourceURL date } }'
     const text: string = await this.query(gq, '{}', 90000)
     this.throwIfErrors(text)
     const env = JSON.parse(text) as AvailablePackagesEnvelope

@@ -12,6 +12,7 @@ import { L10n } from '../settings/L10n'
 struct LockPage {
   @State theme: GlassTheme = currentGlassTheme()
   @State bd: GlassBackdrop = currentBackdrop()
+  @StorageProp('langVersion') langVersion: number = 0
   @State message: string = '需要验证身份才能继续'
   @State busy: boolean = false
   @State supported: boolean = true

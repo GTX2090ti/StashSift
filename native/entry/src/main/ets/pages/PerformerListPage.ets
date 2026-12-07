@@ -6,6 +6,7 @@ import { StashApi } from '../api/StashApi'
 import { AppSettings } from '../settings/AppSettings'
 import { Performer, PerformerDto } from '../models/Models'
 import { AuthImage } from '../components/AuthImage'
+import { ScrollMemory } from '../common/ScrollMemory'
 import { GlassNavBar } from '../components/GlassNavBar'
 import {
   GlassStyle, GlassTheme, GlassBackdrop,
@@ -37,9 +38,11 @@ struct PerformerListPage {
   @State errorText: string = ''
   @State theme: GlassTheme = currentGlassTheme()
   @State bd: GlassBackdrop = currentBackdrop()
+  @StorageProp('langVersion') langVersion: number = 0
   @StorageProp('winWidthVp') winW: number = 360
 
   private page: number = 1
+  private scroller: Scroller = new Scroller()
   private pageSize: number = 48
   /** 跳详情节流标记（防连点重复压栈） */
   private pushing: boolean = false
@@ -52,6 +55,7 @@ struct PerformerListPage {
 
   aboutToAppear(): void {
     this.reload()
+    ScrollMemory.restore(this.scroller, 'performerList')
   }
 
   /** 上次看到的数据版本号：详情页改名/合并后返回，列表要跟着刷新 */
@@ -368,14 +372,14 @@ struct PerformerListPage {
         .justifyContent(FlexAlign.Center)
       } else if (this.items.length === 0 && !this.loading) {
         Column() {
-          Text('没有找到演员').fontSize(14).fontColor(this.theme.textSecondary)
+          Text(L10n.translate('没有演员')).fontSize(14).fontColor(this.theme.textSecondary)
         }
         .layoutWeight(1)
         .width('100%')
         .justifyContent(FlexAlign.Center)
       } else {
         Refresh({ refreshing: $$this.refreshing, promptText: '下拉刷新列表' }) {
-        Grid() {
+        Grid(this.scroller) {
           ForEach(this.items, (p: Performer) => {
             GridItem() {
               this.avatarCard(p)
@@ -396,6 +400,9 @@ struct PerformerListPage {
             .columnEnd(this.spec() - 1)
           }
         }
+        .onScrollStop(() => {
+          ScrollMemory.save('performerList', this.scroller.currentOffset().yOffset)
+        })
         .columnsTemplate(columnsTemplate(this.spec()))
         .columnsGap(GAP_S)
         .rowsGap(GAP_S + 2)

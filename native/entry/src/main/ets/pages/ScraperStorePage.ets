@@ -16,9 +16,11 @@ import { bumpScrapers } from '../common/DataVersion'
 import { RADIUS_CHIP } from '../common/Responsive'
 import { AppSettings } from '../settings/AppSettings'
 import { PackageDto } from '../models/Models'
+import { JobDto } from '../models/Models'
 import { GlassCard } from '../components/GlassCard'
 import { GlassNavBar } from '../components/GlassNavBar'
 import { GlassStyle, GlassTheme, GlassBackdrop, currentGlassTheme, currentBackdrop } from '../common/GlassUtils'
+import { L10n } from '../settings/L10n'
 
 /** 社区刮削器索引（Stash 官方默认源） */
 const DEFAULT_SOURCE: string = 'https://stashapp.github.io/CommunityScrapers/stable/index.yml'
@@ -40,6 +42,7 @@ struct ScraperStorePage {
   @State statusError: boolean = false
   @State theme: GlassTheme = currentGlassTheme()
   @State bd: GlassBackdrop = currentBackdrop()
+  @StorageProp('langVersion') langVersion: number = 0
 
   private api(): StashApi {
     return new StashApi(AppSettings.instance.baseUrl, AppSettings.instance.apiKey)
@@ -63,6 +66,81 @@ struct ScraperStorePage {
   private nameOf(p: PackageDto): string {
     const n: string = this.str(p.name)
     return n.length > 0 ? n : this.idOf(p)
+  }
+
+  /** 安装来源：已安装包用服务端 sourceURL，索引列表用当前索引地址 */
+  private sourceOf(p: PackageDto): string {
+    const s: string = this.str(p.sourceURL)
+    if (s.length > 0) {
+      return s
+    }
+    return this.tab === 1 ? '' : this.source.trim()
+  }
+
+  /** 来源只显示主机名，避免长 URL 撑爆一行 */
+  private sourceHost(p: PackageDto): string {
+    const s: string = this.sourceOf(p)
+    if (s.length === 0) {
+      return ''
+    }
+    const i: number = s.indexOf('://')
+    const rest: string = i >= 0 ? s.substring(i + 3) : s
+    const j: number = rest.indexOf('/')
+    return j >= 0 ? rest.substring(0, j) : rest
+  }
+
+  private sleep(ms: number): Promise<void> {
+    return new Promise<void>((resolve: () => void) => {
+      setTimeout(() => {
+        resolve()
+      }, ms)
+    })
+  }
+
+  /**
+   * 安装 / 更新 / 卸载都是服务端后台任务，mutation 返回 job id（Stash 0.31 schema: ID!）。
+   * 等任务结束（或从队列消失）后再刷新已安装列表。
+   */
+  private async waitJob(id: string): Promise<boolean> {
+    if (id.length === 0) {
+      return true
+    }
+    let misses: number = 0
+    for (let i = 0; i < 45; i++) {
+      await this.sleep(800)
+      let jobs: JobDto[] = []
+      try {
+        jobs = await this.api().jobQueue()
+      } catch (e) {
+        return false
+      }
+      let found: boolean = false
+      for (let k = 0; k < jobs.length; k++) {
+        const j: JobDto = jobs[k]
+        const jid: string = j.id === undefined || j.id === null ? '' : j.id
+        if (jid !== id) {
+          continue
+        }
+        found = true
+        const st: string = j.status === undefined || j.status === null ? '' : j.status
+        if (st === 'FINISHED') {
+          return true
+        }
+        if (st === 'FAILED' || st === 'CANCELLED' || st === 'STOPPED') {
+          return false
+        }
+      }
+      if (!found) {
+        misses = misses + 1
+        // 连续两次都看不到任务：视为已结束（有些版本完成后立即从队列移除）
+        if (misses >= 2) {
+          return true
+        }
+      } else {
+        misses = 0
+      }
+    }
+    return false
   }
 
   /** 已装版本（未安装返回空串） */
@@ -153,20 +231,27 @@ struct ScraperStorePage {
     }
     this.busy = true
     this.statusError = false
-    this.status = '安装 ' + this.nameOf(p) + ' …'
+    this.status = L10n.translate('安装') + ' ' + this.nameOf(p) + ' …'
     try {
-      const r: string = await this.api().installScraperPackages([id], this.source.trim())
-      if (r.length === 0) {
+      const job: string = await this.api().installScraperPackages([id], this.source.trim())
+      if (job.length === 0) {
         this.statusError = true
-        this.status = '安装失败：服务端没有返回结果'
+        this.status = L10n.translate('操作失败') + '：服务端没有返回任务'
       } else {
+        this.status = L10n.translate('已提交') + '（#' + job + '），' + L10n.translate('等待完成…')
+        const ok: boolean = await this.waitJob(job)
         this.installed = await this.api().installedScraperPackages()
         bumpScrapers()
-        this.status = '已安装 ' + this.nameOf(p) + '（' + r + ' 个刮削器）'
+        if (ok) {
+          this.status = L10n.translate('已安装') + ' ' + this.nameOf(p)
+        } else {
+          this.statusError = true
+          this.status = L10n.translate('操作失败') + '：' + this.nameOf(p) + '（任务 #' + job + '）'
+        }
       }
     } catch (e) {
       this.statusError = true
-      this.status = '安装失败：' + (e as Error).message
+      this.status = L10n.translate('操作失败') + '：' + (e as Error).message
     }
     this.busy = false
   }
@@ -181,20 +266,28 @@ struct ScraperStorePage {
     }
     this.busy = true
     this.statusError = false
-    this.status = '卸载 ' + this.nameOf(p) + ' …'
+    this.status = L10n.translate('卸载') + ' ' + this.nameOf(p) + ' …'
     try {
-      const r: string = await this.api().uninstallScraperPackages([id], this.source.trim())
-      if (r.length === 0) {
+      const src: string = this.sourceOf(p).length > 0 ? this.sourceOf(p) : this.source.trim()
+      const job: string = await this.api().uninstallScraperPackages([id], src)
+      if (job.length === 0) {
         this.statusError = true
-        this.status = '卸载失败：服务端没有返回结果'
+        this.status = L10n.translate('操作失败') + '：服务端没有返回任务'
       } else {
+        this.status = L10n.translate('已提交') + '（#' + job + '），' + L10n.translate('等待完成…')
+        const ok: boolean = await this.waitJob(job)
         this.installed = await this.api().installedScraperPackages()
         bumpScrapers()
-        this.status = '已卸载 ' + this.nameOf(p)
+        if (ok) {
+          this.status = L10n.translate('卸载') + ' ' + this.nameOf(p) + ' · ' + L10n.translate('操作完成')
+        } else {
+          this.statusError = true
+          this.status = L10n.translate('操作失败') + '：' + this.nameOf(p) + '（任务 #' + job + '）'
+        }
       }
     } catch (e) {
       this.statusError = true
-      this.status = '卸载失败：' + (e as Error).message
+      this.status = L10n.translate('操作失败') + '：' + (e as Error).message
     }
     this.busy = false
   }
@@ -204,22 +297,33 @@ struct ScraperStorePage {
       return
     }
     const id: string = this.idOf(p)
+    if (id.length === 0) {
+      return
+    }
     this.busy = true
     this.statusError = false
-    this.status = '更新 ' + this.nameOf(p) + ' …'
+    this.status = L10n.translate('更新') + ' ' + this.nameOf(p) + ' …'
     try {
-      const r: string = await this.api().updateScraperPackages([id], this.source.trim())
-      if (r.length === 0) {
+      const src: string = this.sourceOf(p).length > 0 ? this.sourceOf(p) : this.source.trim()
+      const job: string = await this.api().updateScraperPackages([id], src)
+      if (job.length === 0) {
         this.statusError = true
-        this.status = '更新失败：服务端没有返回结果'
+        this.status = L10n.translate('操作失败') + '：服务端没有返回任务'
       } else {
+        this.status = L10n.translate('已提交') + '（#' + job + '），' + L10n.translate('等待完成…')
+        const ok: boolean = await this.waitJob(job)
         this.installed = await this.api().installedScraperPackages()
         bumpScrapers()
-        this.status = '已更新 ' + this.nameOf(p)
+        if (ok) {
+          this.status = L10n.translate('更新') + ' ' + this.nameOf(p) + ' · ' + L10n.translate('操作完成')
+        } else {
+          this.statusError = true
+          this.status = L10n.translate('操作失败') + '：' + this.nameOf(p) + '（任务 #' + job + '）'
+        }
       }
     } catch (e) {
       this.statusError = true
-      this.status = '更新失败：' + (e as Error).message
+      this.status = L10n.translate('操作失败') + '：' + (e as Error).message
     }
     this.busy = false
   }
@@ -285,23 +389,44 @@ struct ScraperStorePage {
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
           .margin({ top: 2 })
+        if (this.sourceHost(p).length > 0) {
+          Text(L10n.translate('来源') + ' ' + this.sourceHost(p))
+            .fontSize(10)
+            .fontColor(this.theme.textSecondary)
+            .width('100%')
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .margin({ top: 1 })
+        }
       }
       .layoutWeight(1)
       .alignItems(HorizontalAlign.Start)
 
       if (this.tab === 1) {
-        Text('卸载')
-          .fontSize(11)
-          .fontColor('#FFE84026')
-          .backgroundColor(this.theme.chipBg)
-          .borderRadius(RADIUS_CHIP)
-          .padding({ left: 10, right: 10, top: 5, bottom: 5 })
-          .margin({ left: 8 })
-          .onClick(() => {
-            this.confirmUninstall(p)
-          })
+        Row() {
+          Text(L10n.translate('更新'))
+            .fontSize(11)
+            .fontColor(this.theme.brandColor)
+            .backgroundColor(this.theme.chipBg)
+            .borderRadius(RADIUS_CHIP)
+            .padding({ left: 10, right: 10, top: 5, bottom: 5 })
+            .onClick(() => {
+              this.doUpdate(p)
+            })
+          Text(L10n.translate('卸载'))
+            .fontSize(11)
+            .fontColor('#FFE84026')
+            .backgroundColor(this.theme.chipBg)
+            .borderRadius(RADIUS_CHIP)
+            .padding({ left: 10, right: 10, top: 5, bottom: 5 })
+            .margin({ left: 6 })
+            .onClick(() => {
+              this.confirmUninstall(p)
+            })
+        }
+        .margin({ left: 8 })
       } else if (this.installedVersion(this.idOf(p)).length > 0) {
-        Text('已安装')
+        Text(L10n.translate('已安装'))
           .fontSize(11)
           .fontColor(this.theme.textSecondary)
           .backgroundColor(this.theme.chipBg)
@@ -309,7 +434,7 @@ struct ScraperStorePage {
           .padding({ left: 10, right: 10, top: 5, bottom: 5 })
           .margin({ left: 8 })
       } else {
-        Text(this.busy ? '…' : '安装')
+        Text(this.busy ? '…' : L10n.translate('安装'))
           .fontSize(11)
           .fontColor(Color.White)
           .backgroundColor(this.busy ? this.theme.textSecondary : this.theme.brandColor)
@@ -339,13 +464,13 @@ struct ScraperStorePage {
 
       Column() {
         Row({ space: 6 }) {
-          this.tabChip(0, '可安装')
-          this.tabChip(1, '已安装')
+          this.tabChip(0, L10n.translate('可安装'))
+          this.tabChip(1, L10n.translate('已安装'))
         }
         .width('100%')
         .margin({ bottom: 10 })
 
-        GlassCard({ style: GlassStyle.THIN, title: '索引源', theme: this.theme }) {
+        GlassCard({ style: GlassStyle.THIN, title: L10n.translate('索引源'), theme: this.theme }) {
           Column() {
             TextInput({ text: this.source, placeholder: 'index.yml 地址' })
               .fontSize(11)
@@ -428,7 +553,7 @@ struct ScraperStorePage {
       .scrollBar(BarState.Off)
 
       Row() {
-        Button(this.loading ? '刷新中…' : '刷新列表')
+        Button(this.loading ? L10n.translate('加载中…') : L10n.translate('刷新列表'))
           .layoutWeight(2)
           .height(46)
           .fontSize(15)
@@ -440,7 +565,7 @@ struct ScraperStorePage {
           .onClick(() => {
             this.loadAll()
           })
-        Button('返回')
+        Button(L10n.translate('返回'))
           .layoutWeight(1)
           .height(46)
           .fontSize(15)

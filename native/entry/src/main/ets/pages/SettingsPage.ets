@@ -10,13 +10,14 @@ import { NetSwitch } from '../common/NetSwitch'
 import { GlassCard } from '../components/GlassCard'
 import { GlassNavBar } from '../components/GlassNavBar'
 import { GlassStyle, GlassTheme, GLASS_THEME_LIGHT, GlassBackdrop, currentGlassTheme, currentBackdrop, buildMaterial, syncSystemBar } from '../common/GlassUtils'
-import { L10n } from '../settings/L10n'
+import { L10n, AppLanguage } from '../settings/L10n'
 import { openInBrowser } from '../common/Browser'
 
 @Entry
 @Component
 struct SettingsPage {
   @State appearance: string = 'system'
+  @State language: string = 'system'
   @State safeMode: boolean = false
   @State bioLock: boolean = false
   @State autoSwitch: boolean = true
@@ -39,6 +40,7 @@ struct SettingsPage {
         console.error('[SettingsPage] getBundleInfoForSelf failed: ' + e.message)
       })
     this.appearance = AppSettings.instance.appearance
+    this.language = AppSettings.instance.language
     this.safeMode = AppSettings.instance.safeMode
     this.bioLock = AppSettings.instance.biometricLock
     const names: string[] = []
@@ -89,6 +91,26 @@ struct SettingsPage {
       .padding({ left: 14, right: 14, top: 8, bottom: 8 })
       .onClick(() => {
         this.setAppearance(a)
+      })
+  }
+
+  private async setLanguage(code: string): Promise<void> {
+    this.language = code
+    AppSettings.instance.language = code
+    L10n.apply(L10n.fromCode(code))
+    await AppSettings.instance.flush()
+  }
+
+  @Builder
+  languageChip(code: string, label: string) {
+    Text(label)
+      .fontSize(13)
+      .fontColor(this.language === code ? Color.White : this.theme.textSecondary)
+      .backgroundColor(this.language === code ? this.theme.brandColor : this.theme.chipBg)
+      .borderRadius(8)
+      .padding({ left: 10, right: 10, top: 8, bottom: 8 })
+      .onClick(() => {
+        this.setLanguage(code)
       })
   }
 
@@ -199,6 +221,7 @@ struct SettingsPage {
     .width('100%')
   }
   @StorageProp('themeVersion') @Watch('onThemeChanged') themeVersion: number = 0
+  @StorageProp('langVersion') langVersion: number = 0
 
   /** 系统深浅色变化时即时跟随 */
   onThemeChanged(): void {
@@ -228,6 +251,23 @@ struct SettingsPage {
                 this.appearanceChip(Appearance.DARK, L10n.translate('深色'))
                 Blank().width(8)
                 this.appearanceChip(Appearance.SYSTEM, L10n.translate('跟随系统'))
+              }
+              .width('100%')
+            }
+          }
+          .width('100%')
+          .margin({ bottom: 12 })
+
+          Column() {
+            GlassCard({ style: GlassStyle.REGULAR, title: L10n.translate('语言'), theme: this.theme }) {
+              Flex({ wrap: FlexWrap.Wrap }) {
+                this.languageChip('system', L10n.translate('跟随系统'))
+                Blank().width(8)
+                this.languageChip('zh', L10n.translate('中文'))
+                Blank().width(8)
+                this.languageChip('en', 'English')
+                Blank().width(8)
+                this.languageChip('ja', L10n.translate('日本語'))
               }
               .width('100%')
             }
@@ -280,7 +320,7 @@ struct SettingsPage {
             GlassCard({ style: GlassStyle.THIN, theme: this.theme }) {
               Column() {
                 Row() {
-                  Text('自动切换内外网')
+                  Text(L10n.translate('自动切换内外网'))
                     .fontSize(14)
                     .fontColor(this.theme.textPrimary)
                   Blank()
@@ -294,19 +334,19 @@ struct SettingsPage {
                 }
                 .width('100%')
                 Text(this.autoSwitch
-                  ? ('当前：' + (AppSettings.instance.isLan() ? '内网' : '外网'))
-                  : '已关闭自动切换，使用上次选择的地址')
+                  ? (L10n.translate('当前生效地址') + '：' + (AppSettings.instance.isLan() ? L10n.translate('内网') : L10n.translate('外网')))
+                  : L10n.translate('已关闭自动切换，使用上次选择的地址'))
                   .fontSize(11)
                   .fontColor(this.theme.textSecondary)
                   .width('100%')
                   .margin({ top: 4 })
-                Text('内网 ' + (AppSettings.instance.lanUrl.length > 0 ? AppSettings.instance.lanUrl : '未配置'))
+                Text(L10n.translate('内网') + ' ' + (AppSettings.instance.lanUrl.length > 0 ? AppSettings.instance.lanUrl : L10n.translate('未配置')))
                   .fontSize(10)
                   .fontColor(this.theme.textSecondary)
                   .width('100%')
                   .maxLines(1)
                   .margin({ top: 2 })
-                Text('外网 ' + (AppSettings.instance.wanUrl.length > 0 ? AppSettings.instance.wanUrl : '未配置'))
+                Text(L10n.translate('外网') + ' ' + (AppSettings.instance.wanUrl.length > 0 ? AppSettings.instance.wanUrl : L10n.translate('未配置')))
                   .fontSize(10)
                   .fontColor(this.theme.textSecondary)
                   .width('100%')
@@ -350,7 +390,7 @@ struct SettingsPage {
           }
 
           Row() {
-            Button('服务器设置')
+            Button(L10n.translate('服务器设置'))
               .layoutWeight(1)
               .height(44)
               .backgroundColor(this.theme.brandColor)
@@ -360,7 +400,7 @@ struct SettingsPage {
                 router.pushUrl({ url: 'pages/ServerSettingsPage' })
               })
             Blank().width(10)
-            Button('切换服务器档案')
+            Button(L10n.translate('切换服务器档案'))
               .layoutWeight(1)
               .height(44)
               .backgroundColor(this.theme.chipBg)
@@ -373,27 +413,29 @@ struct SettingsPage {
           .width('100%')
 
           // 功能入口
-          Text('功能')
+          Text(L10n.translate('功能'))
             .fontSize(16).fontWeight(FontWeight.Bold).fontColor(this.theme.textPrimary)
             .width('100%').margin({ top: 20, bottom: 10 })
 
           Column() {
-            this.funcRow($r('sys.symbol.clock'), '任务队列', '扫描 / 生成 / 清理任务进度',
+            this.funcRow($r('sys.symbol.clock'), L10n.translate('任务队列'), L10n.translate('扫描 / 生成 / 清理任务进度'),
               'pages/StashTasksPage', true)
-            this.funcRow($r('sys.symbol.arrow_clockwise'), '扫描', '增量 / 全量 / 指定文件夹扫描',
+            this.funcRow($r('sys.symbol.arrow_clockwise'), L10n.translate('扫描'), L10n.translate('增量 / 全量 / 指定文件夹扫描'),
               'pages/ScanPage', true)
-            this.funcRow($r('sys.symbol.histogram'), '媒体库统计', '查看数量 / 大小 / 时长汇总',
+            this.funcRow($r('sys.symbol.histogram'), L10n.translate('媒体库统计'), L10n.translate('查看数量 / 大小 / 时长汇总'),
               'pages/StatsPage', true)
-            this.funcRow($r('sys.symbol.magnifyingglass'), '刮削', '刮削 / Fantia 刮削',
+            this.funcRow($r('sys.symbol.magnifyingglass'), L10n.translate('刮削'), L10n.translate('刮削 / Fantia 刮削'),
               'pages/ScrapeHubPage', true)
-            this.funcRow($r('sys.symbol.checkmark_circle'), '批量识别', '按来源顺序自动匹配短片元数据',
+            this.funcRow($r('sys.symbol.checkmark_circle'), L10n.translate('批量识别'), L10n.translate('按来源顺序自动匹配短片元数据'),
               'pages/IdentifyPage', true)
-            this.funcRow($r('sys.symbol.arrow_clockwise'), '刮削器安装', '从索引源安装 / 卸载刮削器包',
+            this.funcRow($r('sys.symbol.arrow_clockwise'), L10n.translate('刮削器安装'), L10n.translate('从索引源安装 / 卸载刮削器包'),
               'pages/ScraperStorePage', true)
-            this.funcRow($r('sys.symbol.gearshape'), '插件', '管理 Stash 插件与插件任务',
+            this.funcRow($r('sys.symbol.gearshape'), L10n.translate('插件'), L10n.translate('管理 Stash 插件与插件任务'),
               'pages/PluginsPage', true)
-            this.funcRow($r('sys.symbol.doc_text'), '网络日志', '查看 GraphQL 请求记录',
-              'pages/NetLogPage', false)
+            this.funcRow($r('sys.symbol.doc_text'), L10n.translate('网络日志'), L10n.translate('查看 GraphQL 请求记录'),
+              'pages/NetLogPage', true)
+            this.funcRow($r('sys.symbol.info_circle'), L10n.translate('网络诊断'), L10n.translate('连接 / 延迟 / 请求统计'),
+              'pages/DiagnosticsPage', false)
           }
           .width('100%')
           .backgroundColor(this.theme.cardBg)
@@ -401,7 +443,7 @@ struct SettingsPage {
           .border({ width: 1, color: this.theme.cardBorder })
           .backgroundEffect({ radius: 20, saturation: 1.35 })
 
-          Text('关于')
+          Text(L10n.translate('关于'))
             .fontSize(16).fontWeight(FontWeight.Bold).fontColor(this.theme.textPrimary)
             .width('100%').margin({ top: 20, bottom: 10 })
 

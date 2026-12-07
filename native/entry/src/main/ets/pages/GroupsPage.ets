@@ -9,6 +9,7 @@ import { AppSettings } from '../settings/AppSettings'
 import { GroupDto, StudioRefDto } from '../models/Models'
 import { AuthImage } from '../components/AuthImage'
 import { GlassCard } from '../components/GlassCard'
+import { ScrollMemory } from '../common/ScrollMemory'
 import { GlassNavBar } from '../components/GlassNavBar'
 import { GlassStyle, GlassTheme, GlassBackdrop, currentGlassTheme, currentBackdrop } from '../common/GlassUtils'
 import { bumpScenes } from '../common/DataVersion'
@@ -34,13 +35,16 @@ struct GroupsPage {
   @State newBusy: boolean = false
   @State toast: string = ''
   private page: number = 1
+  private scroller: Scroller = new Scroller()
   /** 加载中又要求重载时，等这次加载结束后再拉一次，避免列表卡在空态 */
   private reloadQueued: boolean = false
   @State theme: GlassTheme = currentGlassTheme()
   @State bd: GlassBackdrop = currentBackdrop()
+  @StorageProp('langVersion') langVersion: number = 0
 
   aboutToAppear(): void {
     this.load()
+    ScrollMemory.restore(this.scroller, 'groupList')
   }
 
   private api(): StashApi {
@@ -378,7 +382,7 @@ struct GroupsPage {
       }
 
       Refresh({ refreshing: $$this.refreshing, promptText: '下拉刷新列表' }) {
-      List({ space: 8 }) {
+      List({ space: 8, scroller: this.scroller }) {
         ForEach(this.items, (item: GroupDto, idx: number) => {
           ListItem() {
             GlassCard({ style: GlassStyle.ULTRA_THIN, theme: this.theme }) {
@@ -438,7 +442,7 @@ struct GroupsPage {
 
         if (!this.loading && this.items.length === 0) {
           ListItem() {
-            Text('还没有集合，点「＋ 新建」创建一个')
+            Text(L10n.translate('没有集合'))
               .fontSize(12)
               .fontColor(this.theme.textSecondary)
               .width('100%')
@@ -452,6 +456,9 @@ struct GroupsPage {
       .padding({ left: 16, right: 16, top: 12 })
       .onReachEnd(() => {
         this.load()
+      })
+      .onScrollStop(() => {
+        ScrollMemory.save('groupList', this.scroller.currentOffset().yOffset)
       })
       }
       .layoutWeight(1)

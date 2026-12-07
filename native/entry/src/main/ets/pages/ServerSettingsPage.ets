@@ -28,6 +28,7 @@ struct ServerSettingsPage {
   @State statusError: boolean = false
   @State theme: GlassTheme = currentGlassTheme()
   @State bd: GlassBackdrop = currentBackdrop()
+  @StorageProp('langVersion') langVersion: number = 0
 
   aboutToAppear(): void {
     try {

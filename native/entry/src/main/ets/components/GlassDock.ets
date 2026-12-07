@@ -19,6 +19,8 @@ export struct GlassDock {
   @Prop isRoot: boolean = false
   @Prop theme: GlassTheme = GLASS_THEME_LIGHT
   @StorageProp('winWidthVp') winW: number = 360
+  /** 语言版本：切换语言后底栏文字立即重建 */
+  @StorageProp('langVersion') langVersion: number = 0
 
   private icons: Resource[] = [
     $r('sys.symbol.house'),

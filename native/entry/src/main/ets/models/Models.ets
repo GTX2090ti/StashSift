@@ -92,6 +92,9 @@ export interface PackageDto {
   package_id?: string
   name?: string
   version?: string
+  /** 安装来源（index.yml 地址）；installedPackages 在 Stash 0.31+ 会返回 */
+  sourceURL?: string
+  date?: string
 }
 
 export interface PerformerDto {

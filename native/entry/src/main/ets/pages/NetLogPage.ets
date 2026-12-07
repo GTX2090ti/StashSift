@@ -13,6 +13,7 @@ struct NetLogPage {
   @State entries: NetLogEntry[] = []
   @State theme: GlassTheme = currentGlassTheme()
   @State bd: GlassBackdrop = currentBackdrop()
+  @StorageProp('langVersion') langVersion: number = 0
 
   aboutToAppear(): void {
     this.entries = NetLog.instance.list()

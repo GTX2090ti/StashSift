@@ -24,6 +24,7 @@
     "pages/ScanPage",
     "pages/StashTasksPage",
     "pages/NetLogPage",
+    "pages/DiagnosticsPage",
     "pages/ScrapePage",
     "pages/PerformerScrapePage",
     "pages/ScrapeHubPage",

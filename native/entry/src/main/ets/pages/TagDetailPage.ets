@@ -56,6 +56,7 @@ struct TagDetailPage {
 
   @State theme: GlassTheme = currentGlassTheme()
   @State bd: GlassBackdrop = currentBackdrop()
+  @StorageProp('langVersion') langVersion: number = 0
   @StorageProp('winWidthVp') winW: number = 360
   private tagId: string = ''
   private page: number = 1

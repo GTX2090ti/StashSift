@@ -8,6 +8,7 @@ import { http } from '@kit.NetworkKit'
 import { image } from '@kit.ImageKit'
 import { BusinessError } from '@kit.BasicServicesKit'
 import { AppSettings } from '../settings/AppSettings'
+import { ImageDiskCache } from '../common/ImageDiskCache'
 
 /**
  * 缓存条目：一张被实例共用的像素图 + 引用计数。
@@ -102,6 +103,20 @@ class PixelCache {
     if (hit !== undefined) {
       return hit
     }
+    // 内存未命中：先试磁盘（force 刷新时跳过，走网络拿新图）
+    if (!force) {
+      const diskPm: image.PixelMap | null = await ImageDiskCache.instance.getPixel(this.diskKey(url))
+      if (diskPm !== null) {
+        let diskEntry: PixelEntry | undefined = this.map.get(url)
+        if (diskEntry === undefined) {
+          diskEntry = this.store(url, diskPm)
+        } else if (diskEntry.pm !== diskPm) {
+          diskPm.release()
+        }
+        diskEntry.refs = diskEntry.refs + 1
+        return diskEntry
+      }
+    }
     let task: Promise<image.PixelMap | null> | undefined = this.inflight.get(url)
     if (task === undefined) {
       task = this.download(url, apiKey)
@@ -132,6 +147,11 @@ class PixelCache {
     return entry
   }
 
+  /** 磁盘缓存 key：服务器地址 + 图片 URL（切换档案不串图） */
+  private diskKey(url: string): string {
+    return AppSettings.instance.baseUrl + '|' + url
+  }
+
   /** 真正发请求 + 解码；不加缓存，由 obtain 统一登记 */
   private async download(url: string, apiKey: string): Promise<image.PixelMap | null> {
     const req = http.createHttp()
@@ -151,6 +171,8 @@ class PixelCache {
       const buf: ArrayBuffer = resp.result as ArrayBuffer
       const src: image.ImageSource = image.createImageSource(buf)
       const pm: image.PixelMap = await src.createPixelMap()
+      // 下载成功后写盘（LRU 200MB）；失败静默降级为纯内存缓存
+      await ImageDiskCache.instance.put(this.diskKey(url), buf)
       return pm
     } catch (e) {
       console.error('[AuthImage] load failed: ' + (e as BusinessError).message)

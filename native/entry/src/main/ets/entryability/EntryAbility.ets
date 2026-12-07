@@ -9,6 +9,8 @@ import { AppSettings } from '../settings/AppSettings'
 import { currentGlassTheme } from '../common/GlassUtils'
 import { installErrorLogger } from '../common/ErrorLog'
 import { NetSwitch } from '../common/NetSwitch'
+import { L10n, AppLanguage } from '../settings/L10n'
+import { ImageDiskCache } from '../common/ImageDiskCache'
 
 const TAG: string = 'StashSift'
 
@@ -63,6 +65,10 @@ export default class EntryAbility extends UIAbility {
 
     AppSettings.instance.init(this.context)
     AppSettings.instance.load().then(async () => {
+      // 恢复界面语言（系统 / 中文 / English / 日本語）
+      L10n.apply(L10n.fromCode(AppSettings.instance.language))
+      // 图片磁盘缓存（LRU 200MB）
+      ImageDiskCache.instance.init(this.context.cacheDir)
       // 内外网自动切换：启动时探一次内网，可达就用内网
       try {
         await NetSwitch.autoPick(true)
@@ -155,6 +161,8 @@ export default class EntryAbility extends UIAbility {
     const isDark: boolean = newConfig.colorMode === ConfigurationConstant.ColorMode.COLOR_MODE_DARK
     AppStorage.setOrCreate('systemDark', isDark)
     hilog.info(0x0000, TAG, 'systemDark=%{public}s', isDark.toString())
+    // 跟随系统语言：系统语言变化时同步刷新字典解析结果
+    L10n.apply(L10n.fromCode(AppSettings.instance.language))
     if (AppSettings.instance.appearance === 'system') {
       AppSettings.instance.applyColorMode(isDark)
       AppStorage.setOrCreate('themeVersion', Date.now())

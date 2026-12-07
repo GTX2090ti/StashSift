@@ -15,6 +15,7 @@ import { SceneFilterState } from '../models/SceneFilter'
 import { LayoutSpec, layoutFor, columnsTemplate, RADIUS_XS, RADIUS_S, RADIUS_CHIP, RADIUS_CARD, PAD_PAGE, GAP_S, GAP_M, DOCK_H, DOCK_MARGIN, RADIUS_DOCK } from '../common/Responsive'
 import { BatchQueue, BatchJob } from '../common/BatchQueue'
 import { SceneGroupRow } from '../models/Models'
+import { ScrollMemory } from '../common/ScrollMemory'
 
 class SortOption {
   label: string = ''
@@ -70,8 +71,11 @@ struct SceneListPage {
   @StorageProp('winWidthVp') winW: number = 360
   private lastFilterVersion: number = 0
   private page: number = 1
+  /** 滚动位置记忆（底部导航切页会销毁重建） */
+  private scroller: Scroller = new Scroller()
   @State theme: GlassTheme = currentGlassTheme()
   @State bd: GlassBackdrop = currentBackdrop()
+  @StorageProp('langVersion') langVersion: number = 0
   private sorts: SortOption[] = [
     new SortOption('添加时间', 'created_at', 'DESC'),
     new SortOption('日期', 'date', 'DESC'),
@@ -83,6 +87,7 @@ struct SceneListPage {
   aboutToAppear(): void {
     this.lastFilterVersion = this.filterVersion
     this.reload()
+    ScrollMemory.restore(this.scroller, 'sceneList')
   }
 
   @StorageProp('sceneVersion') @Watch('onScenesChanged') sceneVersion: number = 0
@@ -1005,10 +1010,10 @@ private sortMenu(): MenuElement[] {
         // 网格（Refresh 的直接子节点必须是可滚动组件，所以只包 Grid，不包空态）
         if (!this.loading && this.scenes.length === 0) {
           Column() {
-            Text(this.errorText.length > 0 ? this.errorText : '没有短片')
+            Text(this.errorText.length > 0 ? this.errorText : L10n.translate('没有短片'))
               .fontSize(14)
               .fontColor(this.errorText.length > 0 ? '#FFE84026' : this.theme.textSecondary)
-            Button('重试')
+            Button(L10n.translate('重试'))
               .height(34)
               .fontSize(14)
               .backgroundColor(this.theme.brandColor)
@@ -1025,7 +1030,7 @@ private sortMenu(): MenuElement[] {
           .alignItems(HorizontalAlign.Center)
         } else {
           Refresh({ refreshing: $$this.pullRefreshing, promptText: '下拉刷新列表' }) {
-          Grid() {
+          Grid(this.scroller) {
             ForEach(this.scenes, (s: Scene) => {
               GridItem() {
                 this.sceneCard(s)
@@ -1049,6 +1054,9 @@ private sortMenu(): MenuElement[] {
               .columnEnd(1)
             }
           }
+          .onScrollStop(() => {
+            ScrollMemory.save('sceneList', this.scroller.currentOffset().yOffset)
+          })
           .columnsTemplate(columnsTemplate(layoutFor(this.winW).columns))
           .columnsGap(layoutFor(this.winW).gap)
           .rowsGap(layoutFor(this.winW).gap + 2)

@@ -13,6 +13,7 @@ import { L10n } from '../settings/L10n'
 struct LibraryPage {
   @State theme: GlassTheme = currentGlassTheme()
   @State bd: GlassBackdrop = currentBackdrop()
+  @StorageProp('langVersion') langVersion: number = 0
   private entries: string[] = ['演员', '工作室', '标签', '集合', '去重']
   private routes: string[] = [
     'pages/PerformerListPage',

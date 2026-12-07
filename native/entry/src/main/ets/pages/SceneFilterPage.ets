@@ -1,9 +1,11 @@
 /**
  * StashSift — 短片筛选面板
  */
-import { router } from '@kit.ArkUI'
+import { router, promptAction } from '@kit.ArkUI'
+import { common } from '@kit.AbilityKit'
 import { StashApi } from '../api/StashApi'
 import { AppSettings } from '../settings/AppSettings'
+import { SavedFilter, SavedFilterStore } from '../settings/SavedFilters'
 import { PerformerDto, StudioDto, TagDto } from '../models/Models'
 import { SceneFilterState, daysAgoDate } from '../models/SceneFilter'
 import { GlassNavBar } from '../components/GlassNavBar'
@@ -34,6 +36,7 @@ const CHIP_LIMIT: number = 120
 struct SceneFilterPage {
   @State theme: GlassTheme = currentGlassTheme()
   @State bd: GlassBackdrop = currentBackdrop()
+  @StorageProp('langVersion') langVersion: number = 0
 
   // 工作副本
   @State rating: number = 0
@@ -58,6 +61,9 @@ struct SceneFilterPage {
   @State openStudio: boolean = false
   @State openPerformer: boolean = false
   @State openTag: boolean = false
+  @State saved: SavedFilter[] = []
+  @State saveOpen: boolean = false
+  @State saveName: string = ''
   @StorageProp('navInset') navInset: number = 0
 
   aboutToAppear(): void {
@@ -73,6 +79,100 @@ struct SceneFilterPage {
     this.performerIds = s.performerIds.slice()
     this.tagIds = s.tagIds.slice()
     this.loadRefs()
+    this.loadSaved()
+  }
+
+  private async loadSaved(): Promise<void> {
+    try {
+      const ctx = getContext(this) as common.UIAbilityContext
+      await SavedFilterStore.instance.ensure(ctx)
+      this.saved = SavedFilterStore.instance.items.slice()
+    } catch (e) {
+      console.error('[SceneFilterPage] loadSaved failed: ' + (e as Error).message)
+    }
+  }
+
+  /** 当前工作副本 → 可持久化的筛选状态 */
+  private currentState(): SceneFilterState {
+    const s: SceneFilterState = new SceneFilterState()
+    s.rating100 = this.rating
+    s.durationMin = this.durMin
+    s.durationMax = this.durMax
+    s.resolution = this.res
+    s.organized = this.organized
+    s.dateAfter = this.dateAfter
+    s.dateBefore = this.dateBefore
+    s.studioIds = this.studioIds.slice()
+    s.performerIds = this.performerIds.slice()
+    s.tagIds = this.tagIds.slice()
+    return s
+  }
+
+  private saveCurrent(): void {
+    const name: string = this.saveName.trim()
+    if (name.length === 0) {
+      promptAction.showToast({ message: L10n.translate('请输入筛选名称'), duration: 1500 })
+      return
+    }
+    if (SavedFilterStore.instance.has(name)) {
+      AlertDialog.show({
+        title: L10n.translate('覆盖'),
+        message: '已存在同名筛选「' + name + '」，覆盖它的条件？',
+        primaryButton: { value: L10n.translate('取消'), action: () => { } },
+        secondaryButton: {
+          value: L10n.translate('覆盖'),
+          action: () => {
+            this.performSave(name)
+          }
+        }
+      })
+      return
+    }
+    this.performSave(name)
+  }
+
+  private async performSave(name: string): Promise<void> {
+    try {
+      await SavedFilterStore.instance.save(name, this.currentState())
+      this.saved = SavedFilterStore.instance.items.slice()
+      this.saveName = ''
+      this.saveOpen = false
+      promptAction.showToast({ message: L10n.translate('已保存') + '「' + name + '」', duration: 1500 })
+    } catch (e) {
+      promptAction.showToast({ message: L10n.translate('操作失败') + '：' + (e as Error).message, duration: 2000 })
+    }
+  }
+
+  /** 一键应用已保存筛选：写入全局状态并返回列表页 */
+  private applySaved(f: SavedFilter): void {
+    f.applyTo(SceneFilterState.instance)
+    const v: number = AppStorage.get<number>('filterVersion') ?? 0
+    AppStorage.setOrCreate('filterVersion', v + 1)
+    router.back()
+  }
+
+  private confirmDeleteSaved(f: SavedFilter): void {
+    AlertDialog.show({
+      title: L10n.translate('删除'),
+      message: '删除已保存的筛选「' + f.name + '」？',
+      primaryButton: { value: L10n.translate('取消'), action: () => { } },
+      secondaryButton: {
+        value: L10n.translate('删除'),
+        fontColor: '#FFE84026',
+        action: () => {
+          this.removeSaved(f)
+        }
+      }
+    })
+  }
+
+  private async removeSaved(f: SavedFilter): Promise<void> {
+    try {
+      await SavedFilterStore.instance.remove(f.name)
+      this.saved = SavedFilterStore.instance.items.slice()
+    } catch (e) {
+      promptAction.showToast({ message: L10n.translate('操作失败'), duration: 1500 })
+    }
   }
 
   private async loadRefs(): Promise<void> {
@@ -398,25 +498,112 @@ struct SceneFilterPage {
 
       Scroll() {
         Column() {
+          // 已保存筛选
+          Row() {
+            Text(L10n.translate('保存的筛选'))
+              .fontSize(14)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.theme.textPrimary)
+              .layoutWeight(1)
+            Text(this.saveOpen ? L10n.translate('取消') : L10n.translate('保存当前筛选'))
+              .fontSize(12)
+              .fontColor(this.theme.brandColor)
+              .backgroundColor(this.theme.chipBg)
+              .borderRadius(RADIUS_CHIP)
+              .padding({ left: 10, right: 10, top: 5, bottom: 5 })
+              .onClick(() => {
+                this.saveOpen = !this.saveOpen
+                if (!this.saveOpen) {
+                  this.saveName = ''
+                }
+              })
+          }
+          .width('100%')
+          .margin({ top: 14, bottom: 8 })
+
+          if (this.saved.length === 0) {
+            Text(L10n.translate('没有保存的筛选'))
+              .fontSize(11)
+              .fontColor(this.theme.textSecondary)
+              .width('100%')
+              .margin({ bottom: 4 })
+          } else {
+            Flex({ wrap: FlexWrap.Wrap }) {
+              ForEach(this.saved, (f: SavedFilter) => {
+                Row() {
+                  Text(f.name + ' · ' + f.activeCount().toString())
+                    .fontSize(12)
+                    .fontColor(this.theme.textPrimary)
+                    .maxLines(1)
+                    .onClick(() => {
+                      this.applySaved(f)
+                    })
+                  Text('×')
+                    .fontSize(14)
+                    .fontColor(this.theme.textSecondary)
+                    .margin({ left: 8 })
+                    .onClick(() => {
+                      this.confirmDeleteSaved(f)
+                    })
+                }
+                .backgroundColor(this.theme.chipBg)
+                .borderRadius(RADIUS_CHIP)
+                .padding({ left: 10, right: 10, top: 6, bottom: 6 })
+                .margin({ right: 6, bottom: 6 })
+              }, (f: SavedFilter) => f.name)
+            }
+            .width('100%')
+          }
+
+          if (this.saveOpen) {
+            Row() {
+              TextInput({ text: this.saveName, placeholder: L10n.translate('筛选名称') })
+                .fontSize(12)
+                .fontColor(this.theme.textPrimary)
+                .placeholderColor(this.theme.textSecondary)
+                .backgroundColor(this.theme.chipBg)
+                .borderRadius(RADIUS_CHIP)
+                .height(38)
+                .layoutWeight(1)
+                .onChange((v: string) => {
+                  this.saveName = v
+                })
+              Text(L10n.translate('保存'))
+                .fontSize(12)
+                .fontColor(Color.White)
+                .backgroundColor(this.theme.brandColor)
+                .borderRadius(RADIUS_CHIP)
+                .height(38)
+                .padding({ left: 14, right: 14 })
+                .textAlign(TextAlign.Center)
+                .margin({ left: GAP_S })
+                .onClick(() => {
+                  this.saveCurrent()
+                })
+            }
+            .width('100%')
+            .margin({ bottom: 6 })
+          }
+
           // 已整理
-          this.sectionTitle('整理状态')
+          this.sectionTitle(L10n.translate('整理状态'))
           Flex({ wrap: FlexWrap.Wrap }) {
-            FilterChip({ label: '不限', active: this.organized === -1, theme: this.theme, onTap: () => {
+            FilterChip({ label: L10n.translate('不限'), active: this.organized === -1, theme: this.theme, onTap: () => {
               this.organized = -1
             } })
-            FilterChip({ label: '已整理', active: this.organized === 1, theme: this.theme, onTap: () => {
+            FilterChip({ label: L10n.translate('已整理'), active: this.organized === 1, theme: this.theme, onTap: () => {
               this.organized = 1
             } })
-            FilterChip({ label: '未整理', active: this.organized === 0, theme: this.theme, onTap: () => {
+            FilterChip({ label: L10n.translate('未整理'), active: this.organized === 0, theme: this.theme, onTap: () => {
               this.organized = 0
             } })
           }
           .width('100%')
 
           // 评分
-          this.sectionTitle('评分')
+          this.sectionTitle(L10n.translate('评分'))
           Flex({ wrap: FlexWrap.Wrap }) {
-            FilterChip({ label: '不限', active: this.rating === 0, theme: this.theme, onTap: () => {
+            FilterChip({ label: L10n.translate('不限'), active: this.rating === 0, theme: this.theme, onTap: () => {
               this.rating = 0
             } })
             FilterChip({ label: '≥ 2.0', active: this.rating === 40, theme: this.theme, onTap: () => {
@@ -438,9 +625,9 @@ struct SceneFilterPage {
           .width('100%')
 
           // 时长
-          this.sectionTitle('时长')
+          this.sectionTitle(L10n.translate('时长'))
           Flex({ wrap: FlexWrap.Wrap }) {
-            FilterChip({ label: '不限', active: this.durMin === 0 && this.durMax === 0, theme: this.theme, onTap: () => {
+            FilterChip({ label: L10n.translate('不限'), active: this.durMin === 0 && this.durMax === 0, theme: this.theme, onTap: () => {
               this.durMin = 0
               this.durMax = 0
             } })
@@ -464,9 +651,9 @@ struct SceneFilterPage {
           .width('100%')
 
           // 分辨率
-          this.sectionTitle('分辨率')
+          this.sectionTitle(L10n.translate('分辨率'))
           Flex({ wrap: FlexWrap.Wrap }) {
-            FilterChip({ label: '不限', active: this.res === '', theme: this.theme, onTap: () => {
+            FilterChip({ label: L10n.translate('不限'), active: this.res === '', theme: this.theme, onTap: () => {
               this.res = ''
             } })
             FilterChip({ label: '720P', active: this.res === 'STANDARD_HD', theme: this.theme, onTap: () => {
@@ -482,9 +669,9 @@ struct SceneFilterPage {
           .width('100%')
 
           // 日期
-          this.sectionTitle('加入日期')
+          this.sectionTitle(L10n.translate('加入日期'))
           Flex({ wrap: FlexWrap.Wrap }) {
-            FilterChip({ label: '不限', active: this.dateAfter === '' && this.dateBefore === '', theme: this.theme, onTap: () => {
+            FilterChip({ label: L10n.translate('不限'), active: this.dateAfter === '' && this.dateBefore === '', theme: this.theme, onTap: () => {
               this.dateAfter = ''
               this.dateBefore = ''
             } })
@@ -504,7 +691,7 @@ struct SceneFilterPage {
           .width('100%')
 
           // 关键字（本地候选只有 500 条，点「搜索」走服务端，能覆盖上千个标签）
-          this.sectionTitle('按名称查找')
+          this.sectionTitle(L10n.translate('按名称查找'))
           Row() {
             TextInput({ text: this.keyword, placeholder: '输入工作室 / 演员 / 标签名称' })
               .fontSize(13)
@@ -520,7 +707,7 @@ struct SceneFilterPage {
               .onSubmit(() => {
                 this.searchRemote()
               })
-            Text('搜索')
+            Text(L10n.translate('搜索'))
               .fontSize(13)
               .fontColor(this.theme.brandColor)
               .backgroundColor(this.theme.chipBg)
@@ -532,7 +719,7 @@ struct SceneFilterPage {
               .onClick(() => {
                 this.searchRemote()
               })
-            Text('清空')
+            Text(L10n.translate('清空'))
               .fontSize(13)
               .fontColor(this.theme.textSecondary)
               .backgroundColor(this.theme.chipBg)
@@ -571,7 +758,7 @@ struct SceneFilterPage {
               Text(this.sectionLabel('工作室', this.studios.length, this.studioIds.length))
                 .fontSize(14).fontWeight(FontWeight.Bold)
                 .fontColor(this.theme.textPrimary).layoutWeight(1)
-              Text(this.openStudio ? '收起' : '展开')
+              Text(this.openStudio ? L10n.translate('收起') : L10n.translate('展开'))
                 .fontSize(12).fontColor(this.theme.textSecondary)
             }
             .width('100%').padding({ top: 12, bottom: 6 })
@@ -586,7 +773,7 @@ struct SceneFilterPage {
               Text(this.sectionLabel('演员', this.performers.length, this.performerIds.length))
                 .fontSize(14).fontWeight(FontWeight.Bold)
                 .fontColor(this.theme.textPrimary).layoutWeight(1)
-              Text(this.openPerformer ? '收起' : '展开')
+              Text(this.openPerformer ? L10n.translate('收起') : L10n.translate('展开'))
                 .fontSize(12).fontColor(this.theme.textSecondary)
             }
             .width('100%').padding({ top: 12, bottom: 6 })
@@ -601,7 +788,7 @@ struct SceneFilterPage {
               Text(this.sectionLabel('标签', this.tags.length, this.tagIds.length))
                 .fontSize(14).fontWeight(FontWeight.Bold)
                 .fontColor(this.theme.textPrimary).layoutWeight(1)
-              Text(this.openTag ? '收起' : '展开')
+              Text(this.openTag ? L10n.translate('收起') : L10n.translate('展开'))
                 .fontSize(12).fontColor(this.theme.textSecondary)
             }
             .width('100%').padding({ top: 12, bottom: 6 })
@@ -642,7 +829,7 @@ struct SceneFilterPage {
     Row() {
       // 内层胶囊：layoutWeight 撑满剩余宽度，避免 100% + margin 溢出
       Row() {
-        Button('重置')
+        Button(L10n.translate('重置'))
           .layoutWeight(1)
           .height(44)
           .fontSize(14)
@@ -653,7 +840,7 @@ struct SceneFilterPage {
             this.reset()
           })
         Blank().width(GAP_M)
-        Button('应用筛选')
+        Button(L10n.translate('应用筛选'))
           .layoutWeight(1)
           .height(44)
           .fontSize(14)

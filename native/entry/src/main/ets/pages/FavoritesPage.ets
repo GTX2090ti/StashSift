@@ -9,6 +9,7 @@ import { StashApi } from '../api/StashApi'
 import { AppSettings } from '../settings/AppSettings'
 import { Scene, SceneDto, PerformerDto, StudioDto } from '../models/Models'
 import { AuthImage } from '../components/AuthImage'
+import { ScrollMemory } from '../common/ScrollMemory'
 import { GlassNavBar } from '../components/GlassNavBar'
 import { GlassDock } from '../components/GlassDock'
 import { GlassStyle, GlassTheme, GlassBackdrop, currentGlassTheme, currentBackdrop } from '../common/GlassUtils'
@@ -49,13 +50,30 @@ struct FavoritesPage {
   @State studioSortIndex: number = 2
   @State studioSortDir: string = ''
   private page: number = 1
+  private scroller: Scroller = new Scroller()
   @StorageProp('winWidthVp') winW: number = 365
   @State theme: GlassTheme = currentGlassTheme()
   @State bd: GlassBackdrop = currentBackdrop()
+  @StorageProp('langVersion') langVersion: number = 0
   private tabs: string[] = ['短片', '演员', '工作室']
 
   aboutToAppear(): void {
     this.reload()
+    this.restoreFavoritesScroll()
+  }
+
+  private favKey(idx: number): string {
+    if (idx === 1) {
+      return 'favPerformers'
+    }
+    if (idx === 2) {
+      return 'favStudios'
+    }
+    return 'favScenes'
+  }
+
+  private restoreFavoritesScroll(): void {
+    ScrollMemory.restore(this.scroller, this.favKey(this.tab))
   }
 
   @StorageProp('themeVersion') @Watch('onThemeChanged') themeVersion: number = 0
@@ -704,9 +722,13 @@ struct FavoritesPage {
       .borderRadius(RADIUS_CHIP)
       .padding({ left: GAP_M, right: GAP_M, top: 7, bottom: 7 })
       .onClick(() => {
+        ScrollMemory.save(this.favKey(this.tab), this.scroller.currentOffset().yOffset)
         this.tab = idx
         // 对齐旧版：每次切页签都重新拉，别用第一次的缓存
         this.refreshTab(idx)
+        setTimeout(() => {
+          this.restoreFavoritesScroll()
+        }, 80)
       })
   }
 
@@ -803,7 +825,7 @@ struct FavoritesPage {
             SymbolGlyph($r('sys.symbol.star'))
               .fontSize(34)
               .fontColor([this.theme.textSecondary])
-            Text(this.errorText.length > 0 ? this.errorText : '还没有收藏的短片')
+            Text(this.errorText.length > 0 ? this.errorText : L10n.translate('没有收藏'))
               .fontSize(13)
               .fontColor(this.errorText.length > 0 ? '#FFE84026' : this.theme.textSecondary)
               .margin({ top: GAP_M })
@@ -824,7 +846,7 @@ struct FavoritesPage {
           .alignItems(HorizontalAlign.Center)
         } else {
           Refresh({ refreshing: $$this.refreshing, promptText: '下拉刷新收藏' }) {
-          Grid() {
+          Grid(this.scroller) {
             ForEach(this.scenes, (s: Scene) => {
               GridItem() {
                 this.sceneCard(s)
@@ -859,6 +881,9 @@ struct FavoritesPage {
           .onReachEnd(() => {
             this.load()
           })
+          .onScrollStop(() => {
+            ScrollMemory.save('favScenes', this.scroller.currentOffset().yOffset)
+          })
           }
           .layoutWeight(1)
           .width('100%')
@@ -873,7 +898,7 @@ struct FavoritesPage {
             SymbolGlyph($r('sys.symbol.person'))
               .fontSize(34)
               .fontColor([this.theme.textSecondary])
-            Text('还没有收藏的演员')
+            Text(L10n.translate('没有演员'))
               .fontSize(13)
               .fontColor(this.theme.textSecondary)
               .margin({ top: GAP_M })
@@ -887,7 +912,7 @@ struct FavoritesPage {
           .justifyContent(FlexAlign.Center)
           .alignItems(HorizontalAlign.Center)
         } else {
-          Grid() {
+          Grid(this.scroller) {
             ForEach(this.performers, (p: PerformerDto) => {
               GridItem() {
                 this.performerCard(p)
@@ -922,6 +947,9 @@ struct FavoritesPage {
           .onReachEnd(() => {
             this.loadPerformers()
           })
+          .onScrollStop(() => {
+            ScrollMemory.save('favPerformers', this.scroller.currentOffset().yOffset)
+          })
         }
       } else {
         // 工作室（按作品数排行）
@@ -930,7 +958,7 @@ struct FavoritesPage {
             SymbolGlyph($r('sys.symbol.house'))
               .fontSize(34)
               .fontColor([this.theme.textSecondary])
-            Text('还没有工作室数据')
+            Text(L10n.translate('没有工作室'))
               .fontSize(13)
               .fontColor(this.theme.textSecondary)
               .margin({ top: GAP_M })
@@ -950,7 +978,7 @@ struct FavoritesPage {
           .justifyContent(FlexAlign.Center)
           .alignItems(HorizontalAlign.Center)
         } else {
-          Grid() {
+          Grid(this.scroller) {
             ForEach(this.studios, (s: StudioDto) => {
               GridItem() {
                 this.studioCard(s)
@@ -981,6 +1009,9 @@ struct FavoritesPage {
             right: layoutFor(this.winW).pagePadding,
             top: 6,
             bottom: 96
+          })
+          .onScrollStop(() => {
+            ScrollMemory.save('favStudios', this.scroller.currentOffset().yOffset)
           })
         }
       }

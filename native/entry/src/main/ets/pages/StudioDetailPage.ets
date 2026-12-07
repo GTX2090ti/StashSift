@@ -52,6 +52,7 @@ struct StudioDetailPage {
   @State pickLoading: boolean = false
   @State theme: GlassTheme = currentGlassTheme()
   @State bd: GlassBackdrop = currentBackdrop()
+  @StorageProp('langVersion') langVersion: number = 0
   @StorageProp('winWidthVp') winW: number = 360
   private studioId: string = ''
   /** 当前父工作室 id（Studio 模型只带名字，id 从 DTO 里取） */

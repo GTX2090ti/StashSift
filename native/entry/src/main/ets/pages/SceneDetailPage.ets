@@ -74,6 +74,7 @@ struct SceneDetailPage {
   @State mergeLoading: boolean = false
   @State theme: GlassTheme = currentGlassTheme()
   @State bd: GlassBackdrop = currentBackdrop()
+  @StorageProp('langVersion') langVersion: number = 0
   private sceneId: string = ''
 
   aboutToAppear(): void {
@@ -2225,6 +2226,29 @@ struct SceneDetailPage {
                       .fontColor(this.theme.textSecondary)
                       .width('100%')
 
+                    if (f.mod_time.length > 0) {
+                      Text('修改时间  ' + this.modText(f.mod_time))
+                        .fontSize(10)
+                        .fontColor(this.theme.textSecondary)
+                        .width('100%')
+                    }
+                    if (f.phash.length > 0) {
+                      Text('phash  ' + f.phash)
+                        .fontSize(10)
+                        .fontColor(this.theme.textSecondary)
+                        .width('100%')
+                        .maxLines(1)
+                        .textOverflow({ overflow: TextOverflow.Ellipsis })
+                    }
+                    if (f.oshash.length > 0) {
+                      Text('oshash  ' + f.oshash)
+                        .fontSize(10)
+                        .fontColor(this.theme.textSecondary)
+                        .width('100%')
+                        .maxLines(1)
+                        .textOverflow({ overflow: TextOverflow.Ellipsis })
+                    }
+
                     Row() {
                       Text('文件夹')
                         .fontSize(10)
@@ -2252,6 +2276,15 @@ struct SceneDetailPage {
                 this.infoRow('大小', this.sizeText(this.scene.fileSize))
                 this.infoRow('时长', this.durText(this.scene.duration))
                 this.infoRow('修改时间', this.modText(this.scene.fileModTime))
+                if (this.scene.files.length > 0) {
+                  this.infoRow('编码', this.codecText(this.scene.files[0]))
+                  if (this.scene.files[0].phash.length > 0) {
+                    this.infoRow('phash', this.scene.files[0].phash)
+                  }
+                  if (this.scene.files[0].oshash.length > 0) {
+                    this.infoRow('oshash', this.scene.files[0].oshash)
+                  }
+                }
 
                 Row() {
                   Text('文件名')

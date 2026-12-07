@@ -25,6 +25,8 @@ export class AppSettings {
   profiles: Profile[] = []
   currentProfileName: string = ''
   appearance: Appearance = Appearance.SYSTEM
+  /** 界面语言：system / zh / en / ja（由 EntryAbility 同步给 L10n） */
+  language: string = 'system'
   activeSlot: AddrSlot = AddrSlot.LAN
   safeMode: boolean = false
   biometricLock: boolean = false
@@ -190,6 +192,9 @@ export class AppSettings {
       }
       const slot: preferences.ValueType = await this.prefs.get('active_slot', 'lan')
       this.activeSlot = (slot as string) === 'wan' ? AddrSlot.WAN : AddrSlot.LAN
+      const lang: preferences.ValueType = await this.prefs.get('language', 'system')
+      const langStr: string = lang as string
+      this.language = (langStr === 'zh' || langStr === 'en' || langStr === 'ja') ? langStr : 'system'
       const safe: preferences.ValueType = await this.prefs.get('safe_mode', false)
       this.safeMode = safe as boolean
       const bio: preferences.ValueType = await this.prefs.get('biometric_lock', false)
@@ -277,6 +282,7 @@ export class AppSettings {
       await this.prefs.put('profiles_v1', JSON.stringify(arr))
       await this.prefs.put('current_profile', this.currentProfileName)
       await this.prefs.put('appearance', this.appearance)
+      await this.prefs.put('language', this.language)
       await this.prefs.put('active_slot', this.activeSlot)
       await this.prefs.put('safe_mode', this.safeMode)
       await this.prefs.put('biometric_lock', this.biometricLock)

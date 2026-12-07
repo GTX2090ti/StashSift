@@ -21,6 +21,7 @@ struct HomePage {
   @State tab: number = 0
   @State theme: GlassTheme = currentGlassTheme()
   @State bd: GlassBackdrop = currentBackdrop()
+  @StorageProp('langVersion') langVersion: number = 0
   @State navInset: number = 0
   @State dockWidth: number = 320
   @StorageProp('winWidthVp') winW: number = 360

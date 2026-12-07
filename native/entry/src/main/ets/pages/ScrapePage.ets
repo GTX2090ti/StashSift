@@ -60,6 +60,7 @@ struct ScrapePage {
   @StorageProp('winHeightVp') winH: number = 809
   @State theme: GlassTheme = currentGlassTheme()
   @State bd: GlassBackdrop = currentBackdrop()
+  @StorageProp('langVersion') langVersion: number = 0
 
   aboutToAppear(): void {
     const p = router.getParams() as ScrapeParams
