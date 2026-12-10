@@ -13,6 +13,7 @@ import { AuthImage } from '../components/AuthImage'
 import { StarRating } from '../components/StarRating'
 import { bumpScenes } from '../common/DataVersion'
 import { GlassNavBar } from '../components/GlassNavBar'
+import { RefreshBar } from '../components/RefreshBar'
 import { GlassStyle, GlassTheme, GlassBackdrop, currentGlassTheme, currentBackdrop } from '../common/GlassUtils'
 import { RADIUS_CARD, RADIUS_CHIP, RADIUS_XS, PAD_PAGE, GAP_M, GAP_S } from '../common/Responsive'
 import { L10n } from '../settings/L10n'
@@ -24,8 +25,10 @@ import { openInBrowser } from '../common/Browser'
 struct SceneDetailPage {
   @State scene: Scene = new Scene('', '')
   @State loading: boolean = true
-  /** 下拉刷新中（Refresh 双向绑定） */
+  /** 后台静默刷新中：只显示顶部细进度条，不整页 Loading */
   @State refreshing: boolean = false
+  /** 下拉刷新中（Refresh 双向绑定） */
+  @State pullRefreshing: boolean = false
   @State busy: boolean = false
   @State toast: string = ''
   @State editMode: boolean = false
@@ -93,7 +96,7 @@ struct SceneDetailPage {
     this.theme = currentGlassTheme()
     this.bd = currentBackdrop()
     if (this.sceneId.length > 0 && !this.loading) {
-      this.load()
+      this.refreshQuiet()
     }
   }
 
@@ -124,10 +127,35 @@ struct SceneDetailPage {
     this.loading = false
   }
 
+  /**
+   * 后台静默刷新：写操作成功 / 从子页返回时调用。
+   * 不清空旧内容、不碰 this.loading（不整页转圈），失败保留旧数据只提示。
+   */
+  private async refreshQuiet(): Promise<void> {
+    if (this.refreshing || this.loading || this.sceneId.length === 0) {
+      return
+    }
+    this.refreshing = true
+    try {
+      const api = this.api()
+      const dto: SceneDto | null = await api.findScene(this.sceneId)
+      if (dto !== null) {
+        this.scene = Scene.fromDto(dto)
+        if (this.favTagId.length === 0) {
+          this.favTagId = await api.favoriteTagId()
+        }
+        this.loadFavState()
+      }
+    } catch (e) {
+      this.say('刷新失败：' + (e as Error).message)
+    }
+    this.refreshing = false
+  }
+
   /** 下拉刷新：重新拉这条的元数据（刮削写回后立刻看到最新数据） */
   private async pullRefresh(): Promise<void> {
     if (this.loading) {
-      this.refreshing = false
+      this.pullRefreshing = false
       return
     }
     try {
@@ -142,7 +170,7 @@ struct SceneDetailPage {
     } catch (e) {
       this.say('刷新失败：' + (e as Error).message)
     }
-    this.refreshing = false
+    this.pullRefreshing = false
   }
 
   /* ---------------- 格式化 ---------------- */
@@ -489,7 +517,7 @@ struct SceneDetailPage {
         this.say(groupErr.length > 0 ? ('字段已保存，集合保存失败：' + groupErr) : '字段已保存，但集合关联保存失败')
       }
       bumpScenes()
-      await this.load()
+      await this.refreshQuiet()
     }
     this.busy = false
   }
@@ -739,7 +767,7 @@ struct SceneDetailPage {
         }
       }
       if (status === 'FINISHED') {
-        await this.load()
+        await this.refreshQuiet()
         bumpScenes()
         this.sayDialog(box.name + ' 识别完成', '已用 ' + box.name + ' 完成识别，详情页数据已刷新。\n标题、简介、日期、URL 只补空缺，已有内容不覆盖。')
       } else if (status === 'RUNNING' || status === 'READY' || status.length === 0) {
@@ -791,7 +819,7 @@ struct SceneDetailPage {
       bumpScenes()
       if (ok1 && ok2) {
         this.say('已清除刮削数据')
-        await this.load()
+        await this.refreshQuiet()
       } else {
         this.say('清除失败')
       }
@@ -810,7 +838,7 @@ struct SceneDetailPage {
         this.isFav = next
         bumpScenes()
         this.say(next ? '已收藏' : '已取消收藏')
-        await this.load()
+        await this.refreshQuiet()
       } else {
         this.say('操作失败')
       }
@@ -948,7 +976,7 @@ struct SceneDetailPage {
       const ok: boolean = await this.api().setPrimaryFile(this.sceneId, fileId)
       if (ok) {
         bumpScenes()
-        await this.load()
+        await this.refreshQuiet()
         this.say('已设为主文件')
       } else {
         this.say('设置失败：服务端未返回 id')
@@ -1928,13 +1956,15 @@ struct SceneDetailPage {
         style: GlassStyle.REGULAR
       })
 
+      RefreshBar({ visible: this.refreshing, color: this.theme.brandColor })
+
       if (this.loading) {
         Column() {
           LoadingProgress().width(28).height(28)
         }
         .layoutWeight(1).width('100%').justifyContent(FlexAlign.Center)
       } else {
-        Refresh({ refreshing: $$this.refreshing, promptText: '下拉刷新详情' }) {
+        Refresh({ refreshing: $$this.pullRefreshing, promptText: '下拉刷新详情' }) {
         Scroll() {
           Column() {
             this.bannerBlock()

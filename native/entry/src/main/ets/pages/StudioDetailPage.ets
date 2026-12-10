@@ -9,6 +9,7 @@ import { AppSettings } from '../settings/AppSettings'
 import { Studio, StudioDto, StudioRefDto, StudioUpdate, Scene, SceneDto, Tag } from '../models/Models'
 import { AuthImage } from '../components/AuthImage'
 import { GlassNavBar } from '../components/GlassNavBar'
+import { RefreshBar } from '../components/RefreshBar'
 import { GlassStyle, GlassTheme, GlassBackdrop, currentGlassTheme, currentBackdrop } from '../common/GlassUtils'
 import { layoutFor, RADIUS_CARD, RADIUS_CHIP, PAD_PAGE, GAP_M, GAP_S } from '../common/Responsive'
 import { L10n } from '../settings/L10n'
@@ -21,6 +22,8 @@ struct StudioDetailPage {
   @State studio: Studio = new Studio('', '')
   @State scenes: Scene[] = []
   @State loading: boolean = true
+  /** 后台静默刷新中：只显示顶部细进度条，不整页 Loading */
+  @State refreshing: boolean = false
   @State scenesLoading: boolean = false
   @State hasMore: boolean = true
   @State errorText: string = ''
@@ -124,6 +127,53 @@ struct StudioDetailPage {
     this.loading = false
   }
 
+  /**
+   * 后台静默刷新：工作室资料原地更新，作品列表只重拉「已经加载的那些页」，
+   * 合并后整体替换（不清空、不回顶）；失败保留旧内容。
+   */
+  private async refreshQuiet(): Promise<void> {
+    if (this.refreshing || this.loading || this.studioId.length === 0) {
+      return
+    }
+    this.refreshing = true
+    try {
+      const api = this.api()
+      const dto: StudioDto | null = await api.findStudio(this.studioId)
+      if (dto !== null) {
+        this.studio = Studio.fromDto(dto)
+        const pst: StudioRefDto | undefined = dto.parent_studio
+        this.parentIdOf = (pst === undefined || pst === null || pst.id === undefined
+          || pst.id === null) ? '' : pst.id
+      }
+      const sf: string = '{"studios":{"value":[' + JSON.stringify(this.studioId) +
+        '],"modifier":"INCLUDES","depth":0}}'
+      const pages: number = this.page > 1 ? this.page - 1 : 1
+      const out: Scene[] = []
+      let fetched: number = 1
+      let full: boolean = true
+      for (let p = 1; p <= pages; p++) {
+        const raw: SceneDto[] = await api.findScenesFiltered(
+          p, this.pageSize, this.keyword.trim(), 'date', 'DESC', sf)
+        const list: Scene[] = Scene.listFromDto(raw)
+        for (let i = 0; i < list.length; i++) {
+          out.push(list[i])
+        }
+        fetched = p
+        full = list.length >= this.pageSize
+        if (!full) {
+          break
+        }
+      }
+      this.scenes = out
+      this.hasMore = full
+      this.page = fetched + 1
+      this.errorText = ''
+    } catch (e) {
+      this.say('刷新失败：' + (e as Error).message)
+    }
+    this.refreshing = false
+  }
+
   /** 关键词变了：回到第一页重拉（服务端过滤，翻页语义才正确） */
   private async reloadScenesByKeyword(): Promise<void> {
     this.page = 1
@@ -204,7 +254,7 @@ struct StudioDetailPage {
   }
 
   private async loadScenes(): Promise<void> {
-    if (this.scenesLoading || !this.hasMore) {
+    if (this.scenesLoading || this.refreshing || !this.hasMore) {
       return
     }
     this.scenesLoading = true
@@ -330,7 +380,7 @@ struct StudioDetailPage {
       this.editMode = false
       this.say('已保存')
       bumpScenes()
-      await this.loadAll()
+      await this.refreshQuiet()
     } catch (e) {
       // 失败留在编辑态，显示服务端原因
       this.say('保存失败：' + (e as Error).message)
@@ -850,6 +900,8 @@ struct StudioDetailPage {
         }
       })
 
+      RefreshBar({ visible: this.refreshing, color: this.theme.brandColor })
+
       if (!this.paramOk) {
         // 缺参数：什么都不渲染，避免闪出一个空壳详情页（此时已 router.back()）
         Column() { }.layoutWeight(1).width('100%')
@@ -875,7 +927,7 @@ struct StudioDetailPage {
                 }
               })
               this.actionBtn('刷新', this.theme.textPrimary, () => {
-                this.loadAll()
+                this.refreshQuiet()
               })
             }
             .width('100%')

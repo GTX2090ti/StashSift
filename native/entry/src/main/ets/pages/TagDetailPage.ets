@@ -11,6 +11,7 @@ import { AppSettings } from '../settings/AppSettings'
 import { TagDto, TagUpdate, Scene, SceneDto } from '../models/Models'
 import { AuthImage } from '../components/AuthImage'
 import { GlassNavBar } from '../components/GlassNavBar'
+import { RefreshBar } from '../components/RefreshBar'
 import { GlassStyle, GlassTheme, GlassBackdrop, currentGlassTheme, currentBackdrop } from '../common/GlassUtils'
 import { layoutFor, RADIUS_CARD, RADIUS_CHIP, PAD_PAGE, GAP_M, GAP_S } from '../common/Responsive'
 import { L10n } from '../settings/L10n'
@@ -23,6 +24,8 @@ struct TagDetailPage {
   @State tag: TagDto = {}
   @State scenes: Scene[] = []
   @State loading: boolean = true
+  /** 后台静默刷新中：只显示顶部细进度条，不整页 Loading */
+  @State refreshing: boolean = false
   @State errorText: string = ''
   @State toast: string = ''
   @State busy: boolean = false
@@ -84,7 +87,7 @@ struct TagDetailPage {
     this.bd = currentBackdrop()
     // 从父/子标签或短片详情返回时补刷（编辑中不打断表单）
     if (this.tagId.length > 0 && !this.loading && !this.editMode && !this.mergeMode) {
-      this.load()
+      this.refreshQuiet()
     }
   }
 
@@ -129,8 +132,50 @@ struct TagDetailPage {
     this.loading = false
   }
 
+  /**
+   * 后台静默刷新：标签资料原地更新，短片只重拉「已经加载的那些页」，
+   * 合并后整体替换（不清空、不回顶）；失败保留旧内容。
+   */
+  private async refreshQuiet(): Promise<void> {
+    if (this.refreshing || this.loading || this.tagId.length === 0) {
+      return
+    }
+    this.refreshing = true
+    try {
+      const api = this.api()
+      const t: TagDto | null = await api.findTag(this.tagId)
+      if (t !== null) {
+        this.tag = t
+      }
+      const sf: string = '{"tags":{"value":[' + JSON.stringify(this.tagId) + '],"modifier":"INCLUDES","depth":0}}'
+      const pages: number = this.page > 1 ? this.page - 1 : 1
+      const out: Scene[] = []
+      let fetched: number = 1
+      let full: boolean = true
+      for (let p = 1; p <= pages; p++) {
+        const raw: SceneDto[] = await api.findScenesFiltered(p, 24, '', 'date', 'DESC', sf)
+        const list: Scene[] = Scene.listFromDto(raw)
+        for (let i = 0; i < list.length; i++) {
+          out.push(list[i])
+        }
+        fetched = p
+        full = raw.length >= 24
+        if (!full) {
+          break
+        }
+      }
+      this.scenes = out
+      this.hasMore = full
+      this.page = fetched + 1
+      this.errorText = ''
+    } catch (e) {
+      this.say('刷新失败：' + (e as Error).message)
+    }
+    this.refreshing = false
+  }
+
   private async more(): Promise<void> {
-    if (!this.hasMore) {
+    if (!this.hasMore || this.refreshing) {
       return
     }
     const api = this.api()
@@ -245,7 +290,7 @@ struct TagDetailPage {
       this.dropTagCache()
       this.say('已保存')
       bumpScenes()
-      await this.load()
+      await this.refreshQuiet()
     } catch (e) {
       // 失败留在编辑态，直接显示服务端原因
       this.say('保存失败：' + (e as Error).message)
@@ -1004,6 +1049,7 @@ struct TagDetailPage {
         subtitle: this.tagCount().toString() + ' 部短片',
         theme: this.theme, style: GlassStyle.REGULAR
       })
+      RefreshBar({ visible: this.refreshing, color: this.theme.brandColor })
       if (this.loading) {
         Column() { LoadingProgress().width(28).height(28) }
           .layoutWeight(1).width('100%').justifyContent(FlexAlign.Center)
