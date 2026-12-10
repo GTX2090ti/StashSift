@@ -5,22 +5,45 @@ import { StashApi } from '../api/StashApi'
 import { AppSettings } from '../settings/AppSettings'
 import { PluginDto, PluginTaskDto } from '../models/Models'
 import { GlassNavBar } from '../components/GlassNavBar'
+import { RefreshBar } from '../components/RefreshBar'
 import { GlassStyle, GlassTheme, GlassBackdrop, currentGlassTheme, currentBackdrop } from '../common/GlassUtils'
 import { RADIUS_CARD, RADIUS_CHIP, PAD_PAGE, GAP_M, GAP_S } from '../common/Responsive'
 import { L10n } from '../settings/L10n'
+
+/** 插件页缓存：进页面先显示上次的插件 / 任务列表，再后台刷新 */
+class PluginsCache {
+  static plugins: PluginDto[] = []
+  static tasks: PluginTaskDto[] = []
+  static stamp: number = 0
+
+  static put(plugins: PluginDto[], tasks: PluginTaskDto[]): void {
+    PluginsCache.plugins = plugins.slice()
+    PluginsCache.tasks = tasks.slice()
+    PluginsCache.stamp = Date.now()
+  }
+}
 
 @Entry
 @Component
 struct PluginsPage {
   @State plugins: PluginDto[] = []
   @State tasks: PluginTaskDto[] = []
+  /** 首屏且没有旧数据时才整页加载 */
   @State loading: boolean = true
+  /** 后台静默刷新中（导航栏下方细进度条） */
+  @State refreshing: boolean = false
   @State message: string = ''
   @State theme: GlassTheme = currentGlassTheme()
   @State bd: GlassBackdrop = currentBackdrop()
   @StorageProp('langVersion') langVersion: number = 0
 
   aboutToAppear(): void {
+    // 先把上次成功拉到的插件 / 任务灌进来秒开，再后台静默刷新
+    if (PluginsCache.plugins.length > 0 || PluginsCache.tasks.length > 0) {
+      this.plugins = PluginsCache.plugins.slice()
+      this.tasks = PluginsCache.tasks.slice()
+      this.loading = this.plugins.length === 0 && this.tasks.length === 0
+    }
     this.load()
   }
 
@@ -37,17 +60,28 @@ struct PluginsPage {
   }
 
   private async load(): Promise<void> {
-    this.loading = true
+    const hadData: boolean = this.plugins.length > 0 || this.tasks.length > 0
+    if (hadData) {
+      this.refreshing = true
+    } else {
+      this.loading = true
+    }
     try {
       const api = new StashApi(AppSettings.instance.baseUrl, AppSettings.instance.apiKey)
-      this.plugins = await api.listPlugins()
-      this.tasks = await api.listPluginTasks()
+      // 两个请求都成功再整体替换，失败时保留旧列表
+      const plugins: PluginDto[] = await api.listPlugins()
+      const tasks: PluginTaskDto[] = await api.listPluginTasks()
+      this.plugins = plugins
+      this.tasks = tasks
+      PluginsCache.put(plugins, tasks)
       this.message = this.plugins.length.toString() + ' 个插件 · ' +
         this.tasks.length.toString() + ' 个任务'
     } catch (e) {
       this.message = '加载失败：' + (e as Error).message
+    } finally {
+      this.loading = false
+      this.refreshing = false
     }
-    this.loading = false
   }
 
   private async toggle(p: PluginDto): Promise<void> {
@@ -146,6 +180,10 @@ struct PluginsPage {
         subtitle: this.message,
         theme: this.theme, style: GlassStyle.REGULAR
       })
+
+      // 后台静默刷新：有旧数据时只在导航栏下方显示一条细进度条，不整页 Loading
+      RefreshBar({ visible: this.refreshing, color: this.theme.brandColor })
+
       if (this.loading) {
         Column() { LoadingProgress().width(28).height(28) }
           .layoutWeight(1).width('100%').justifyContent(FlexAlign.Center)

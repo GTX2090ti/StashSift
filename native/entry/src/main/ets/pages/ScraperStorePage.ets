@@ -19,6 +19,7 @@ import { PackageDto } from '../models/Models'
 import { JobDto } from '../models/Models'
 import { GlassCard } from '../components/GlassCard'
 import { GlassNavBar } from '../components/GlassNavBar'
+import { RefreshBar } from '../components/RefreshBar'
 import { GlassStyle, GlassTheme, GlassBackdrop, currentGlassTheme, currentBackdrop } from '../common/GlassUtils'
 import { L10n } from '../settings/L10n'
 
@@ -26,6 +27,19 @@ import { L10n } from '../settings/L10n'
 const DEFAULT_SOURCE: string = 'https://stashapp.github.io/CommunityScrapers/stable/index.yml'
 /** 一次最多渲染多少行，避免 600+ 条同时创建组件 */
 const MAX_ROWS: number = 120
+
+/** 刮削器安装页缓存：进页面先显示上次的已安装 / 可用列表，再后台刷新 */
+class ScraperStoreCache {
+  static installed: PackageDto[] = []
+  static available: PackageDto[] = []
+  static stamp: number = 0
+
+  static put(installed: PackageDto[], available: PackageDto[]): void {
+    ScraperStoreCache.installed = installed.slice()
+    ScraperStoreCache.available = available.slice()
+    ScraperStoreCache.stamp = Date.now()
+  }
+}
 
 @Entry
 @Component
@@ -37,6 +51,8 @@ struct ScraperStorePage {
   @State installed: PackageDto[] = []
   @State query: string = ''
   @State loading: boolean = false
+  /** 后台静默刷新中（导航栏下方细进度条） */
+  @State refreshing: boolean = false
   @State busy: boolean = false
   @State status: string = ''
   @State statusError: boolean = false
@@ -49,7 +65,19 @@ struct ScraperStorePage {
   }
 
   aboutToAppear(): void {
+    // 先把上次成功拉到的已安装 / 可用列表灌进来秒开，再后台静默刷新
+    if (ScraperStoreCache.installed.length > 0) {
+      this.installed = ScraperStoreCache.installed.slice()
+    }
+    if (ScraperStoreCache.available.length > 0) {
+      this.available = ScraperStoreCache.available.slice()
+    }
     this.loadAll()
+  }
+
+  /** 手里是否已有可显示的内容（决定首屏要不要整页加载态） */
+  private hasOldData(): boolean {
+    return this.installed.length > 0 || this.available.length > 0
   }
 
   private str(v: Object | undefined | null): string {
@@ -154,16 +182,25 @@ struct ScraperStorePage {
   }
 
   private async loadAll(): Promise<void> {
-    if (this.loading) {
+    if (this.loading || this.refreshing) {
       return
     }
-    this.loading = true
+    const hadData: boolean = this.hasOldData()
+    if (hadData) {
+      this.refreshing = true
+    } else {
+      this.loading = true
+    }
     this.status = '读取已安装…'
     this.statusError = false
     try {
-      this.installed = await this.api().installedScraperPackages()
+      const installed: PackageDto[] = await this.api().installedScraperPackages()
       this.status = '读取可用列表（索引可能较慢）…'
-      this.available = await this.api().availableScraperPackages(this.source.trim())
+      const available: PackageDto[] = await this.api().availableScraperPackages(this.source.trim())
+      // 两个请求都成功再整体替换，失败时保留旧列表
+      this.installed = installed
+      this.available = available
+      ScraperStoreCache.put(installed, available)
       this.status = '已安装 ' + this.installed.length.toString() +
         ' 个，可用 ' + this.available.length.toString() + ' 个'
     } catch (e) {
@@ -171,8 +208,10 @@ struct ScraperStorePage {
       hilog.warn(0x0000, 'StashSift-Store', 'load failed: %{public}s', msg)
       this.statusError = true
       this.status = this.humanError(msg)
+    } finally {
+      this.loading = false
+      this.refreshing = false
     }
-    this.loading = false
   }
 
   private humanError(raw: string): string {
@@ -464,6 +503,9 @@ struct ScraperStorePage {
         style: GlassStyle.REGULAR
       })
 
+      // 后台静默刷新：有旧列表时只在导航栏下方显示一条细进度条
+      RefreshBar({ visible: this.refreshing, color: this.theme.brandColor })
+
       Column() {
         Row({ space: 6 }) {
           this.tabChip(0, L10n.translate('可安装'))
@@ -555,15 +597,15 @@ struct ScraperStorePage {
       .scrollBar(BarState.Off)
 
       Row() {
-        Button(this.loading ? L10n.translate('加载中…') : L10n.translate('刷新列表'))
+        Button((this.loading || this.refreshing) ? L10n.translate('加载中…') : L10n.translate('刷新列表'))
           .layoutWeight(2)
           .height(46)
           .fontSize(15)
           .fontWeight(FontWeight.Medium)
           .fontColor(Color.White)
-          .backgroundColor(this.loading ? this.theme.textSecondary : this.theme.brandColor)
+          .backgroundColor((this.loading || this.refreshing) ? this.theme.textSecondary : this.theme.brandColor)
           .borderRadius(12)
-          .enabled(!this.loading)
+          .enabled(!(this.loading || this.refreshing))
           .onClick(() => {
             this.loadAll()
           })

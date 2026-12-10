@@ -10,6 +10,7 @@ import { AppSettings } from '../settings/AppSettings'
 import { ScrapedSceneDto, ScraperDto, ScraperSpecDto, SceneDto, Scene } from '../models/Models'
 import { GlassCard } from '../components/GlassCard'
 import { GlassNavBar } from '../components/GlassNavBar'
+import { RefreshBar } from '../components/RefreshBar'
 import { GlassStyle, GlassTheme, GLASS_THEME_LIGHT, GlassBackdrop, currentGlassTheme, currentBackdrop, buildMaterial } from '../common/GlassUtils'
 import { L10n } from '../settings/L10n'
 
@@ -17,6 +18,28 @@ interface ScrapeParams {
   sceneId?: string
   id?: string
   sceneTitle?: string
+}
+
+/** 刮削页缓存：进页面先显示上次的刮削器列表，再后台刷新 */
+class ScrapeCache {
+  static allNames: string[] = []
+  static allIds: string[] = []
+  static allNameOk: boolean[] = []
+  static allUrlOk: boolean[] = []
+  static allFragOk: boolean[] = []
+  static allUrls: string[][] = []
+  static stamp: number = 0
+
+  static put(names: string[], ids: string[], nameOk: boolean[], urlOk: boolean[],
+    fragOk: boolean[], urls: string[][]): void {
+    ScrapeCache.allNames = names.slice()
+    ScrapeCache.allIds = ids.slice()
+    ScrapeCache.allNameOk = nameOk.slice()
+    ScrapeCache.allUrlOk = urlOk.slice()
+    ScrapeCache.allFragOk = fragOk.slice()
+    ScrapeCache.allUrls = urls.slice()
+    ScrapeCache.stamp = Date.now()
+  }
 }
 
 @Entry
@@ -40,6 +63,10 @@ struct ScrapePage {
   @State urlText: string = ''
   @State fileText: string = ''
   @State showScrapers: boolean = true
+  /** 后台静默刷新中（导航栏下方细进度条） */
+  @State refreshing: boolean = false
+  /** 同一时刻只允许一个刮削器加载在飞 */
+  private loadingScrapers: boolean = false
   @State busy: boolean = false
   @State status: string = ''
   @State statusError: boolean = false
@@ -76,13 +103,37 @@ struct ScrapePage {
         this.fileText = p.sceneTitle
       }
     }
+    this.hydrateFromCache()
     this.loadScrapers()
     if (this.sceneId.length > 0) {
       this.loadFileName()
     }
   }
 
-  private async loadScrapers(): Promise<void> {
+  /** 用进程内缓存恢复刮削器列表与各模式能力标记（缓存里没有就保持空，首屏再拉） */
+  private hydrateFromCache(): void {
+    if (ScrapeCache.allNames.length === 0) {
+      return
+    }
+    this.allNames = ScrapeCache.allNames.slice()
+    this.allIds = ScrapeCache.allIds.slice()
+    this.allNameOk = ScrapeCache.allNameOk.slice()
+    this.allUrlOk = ScrapeCache.allUrlOk.slice()
+    this.allFragOk = ScrapeCache.allFragOk.slice()
+    this.allUrls = ScrapeCache.allUrls.slice()
+    this.applyModeFilter()
+  }
+
+  /** showBar=false：安装 / 卸载刮削器包后的自动重拉，静默替换不显示进度条 */
+  private async loadScrapers(showBar: boolean = true): Promise<void> {
+    if (this.loadingScrapers) {
+      return
+    }
+    this.loadingScrapers = true
+    const hadData: boolean = this.allIds.length > 0
+    if (hadData && showBar) {
+      this.refreshing = true
+    }
     try {
       const api = new StashApi(AppSettings.instance.baseUrl, AppSettings.instance.apiKey)
       const list: ScraperDto[] = await api.scrapers()
@@ -140,9 +191,13 @@ struct ScrapePage {
       this.allFragOk = fragOk
       this.allUrls = urls
       this.applyModeFilter()
+      ScrapeCache.put(names, ids, nameOk, urlOk, fragOk, urls)
     } catch (e) {
       this.statusError = true
       this.status = '刮削器加载失败：' + (e as Error).message
+    } finally {
+      this.loadingScrapers = false
+      this.refreshing = false
     }
   }
 
@@ -643,7 +698,8 @@ struct ScrapePage {
   @StorageProp('scraperVersion') @Watch('onScrapersChanged') scraperVersion: number = 0
 
   onScrapersChanged(): void {
-    this.loadScrapers()
+    // 装 / 卸刮削器包后的自动重拉：静默替换，不显示进度条
+    this.loadScrapers(false)
   }
   build() {
     Column() {
@@ -655,6 +711,9 @@ struct ScrapePage {
         theme: this.theme,
         style: GlassStyle.REGULAR
       })
+
+      // 后台静默刷新：有旧数据时只在导航栏下方显示一条细进度条
+      RefreshBar({ visible: this.refreshing, color: this.theme.brandColor })
 
       Scroll() {
         Column() {

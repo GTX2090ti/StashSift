@@ -17,6 +17,7 @@ import { AppSettings } from '../settings/AppSettings'
 import { ScrapedPerformerDto, ScraperDto, ScraperSpecDto, PerformerDto, Performer, PerformerUpdate, StashBoxSource } from '../models/Models'
 import { GlassCard } from '../components/GlassCard'
 import { GlassNavBar } from '../components/GlassNavBar'
+import { RefreshBar } from '../components/RefreshBar'
 import { GlassStyle, GlassTheme, GlassBackdrop, currentGlassTheme, currentBackdrop } from '../common/GlassUtils'
 import { L10n } from '../settings/L10n'
 import {
@@ -29,6 +30,27 @@ interface ScrapeParams {
   performerName?: string
   name?: string
   mode?: string
+}
+
+/** 演员刮削页缓存：进页面先显示上次的刮削器 / BOX 源，再后台刷新 */
+class PerformerScrapeCache {
+  static scraperNames: string[] = []
+  static scraperIds: string[] = []
+  static boxNames: string[] = []
+  static boxEndpoints: string[] = []
+  static stamp: number = 0
+
+  static putScrapers(names: string[], ids: string[]): void {
+    PerformerScrapeCache.scraperNames = names.slice()
+    PerformerScrapeCache.scraperIds = ids.slice()
+    PerformerScrapeCache.stamp = Date.now()
+  }
+
+  static putBoxes(names: string[], endpoints: string[]): void {
+    PerformerScrapeCache.boxNames = names.slice()
+    PerformerScrapeCache.boxEndpoints = endpoints.slice()
+    PerformerScrapeCache.stamp = Date.now()
+  }
 }
 
 @Entry
@@ -49,6 +71,12 @@ struct PerformerScrapePage {
   @State boxNames: string[] = []
   @State boxEndpoints: string[] = []
   @State selectedBox: number = 0
+  /** 后台静默刷新中（导航栏下方细进度条；刮削器 / BOX 源两个请求合并计数） */
+  @State refreshing: boolean = false
+  private refreshingCount: number = 0
+  /** 同一时刻只允许一个对应请求在飞，避免重复拉取 */
+  private loadingScrapers: boolean = false
+  private loadingBoxes: boolean = false
   @State busy: boolean = false
   @State status: string = ''
   @State statusError: boolean = false
@@ -81,7 +109,8 @@ struct PerformerScrapePage {
   @StorageProp('scraperVersion') @Watch('onScrapersChanged') scraperVersion: number = 0
 
   onScrapersChanged(): void {
-    this.loadScrapers()
+    // 装 / 卸刮削器包后的自动重拉：静默替换，不显示进度条
+    this.loadScrapers(false)
   }
   @State theme: GlassTheme = currentGlassTheme()
   @State bd: GlassBackdrop = currentBackdrop()
@@ -112,12 +141,45 @@ struct PerformerScrapePage {
         }
       }
     }
+    // 先把上次成功拉到的刮削器 / BOX 源灌进来秒开，再后台静默刷新
+    if (PerformerScrapeCache.scraperNames.length > 0) {
+      this.scraperNames = PerformerScrapeCache.scraperNames.slice()
+      this.scraperIds = PerformerScrapeCache.scraperIds.slice()
+      if (this.selectedScraper >= this.scraperNames.length) {
+        this.selectedScraper = 0
+      }
+    }
+    if (PerformerScrapeCache.boxNames.length > 0) {
+      this.boxNames = PerformerScrapeCache.boxNames.slice()
+      this.boxEndpoints = PerformerScrapeCache.boxEndpoints.slice()
+    }
     this.loadScrapers()
     this.loadBoxes()
   }
 
-  /** 加载服务端配置的 stash-box 源 */
-  private async loadBoxes(): Promise<void> {
+  /** 刮削器 / BOX 源两个刷新共用一个进度条，计数归零才隐藏 */
+  private beginRefresh(): void {
+    this.refreshingCount++
+    this.refreshing = true
+  }
+
+  private endRefresh(): void {
+    if (this.refreshingCount > 0) {
+      this.refreshingCount--
+    }
+    this.refreshing = this.refreshingCount > 0
+  }
+
+  /** 加载服务端配置的 stash-box 源；showBar=false 时静默替换 */
+  private async loadBoxes(showBar: boolean = true): Promise<void> {
+    if (this.loadingBoxes) {
+      return
+    }
+    this.loadingBoxes = true
+    const bar: boolean = this.boxNames.length > 0 && showBar
+    if (bar) {
+      this.beginRefresh()
+    }
     try {
       const api = new StashApi(AppSettings.instance.baseUrl, AppSettings.instance.apiKey)
       const list: StashBoxSource[] = await api.stashBoxSources()
@@ -129,11 +191,21 @@ struct PerformerScrapePage {
       }
       this.boxNames = names
       this.boxEndpoints = eps
+      if (this.selectedBox >= names.length) {
+        this.selectedBox = 0
+      }
+      PerformerScrapeCache.putBoxes(names, eps)
       this.boxLoadError = ''
     } catch (e) {
       this.boxLoadError = (e as Error).message
+      // 保持原有语义：BOX 源加载失败时清空，避免继续用过期源
       this.boxNames = []
       this.boxEndpoints = []
+    } finally {
+      this.loadingBoxes = false
+      if (bar) {
+        this.endRefresh()
+      }
     }
   }
 
@@ -151,7 +223,15 @@ struct PerformerScrapePage {
   }
 
   /** 加载演员刮削器：只保留支持按名称搜索的（URL 模式由服务端自动选站） */
-  private async loadScrapers(): Promise<void> {
+  private async loadScrapers(showBar: boolean = true): Promise<void> {
+    if (this.loadingScrapers) {
+      return
+    }
+    this.loadingScrapers = true
+    const bar: boolean = this.scraperNames.length > 0 && showBar
+    if (bar) {
+      this.beginRefresh()
+    }
     try {
       const api = new StashApi(AppSettings.instance.baseUrl, AppSettings.instance.apiKey)
       const list: ScraperDto[] = await api.performerScrapers()
@@ -181,6 +261,7 @@ struct PerformerScrapePage {
       }
       this.scraperNames = names
       this.scraperIds = ids
+      PerformerScrapeCache.putScrapers(names, ids)
       if (this.selectedScraper >= names.length) {
         this.selectedScraper = 0
       }
@@ -191,6 +272,11 @@ struct PerformerScrapePage {
     } catch (e) {
       this.statusError = true
       this.status = '刮削器加载失败：' + (e as Error).message
+    } finally {
+      this.loadingScrapers = false
+      if (bar) {
+        this.endRefresh()
+      }
     }
   }
 
@@ -614,6 +700,9 @@ struct PerformerScrapePage {
         theme: this.theme,
         style: GlassStyle.REGULAR
       })
+
+      // 后台静默刷新：有旧数据时只在导航栏下方显示一条细进度条
+      RefreshBar({ visible: this.refreshing, color: this.theme.brandColor })
 
       Scroll() {
         Column() {
