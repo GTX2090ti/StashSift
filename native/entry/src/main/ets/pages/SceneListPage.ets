@@ -16,6 +16,8 @@ import { LayoutSpec, layoutFor, columnsTemplate, RADIUS_XS, RADIUS_S, RADIUS_CHI
 import { BatchQueue, BatchJob } from '../common/BatchQueue'
 import { SceneGroupRow } from '../models/Models'
 import { ScrollMemory } from '../common/ScrollMemory'
+import { ListCache } from '../common/ListCache'
+import { RefreshBar } from '../components/RefreshBar'
 
 class SortOption {
   label: string = ''
@@ -65,12 +67,20 @@ struct SceneListPage {
   @State toast: string = ''
   /** 下拉刷新中（Refresh 双向绑定） */
   @State pullRefreshing: boolean = false
+  /** 后台静默刷新中（顶部细进度条） */
+  @State refreshing: boolean = false
   /** FAVORITE 标签 id（收藏 = 带这个标签） */
   private favTagId: string = ''
   @StorageProp('filterVersion') filterVersion: number = 0
   @StorageProp('winWidthVp') winW: number = 360
   private lastFilterVersion: number = 0
   private page: number = 1
+  /** 统一的刷新入口：同一时刻只允许一个刷新在飞，避免并发重复请求 */
+  private inflight: Promise<void> | null = null
+  /** 在途期间又收到「排序 / 搜索 / 筛选变了，回第一页重拉」的请求 */
+  private reloadQueued: boolean = false
+  /** 在途期间又收到普通刷新请求（版本变化 / 下拉 / 重试） */
+  private refreshQueued: boolean = false
   /** 滚动位置记忆（底部导航切页会销毁重建） */
   private scroller: Scroller = new Scroller()
   @State theme: GlassTheme = currentGlassTheme()
@@ -86,15 +96,89 @@ struct SceneListPage {
 
   aboutToAppear(): void {
     this.lastFilterVersion = this.filterVersion
-    this.reload()
+    // 先把上一次成功拉到的数据灌进来秒开，再走统一刷新入口：
+    // 新鲜就跳过网络，过期就后台静默刷新。
+    this.hydrateFromCache()
     ScrollMemory.restore(this.scroller, 'sceneList')
+    this.refreshCurrent(false)
+  }
+
+  /** 用进程内缓存恢复列表与分页位置（缓存里没有就保持空，首屏再转圈） */
+  private hydrateFromCache(): void {
+    if (ListCache.scenesLoaded) {
+      this.scenes = ListCache.scenes.slice()
+      if (this.scenes.length > 0) {
+        this.page = Math.ceil(this.scenes.length / 24) + 1
+        this.hasMore = this.scenes.length % 24 === 0
+      }
+    }
+  }
+
+  /** 当前排序 / 搜索 / 筛选签名：缓存新鲜度判断用 */
+  private scenesSortKey(): string {
+    const so: SortOption = this.sorts[this.sortIndex]
+    return so.field + ':' + this.sortDir + ':' + this.keyword.trim() + ':' +
+      SceneFilterState.instance.toJson()
+  }
+
+  /* ---------------- 统一刷新入口 ---------------- */
+
+  /** 所有刷新触发点都走这里：同一时刻只跑一个，避免并发重复请求 */
+  private async refreshCurrent(force: boolean): Promise<void> {
+    if (this.inflight !== null || this.loading) {
+      // 在途期间收到刷新请求：记一笔，等当前请求结束再用最新参数补跑
+      this.refreshQueued = true
+      if (this.inflight !== null) {
+        return this.inflight
+      }
+      return
+    }
+    const p: Promise<void> = this.doRefresh(force)
+    this.inflight = p
+    try {
+      await p
+    } finally {
+      this.inflight = null
+      this.runQueuedRefresh()
+    }
+  }
+
+  /** 处理在途期间排队的刷新：排序类请求优先，回第一页整体替换 */
+  private runQueuedRefresh(): void {
+    if (this.reloadQueued) {
+      this.reloadQueued = false
+      this.refreshQueued = false
+      this.page = 1
+      this.hasMore = true
+      this.refreshCurrent(true)
+      return
+    }
+    if (this.refreshQueued) {
+      this.refreshQueued = false
+      this.refreshCurrent(true)
+    }
+  }
+
+  /** force=false 时命中新鲜缓存就直接跳过（完全不发请求） */
+  private async doRefresh(force: boolean): Promise<void> {
+    if (!force &&
+      ListCache.isFresh('scenes', this.sceneVersion, this.scenesSortKey(), ListCache.TTL_MS)) {
+      console.info('[SceneListPage] skip reason=fresh')
+      return
+    }
+    this.refreshing = true
+    try {
+      await this.softRefresh()
+    } finally {
+      this.refreshing = false
+    }
   }
 
   @StorageProp('sceneVersion') @Watch('onScenesChanged') sceneVersion: number = 0
 
   onScenesChanged(): void {
     // 评分/整理/刮削写回都会 bump 版本：静默替换已加载的页，不清空，网格才不会回顶
-    this.softRefresh()
+    this.refreshCurrent(false)
   }
 
   /** 只重拉「已经加载的那些页」，拉完原地替换 —— 保住滚动位置 */
@@ -103,6 +187,8 @@ struct SceneListPage {
       return
     }
     this.loading = true
+    const version: number = this.sceneVersion
+    const sortKey: string = this.scenesSortKey()
     try {
       const api = new StashApi(AppSettings.instance.baseUrl, AppSettings.instance.apiKey)
       if (this.favTagId.length === 0) {
@@ -132,6 +218,7 @@ struct SceneListPage {
       this.hasMore = full
       this.page = fetched + 1
       this.errorText = ''
+      ListCache.putScenes(this.scenes, version, sortKey)
     } catch (e) {
       this.errorText = (e as Error).message
       console.error('[SceneListPage] softRefresh ' + this.errorText)
@@ -149,31 +236,33 @@ struct SceneListPage {
     }
   }
 
+  /** 排序 / 搜索 / 筛选 / 重试：回到第一页强制重拉；列表不清空，等新数据回来整体替换 */
   private async reload(): Promise<void> {
     this.page = 1
     this.hasMore = true
-    this.scenes = []
     this.errorText = ''
-    await this.load()
-  }
-
-  /** 下拉刷新：回到第一页重新拉取（保留当前排序/筛选/搜索） */
-  private async pullRefresh(): Promise<void> {
-    console.info('[SceneListPage] pullRefresh fired, loading=' + this.loading.toString())
-    if (this.loading) {
-      this.pullRefreshing = false
+    if (this.inflight !== null || this.loading) {
+      this.reloadQueued = true
       return
     }
+    await this.refreshCurrent(true)
+  }
+
+  /** 下拉刷新：强制重拉已加载的页（旧列表保留到数据回来） */
+  private async pullRefresh(): Promise<void> {
+    console.info('[SceneListPage] pullRefresh fired, loading=' + this.loading.toString())
     this.toast = '已刷新'
-    await this.reload()
+    await this.refreshCurrent(true)
     this.pullRefreshing = false
   }
 
   private async load(): Promise<void> {
-    if (this.loading || !this.hasMore) {
+    if (this.loading || this.refreshing || !this.hasMore) {
       return
     }
     this.loading = true
+    const version: number = this.sceneVersion
+    const sortKey: string = this.scenesSortKey()
     try {
       const api = new StashApi(AppSettings.instance.baseUrl, AppSettings.instance.apiKey)
       if (this.favTagId.length === 0) {
@@ -192,11 +281,13 @@ struct SceneListPage {
       this.scenes = merged
       this.hasMore = list.length === 24
       this.page = this.page + 1
+      ListCache.putScenes(this.scenes, version, sortKey)
     } catch (e) {
       this.errorText = (e as Error).message
       console.error('[SceneListPage] ' + this.errorText)
     }
     this.loading = false
+    this.runQueuedRefresh()
   }
 
 private sortMenu(): MenuElement[] {
@@ -880,7 +971,7 @@ private sortMenu(): MenuElement[] {
     this.busy = false
     this.selectMode = false
     this.selected = []
-    this.reload()
+    // bumpScenes() 已让本页 sceneVersion 失配并触发一次静默刷新，这里不再 reload（避免重复拉两次）
   }
 
   build() {
@@ -900,14 +991,29 @@ private sortMenu(): MenuElement[] {
           },
           searchActive: this.searchMode,
           onSearchTap: () => {
-            // 一下展开、再一下收起（收起时清空关键字）
+            // 一下展开、再一下收起；收起时只有关键词真的变了才重拉
             this.searchMode = !this.searchMode
             if (!this.searchMode) {
+              const hadKeyword: boolean = this.keyword.trim().length > 0
               this.keyword = ''
-              this.reload()
+              if (hadKeyword) {
+                this.reload()
+              }
             }
           }
         })
+
+        // 后台静默刷新：有旧数据时只在导航栏下方显示一条细进度条，不整页 Loading
+        RefreshBar({ visible: this.refreshing, color: this.theme.brandColor })
+
+        if (this.errorText.length > 0 && this.scenes.length > 0) {
+          Text(this.errorText)
+            .fontSize(11)
+            .fontColor('#FFE84026')
+            .width('100%')
+            .textAlign(TextAlign.Center)
+            .padding({ top: 2, bottom: 2 })
+        }
 
         // 工具行：排序字段 + 切换顺序 + 筛选 + 多选
         if (this.searchMode) {
@@ -1043,7 +1149,7 @@ private sortMenu(): MenuElement[] {
               }
             }, (s: Scene) => s.id)
 
-            if (this.loading || this.hasMore) {
+            if (this.loading) {
               GridItem() {
                 Row() {
                   LoadingProgress().width(22).height(22)

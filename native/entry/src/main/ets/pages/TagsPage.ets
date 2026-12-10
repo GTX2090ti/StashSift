@@ -9,6 +9,8 @@ import { AppSettings } from '../settings/AppSettings'
 import { Tag, TagDto } from '../models/Models'
 import { GlassCard } from '../components/GlassCard'
 import { ScrollMemory } from '../common/ScrollMemory'
+import { ListCache } from '../common/ListCache'
+import { RefreshBar } from '../components/RefreshBar'
 import { GlassNavBar } from '../components/GlassNavBar'
 import { GlassStyle, GlassTheme, GLASS_THEME_LIGHT, GlassBackdrop, currentGlassTheme, currentBackdrop, buildMaterial } from '../common/GlassUtils'
 import { L10n } from '../settings/L10n'
@@ -22,6 +24,9 @@ import { PickItem, PickCache } from '../common/OptionCache'
 @Component
 struct TagsPage {
   @State items: Tag[] = []
+  /** 下拉刷新中（Refresh 双向绑定） */
+  @State pullRefreshing: boolean = false
+  /** 后台静默刷新中（顶部细进度条） */
   @State refreshing: boolean = false
   @State sortIndex: number = 0
   @State sortDir: string = ''
@@ -38,34 +43,114 @@ struct TagsPage {
   private scroller: Scroller = new Scroller()
   /** 上次看到的短片数据版本号，用于从详情页返回时判断是否需要刷新 */
   private lastVersion: number = 0
-  /** 加载中被要求刷新时先记账，等本次加载结束再补一次 */
-  private pendingReload: boolean = false
+  /** 统一的刷新入口：同一时刻只允许一个刷新在飞，避免并发重复请求 */
+  private inflight: Promise<void> | null = null
+  /** 在途期间又收到「排序 / 搜索变了，回第一页重拉」的请求 */
+  private reloadQueued: boolean = false
+  /** 在途期间又收到普通刷新请求（版本变化 / 下拉 / 重试） */
+  private refreshQueued: boolean = false
   @State theme: GlassTheme = currentGlassTheme()
   @State bd: GlassBackdrop = currentBackdrop()
   @StorageProp('langVersion') langVersion: number = 0
 
   aboutToAppear(): void {
     this.lastVersion = scenesVersion()
-    this.load()
+    // 先把上一次成功拉到的数据灌进来秒开，再走统一刷新入口：
+    // 新鲜就跳过网络，过期就后台静默刷新。
+    this.hydrateFromCache()
     ScrollMemory.restore(this.scroller, 'tagList')
+    this.refreshCurrent(false)
   }
 
-  private reloadWithSort(): void {
-    if (this.loading) {
-      this.pendingReload = true
+  /** 用进程内缓存恢复列表与分页位置（缓存里没有就保持空，首屏再转圈） */
+  private hydrateFromCache(): void {
+    if (ListCache.tagsLoaded) {
+      this.items = ListCache.tags.slice()
+      if (this.items.length > 0) {
+        this.page = Math.ceil(this.items.length / 120) + 1
+        this.hasMore = this.items.length % 120 === 0
+      }
+    }
+  }
+
+  /** 当前排序 / 搜索签名：缓存新鲜度判断用 */
+  private tagsSortKey(): string {
+    const so: SortOption = TAG_SORTS[this.sortIndex]
+    const dir: string = this.sortDir.length > 0 ? this.sortDir : so.dir
+    return so.sort + ':' + dir + ':' + this.keyword.trim()
+  }
+
+  /* ---------------- 统一刷新入口 ---------------- */
+
+  /** 所有刷新触发点都走这里：同一时刻只跑一个，避免并发重复请求 */
+  private async refreshCurrent(force: boolean): Promise<void> {
+    if (this.inflight !== null || this.loading) {
+      // 在途期间收到刷新请求：记一笔，等当前请求结束再用最新参数补跑
+      this.refreshQueued = true
+      if (this.inflight !== null) {
+        return this.inflight
+      }
       return
     }
-    this.items = []
+    const p: Promise<void> = this.doRefresh(force)
+    this.inflight = p
+    try {
+      await p
+    } finally {
+      this.inflight = null
+      this.runQueuedRefresh()
+    }
+  }
+
+  /** 处理在途期间排队的刷新：排序类请求优先，回第一页整体替换 */
+  private runQueuedRefresh(): void {
+    if (this.reloadQueued) {
+      this.reloadQueued = false
+      this.refreshQueued = false
+      this.page = 1
+      this.hasMore = true
+      this.refreshCurrent(true)
+      return
+    }
+    if (this.refreshQueued) {
+      this.refreshQueued = false
+      this.refreshCurrent(true)
+    }
+  }
+
+  /** force=false 时命中新鲜缓存就直接跳过（完全不发请求） */
+  private async doRefresh(force: boolean): Promise<void> {
+    if (!force &&
+      ListCache.isFresh('tags', scenesVersion(), this.tagsSortKey(), ListCache.TTL_MS)) {
+      console.info('[TagsPage] skip reason=fresh')
+      return
+    }
+    this.refreshing = true
+    try {
+      await this.softRefresh()
+    } finally {
+      this.refreshing = false
+    }
+  }
+
+  /** 排序 / 搜索 / 新建：回到第一页强制重拉；列表不清空，等新数据回来整体替换 */
+  private reloadWithSort(): void {
     this.page = 1
     this.hasMore = true
-    this.load()
+    if (this.inflight !== null || this.loading) {
+      this.reloadQueued = true
+      return
+    }
+    this.refreshCurrent(true)
   }
 
   private async load(): Promise<void> {
-    if (this.loading || !this.hasMore) {
+    if (this.loading || this.refreshing || !this.hasMore) {
       return
     }
     this.loading = true
+    const version: number = scenesVersion()
+    const sortKey: string = this.tagsSortKey()
     try {
       const api = new StashApi(AppSettings.instance.baseUrl, AppSettings.instance.apiKey)
       const so: SortOption = TAG_SORTS[this.sortIndex]
@@ -82,14 +167,12 @@ struct TagsPage {
       this.items = merged
       this.hasMore = list.length === 120
       this.page = this.page + 1
+      ListCache.putTags(this.items, version, sortKey)
     } catch (e) {
       console.error('[TagsPage] ' + (e as Error).message)
     }
     this.loading = false
-    if (this.pendingReload) {
-      this.pendingReload = false
-      this.reloadWithSort()
-    }
+    this.runQueuedRefresh()
   }
 
   /** 统一提示：系统 Toast + 记录到状态 */
@@ -215,31 +298,24 @@ struct TagsPage {
     if (v !== this.lastVersion) {
       this.lastVersion = v
       // 标签被编辑/合并后返回：静默替换，不清空，列表才不会回顶
-      this.softRefresh()
+      this.refreshCurrent(false)
     }
   }
 
-  /** 下拉刷新：原地重拉已加载的页，不清空、不回顶 */
+  /** 下拉刷新：强制重拉已加载的页（旧列表保留到数据回来） */
   private async pullRefresh(): Promise<void> {
-    if (this.loading) {
-      this.refreshing = false
-      this.say('正在加载，请稍后再下拉')
-      return
-    }
-    const ok: boolean = await this.softRefresh()
-    this.refreshing = false
-    if (!ok) {
-      this.say('刷新失败，已保留当前内容')
-    }
+    await this.refreshCurrent(true)
+    this.pullRefreshing = false
   }
 
   /** 只重拉已加载的页并原地替换，保住滚动位置；返回是否成功 */
   private async softRefresh(): Promise<boolean> {
     if (this.loading) {
-      this.pendingReload = true
       return false
     }
     this.loading = true
+    const version: number = scenesVersion()
+    const sortKey: string = this.tagsSortKey()
     let ok: boolean = false
     try {
       const api = new StashApi(AppSettings.instance.baseUrl, AppSettings.instance.apiKey)
@@ -264,15 +340,12 @@ struct TagsPage {
       this.hasMore = full
       this.page = fetched + 1
       ok = true
+      ListCache.putTags(this.items, version, sortKey)
     } catch (e) {
       console.error('[TagsPage] softRefresh ' + (e as Error).message)
       this.say('刷新失败：' + (e as Error).message)
     }
     this.loading = false
-    if (this.pendingReload) {
-      this.pendingReload = false
-      this.reloadWithSort()
-    }
     return ok
   }
   build() {
@@ -287,13 +360,20 @@ struct TagsPage {
         showSearch: true,
         searchActive: this.searchMode,
         onSearchTap: () => {
+          // 一下展开、再一下收起；收起时只有关键词真的变了才重拉
           this.searchMode = !this.searchMode
           if (!this.searchMode) {
+            const hadKeyword: boolean = this.keyword.trim().length > 0
             this.keyword = ''
-            this.reloadWithSort()
+            if (hadKeyword) {
+              this.reloadWithSort()
+            }
           }
         }
       })
+
+      // 后台静默刷新：有旧数据时只在导航栏下方显示一条细进度条，不整页 Loading
+      RefreshBar({ visible: this.refreshing, color: this.theme.brandColor })
 
       Row() {
         if (this.searchMode) {
@@ -319,9 +399,12 @@ struct TagsPage {
             .fontColor([this.theme.textSecondary])
             .padding(6)
             .onClick(() => {
+              const hadKeyword: boolean = this.keyword.trim().length > 0
               this.searchMode = false
               this.keyword = ''
-              this.reloadWithSort()
+              if (hadKeyword) {
+                this.reloadWithSort()
+              }
             })
         } else {
           SortBar({
@@ -365,7 +448,7 @@ struct TagsPage {
         .padding({ left: PAD_PAGE, right: PAD_PAGE, top: 6 })
       }
 
-      Refresh({ refreshing: $$this.refreshing, promptText: '下拉刷新列表' }) {
+      Refresh({ refreshing: $$this.pullRefreshing, promptText: '下拉刷新列表' }) {
       List({ space: 8, scroller: this.scroller }) {
         ForEach(this.items, (item: Tag) => {
           ListItem() {
