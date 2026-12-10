@@ -1022,26 +1022,8 @@ export class StashApi {
     return payload.scenes
   }
 
-  /**
-   * 一次性取回全部收藏短片（按收藏时间排序时用）。
-   * 服务端不能按 custom_fields 排序，只能本地排，所以必须拿全量。
-   */
-  async findAllFavoriteScenes(): Promise<SceneDto[]> {
-    const out: SceneDto[] = []
-    const perPage: number = 500
-    let page: number = 1
-    while (page <= 10) {
-      const chunk: SceneDto[] = await this.findFavoriteScenes(page, perPage, 'updated_at', 'DESC')
-      for (let i = 0; i < chunk.length; i++) {
-        out.push(chunk[i])
-      }
-      if (chunk.length < perPage) {
-        break
-      }
-      page = page + 1
-    }
-    return out
-  }
+  /* 说明：收藏页已改为按 updated_at 真分页拉取（每页 24 条），
+     不再需要一次性取回全量收藏短片的方法。 */
 
   /** 收藏时间的 ISO 串（local 带时区，和 Stash 自己的 updated_at 同格式） */
   private static nowIso(): string {
