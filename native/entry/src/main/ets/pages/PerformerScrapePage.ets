@@ -35,12 +35,16 @@ interface ScrapeParams {
   mode?: string
 }
 
-/** 演员刮削页缓存：进页面先显示上次的刮削器 / BOX 源，再后台刷新 */
+/** 演员刮削页缓存：进页面先显示上次的刮削器 / BOX 源与选中态，再后台刷新 */
 class PerformerScrapeCache {
   static scraperNames: string[] = []
   static scraperIds: string[] = []
   static boxNames: string[] = []
   static boxEndpoints: string[] = []
+  /** 上次的模式 / 选中刮削器 / 选中 BOX 源：切页或重进页面时恢复 */
+  static mode: number = 0
+  static selectedScraper: number = 0
+  static selectedBox: number = 0
   static stamp: number = 0
 
   static putScrapers(names: string[], ids: string[]): void {
@@ -55,11 +59,20 @@ class PerformerScrapeCache {
     PerformerScrapeCache.stamp = Date.now()
   }
 
+  static putSelection(mode: number, scraper: number, box: number): void {
+    PerformerScrapeCache.mode = mode
+    PerformerScrapeCache.selectedScraper = scraper
+    PerformerScrapeCache.selectedBox = box
+  }
+
   static clear(): void {
     PerformerScrapeCache.scraperNames = []
     PerformerScrapeCache.scraperIds = []
     PerformerScrapeCache.boxNames = []
     PerformerScrapeCache.boxEndpoints = []
+    PerformerScrapeCache.mode = 0
+    PerformerScrapeCache.selectedScraper = 0
+    PerformerScrapeCache.selectedBox = 0
     PerformerScrapeCache.stamp = 0
   }
 }
@@ -132,6 +145,10 @@ struct PerformerScrapePage {
   @StorageProp('langVersion') langVersion: number = 0
 
   aboutToAppear(): void {
+    // 先恢复上次的模式与选中源；路由参数（若有）随后覆盖 mode
+    this.mode = PerformerScrapeCache.mode
+    this.selectedScraper = PerformerScrapeCache.selectedScraper
+    this.selectedBox = PerformerScrapeCache.selectedBox
     const p = router.getParams() as ScrapeParams
     if (p !== null && p !== undefined) {
       if (p.performerId !== undefined) {
@@ -160,16 +177,25 @@ struct PerformerScrapePage {
     if (PerformerScrapeCache.scraperNames.length > 0) {
       this.scraperNames = PerformerScrapeCache.scraperNames.slice()
       this.scraperIds = PerformerScrapeCache.scraperIds.slice()
-      if (this.selectedScraper >= this.scraperNames.length) {
-        this.selectedScraper = 0
-      }
+    }
+    // 缓存的列表可能为空或长度变了：选中下标夹取到当前范围内
+    if (this.selectedScraper >= this.scraperNames.length) {
+      this.selectedScraper = this.scraperNames.length > 0 ? this.scraperNames.length - 1 : 0
     }
     if (PerformerScrapeCache.boxNames.length > 0) {
       this.boxNames = PerformerScrapeCache.boxNames.slice()
       this.boxEndpoints = PerformerScrapeCache.boxEndpoints.slice()
     }
+    if (this.selectedBox >= this.boxNames.length) {
+      this.selectedBox = this.boxNames.length > 0 ? this.boxNames.length - 1 : 0
+    }
     this.loadScrapers()
     this.loadBoxes()
+  }
+
+  /** 把当前模式与选中源写进缓存，离开页面 / 切走再回来仍保持 */
+  private saveSelection(): void {
+    PerformerScrapeCache.putSelection(this.mode, this.selectedScraper, this.selectedBox)
   }
 
   /** 刮削器 / BOX 源两个刷新共用一个进度条，计数归零才隐藏 */
@@ -206,10 +232,12 @@ struct PerformerScrapePage {
       }
       this.boxNames = names
       this.boxEndpoints = eps
+      // 刷新后选中保持：源还在列表里就不动，只有越界才回退到最后一个有效项
       if (this.selectedBox >= names.length) {
-        this.selectedBox = 0
+        this.selectedBox = names.length > 0 ? names.length - 1 : 0
       }
       PerformerScrapeCache.putBoxes(names, eps)
+      this.saveSelection()
       this.boxLoadError = ''
     } catch (e) {
       this.boxLoadError = (e as Error).message
@@ -277,9 +305,11 @@ struct PerformerScrapePage {
       this.scraperNames = names
       this.scraperIds = ids
       PerformerScrapeCache.putScrapers(names, ids)
+      // 刷新后选中保持：刮削器还在列表里就不动，只有越界才回退到最后一个有效项
       if (this.selectedScraper >= names.length) {
-        this.selectedScraper = 0
+        this.selectedScraper = names.length > 0 ? names.length - 1 : 0
       }
+      this.saveSelection()
       if (names.length === 0) {
         this.statusError = true
         this.status = '服务端没有支持「按名称刮削」的演员刮削器：先去「设置 → 刮削器安装」装一个社区包（Community），再回来重试。'
@@ -677,6 +707,7 @@ struct PerformerScrapePage {
           this.status = ''
           this.statusError = false
           this.hasResult = false
+          this.saveSelection()
         }
       },
       haptic: true,
@@ -749,6 +780,7 @@ struct PerformerScrapePage {
                       Pressable({
                         onTap: () => {
                           this.selectedBox = idx
+                          this.saveSelection()
                         },
                         haptic: true
                       }) {
@@ -764,6 +796,48 @@ struct PerformerScrapePage {
                   }
                   .width('100%')
                   .margin({ top: 6 })
+                  // 后台刷新失败但列表还是旧的：提示用户当前看到的是上次的列表
+                  if (this.boxLoadError.length > 0) {
+                    Text('BOX 源刷新失败，显示的是上次的列表：' + this.boxLoadError)
+                      .fontSize(11)
+                      .fontColor('#FFE84026')
+                      .width('100%')
+                      .margin({ top: 2 })
+                  }
+                }
+                .width('100%')
+              }
+            }
+            .width('100%')
+            .margin({ bottom: 12 })
+          } else if (this.mode === 2 && this.boxNames.length === 0) {
+            Column() {
+              GlassCard({ style: GlassStyle.THIN, theme: this.theme }) {
+                Column() {
+                  if (this.boxLoadError.length > 0) {
+                    // 加载失败：不再静默消失，把原因和重试入口摆出来
+                    Text('读取 BOX 源失败：' + this.boxLoadError)
+                      .fontSize(12)
+                      .fontColor('#FFE84026')
+                      .width('100%')
+                    Button('重试')
+                      .height(38)
+                      .width('100%')
+                      .fontSize(13)
+                      .fontColor(Color.White)
+                      .backgroundColor(this.theme.brandColor)
+                      .borderRadius(RADIUS_CHIP)
+                      .margin({ top: 8 })
+                      .onClick(() => {
+                        tapFeedback()
+                        this.loadBoxes(true)
+                      })
+                  } else {
+                    Text('服务端没有配置 stash-box 源：先在 Stash 设置里添加')
+                      .fontSize(12)
+                      .fontColor(this.theme.textSecondary)
+                      .width('100%')
+                  }
                 }
                 .width('100%')
               }
@@ -822,6 +896,7 @@ struct PerformerScrapePage {
                         Pressable({
                           onTap: () => {
                             this.selectedScraper = idx
+                            this.saveSelection()
                           }
                         }) {
                           Row() {

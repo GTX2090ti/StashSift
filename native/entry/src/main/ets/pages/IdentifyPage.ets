@@ -40,24 +40,33 @@ class SourceOption {
   }
 }
 
-/** 批量识别页缓存：进页面先显示上次的来源 / 文件夹，再后台刷新 */
+/** 批量识别页缓存：进页面先显示上次的来源 / 文件夹 / 勾选，再后台刷新 */
 class IdentifyCache {
   static scraperOptions: SourceOption[] = []
   static boxOptions: SourceOption[] = []
   static libraryPaths: FolderOption[] = []
+  /** 已选来源 key，数组顺序即匹配优先级 */
+  static selectedKeys: string[] = []
   static stamp: number = 0
 
-  static put(scrapers: SourceOption[], boxes: SourceOption[], folders: FolderOption[]): void {
+  static put(scrapers: SourceOption[], boxes: SourceOption[], folders: FolderOption[],
+    selectedKeys: string[]): void {
     IdentifyCache.scraperOptions = scrapers.slice()
     IdentifyCache.boxOptions = boxes.slice()
     IdentifyCache.libraryPaths = folders.slice()
+    IdentifyCache.selectedKeys = selectedKeys.slice()
     IdentifyCache.stamp = Date.now()
+  }
+
+  static putSelection(selectedKeys: string[]): void {
+    IdentifyCache.selectedKeys = selectedKeys.slice()
   }
 
   static clear(): void {
     IdentifyCache.scraperOptions = []
     IdentifyCache.boxOptions = []
     IdentifyCache.libraryPaths = []
+    IdentifyCache.selectedKeys = []
     IdentifyCache.stamp = 0
   }
 }
@@ -212,12 +221,14 @@ struct IdentifyPage {
   }
 
   aboutToAppear(): void {
-    // 先把上次成功拉到的来源 / 文件夹灌进来秒开，再后台静默刷新
+    // 先把上次成功拉到的来源 / 文件夹 / 勾选灌进来秒开，再后台静默刷新
     if (IdentifyCache.stamp > 0) {
       this.scraperOptions = IdentifyCache.scraperOptions.slice()
       this.boxOptions = IdentifyCache.boxOptions.slice()
       this.libraryPaths = IdentifyCache.libraryPaths.slice()
+      this.selectedKeys = IdentifyCache.selectedKeys.slice()
     }
+    // 恢复的勾选等 load() 拉到新列表后再按现有来源过滤一次
     this.loading = !this.hasOldData()
     this.load()
   }
@@ -268,7 +279,31 @@ struct IdentifyPage {
       this.scraperOptions = sOpts
       this.boxOptions = bOpts
       this.libraryPaths = folders
-      IdentifyCache.put(sOpts, bOpts, folders)
+      // 恢复的勾选只保留当前列表里仍存在的来源（服务端可能删了某个刮削器 / BOX 源）
+      const validKeys: string[] = []
+      for (let i = 0; i < this.selectedKeys.length; i++) {
+        const key: string = this.selectedKeys[i]
+        let exists: boolean = false
+        for (let k = 0; k < sOpts.length; k++) {
+          if (sOpts[k].key === key) {
+            exists = true
+            break
+          }
+        }
+        if (!exists) {
+          for (let k = 0; k < bOpts.length; k++) {
+            if (bOpts[k].key === key) {
+              exists = true
+              break
+            }
+          }
+        }
+        if (exists) {
+          validKeys.push(key)
+        }
+      }
+      this.selectedKeys = validKeys
+      IdentifyCache.put(sOpts, bOpts, folders, validKeys)
     } catch (e) {
       // 有旧内容时不清空三张卡，顶部横幅提示 + 后台重试
       this.error = (e as Error).message
@@ -300,6 +335,7 @@ struct IdentifyPage {
       next.push(key)
     }
     this.selectedKeys = next
+    IdentifyCache.putSelection(this.selectedKeys)
   }
 
   private allSourceKeys(): string[] {
@@ -610,6 +646,7 @@ struct IdentifyPage {
             Pressable({
               onTap: () => {
                 this.selectedKeys = this.allSourceKeys()
+                IdentifyCache.putSelection(this.selectedKeys)
               },
               haptic: true
             }) {
@@ -621,6 +658,7 @@ struct IdentifyPage {
             Pressable({
               onTap: () => {
                 this.selectedKeys = []
+                IdentifyCache.putSelection(this.selectedKeys)
               },
               haptic: true
             }) {
