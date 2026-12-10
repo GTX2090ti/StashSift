@@ -10,6 +10,7 @@ import { bumpScenes } from '../common/DataVersion'
 import { AuthImage } from '../components/AuthImage'
 import { StarRating } from '../components/StarRating'
 import { GlassNavBar } from '../components/GlassNavBar'
+import { RefreshBar } from '../components/RefreshBar'
 import {
   GlassStyle, GlassTheme, GlassBackdrop,
   currentGlassTheme, currentBackdrop
@@ -39,6 +40,8 @@ struct PerformerDetailPage {
   @State performer: Performer = new Performer('', '')
   @State scenes: Scene[] = []
   @State loading: boolean = true
+  /** 后台静默刷新中：只显示顶部细进度条，不整页 Loading */
+  @State refreshing: boolean = false
   @State scenesLoading: boolean = false
   @State hasMore: boolean = true
   @State errorText: string = ''
@@ -58,7 +61,13 @@ struct PerformerDetailPage {
   @StorageProp('sceneVersion') @Watch('onScenesChanged') sceneVersion: number = 0
 
   onScenesChanged(): void {
-    this.loadAll()
+    // 本页自己的写操作（收藏 / 保存 / 合并）也会 bumpScenes()：
+    // 抑制一次，避免「点一下星标就整页重拉」；外部页面改动才静默刷新
+    if (this.suppressSceneRefresh) {
+      this.suppressSceneRefresh = false
+      return
+    }
+    this.refreshQuiet()
   }
 
   // ── 编辑面板状态 ──
@@ -108,6 +117,8 @@ struct PerformerDetailPage {
   private performerId: string = ''
   private page: number = 1
   private pageSize: number = 24
+  /** 本页自己的写操作触发的 sceneVersion 变化：消费一次，不刷新 */
+  private suppressSceneRefresh: boolean = false
 
   aboutToAppear(): void {
     // 演员编辑 20 字段：键盘弹起时压缩页面，保存行仍可滚动到
@@ -168,6 +179,48 @@ struct PerformerDetailPage {
       this.errorText = '加载失败：' + (e as Error).message
     }
     this.loading = false
+  }
+
+  /**
+   * 后台静默刷新：资料原地更新，参演短片只重拉「已经加载的那些页」，
+   * 合并后整体替换（不清空、不回顶）；失败保留旧内容。
+   */
+  private async refreshQuiet(): Promise<void> {
+    if (this.refreshing || this.loading || this.performerId.length === 0) {
+      return
+    }
+    this.refreshing = true
+    try {
+      const api = this.api()
+      const dto: PerformerDto | null = await api.findPerformer(this.performerId)
+      if (dto !== null) {
+        this.performer = Performer.fromDto(dto)
+      }
+      const pages: number = this.page > 1 ? this.page - 1 : 1
+      const out: Scene[] = []
+      let fetched: number = 1
+      let full: boolean = true
+      for (let p = 1; p <= pages; p++) {
+        const raw: SceneDto[] = await api.findScenesByPerformer(
+          this.performerId, p, this.pageSize, this.keyword.trim())
+        const list: Scene[] = Scene.listFromDto(raw)
+        for (let i = 0; i < list.length; i++) {
+          out.push(list[i])
+        }
+        fetched = p
+        full = list.length >= this.pageSize
+        if (!full) {
+          break
+        }
+      }
+      this.scenes = out
+      this.hasMore = full
+      this.page = fetched + 1
+      this.errorText = ''
+    } catch (e) {
+      this.say('刷新失败：' + (e as Error).message)
+    }
+    this.refreshing = false
   }
 
   /** 关键词变了：回到第一页重拉（服务端过滤，翻页语义才正确） */
@@ -251,7 +304,7 @@ struct PerformerDetailPage {
   }
 
   private async loadScenes(): Promise<void> {
-    if (this.scenesLoading || !this.hasMore) {
+    if (this.scenesLoading || this.refreshing || !this.hasMore) {
       return
     }
     this.scenesLoading = true
@@ -280,6 +333,7 @@ struct PerformerDetailPage {
       const api = new StashApi(AppSettings.instance.baseUrl, AppSettings.instance.apiKey)
       await api.updatePerformerFavorite(this.performerId, next)
       // 演员收藏变化：让收藏页的版本失配，下次进入 / 返回时刷新
+      this.suppressSceneRefresh = true
       bumpScenes()
     } catch (e) {
       this.performer.favorite = !next
@@ -469,8 +523,10 @@ struct PerformerDetailPage {
       this.editMode = false
       this.editError = ''
       this.say('已保存')
+      // 本页自己触发的版本变化：抑制 watch，随后只做一次静默刷新
+      this.suppressSceneRefresh = true
       bumpScenes()
-      await this.loadAll()
+      await this.refreshQuiet()
     } catch (e) {
       // 失败留在编辑态，显示服务端原因
       this.editError = '保存失败：' + (e as Error).message
@@ -608,6 +664,8 @@ struct PerformerDetailPage {
       this.mergeMode = false
       this.mergeStep = 1
       this.mergeError = ''
+      // 即将返回上一页：抑制本页 watch，不做无谓刷新
+      this.suppressSceneRefresh = true
       bumpScenes()
       this.say('已合并到：' + this.mergeDestName)
       // 合并后列表/详情数据都可能变化：回上一页，列表靠 bumpScenes 刷新
@@ -1833,6 +1891,8 @@ struct PerformerDetailPage {
           }
         }
       })
+
+      RefreshBar({ visible: this.refreshing, color: this.theme.brandColor })
 
       if (!this.paramOk) {
         // 缺参数：什么都不渲染，避免闪出一个空壳详情页（此时已 router.back()）
