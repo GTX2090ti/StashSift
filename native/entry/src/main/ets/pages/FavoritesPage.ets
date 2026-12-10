@@ -14,7 +14,7 @@ import { GlassNavBar } from '../components/GlassNavBar'
 import { GlassDock } from '../components/GlassDock'
 import { GlassStyle, GlassTheme, GlassBackdrop, currentGlassTheme, currentBackdrop } from '../common/GlassUtils'
 import { L10n } from '../settings/L10n'
-import { scenesVersion } from '../common/DataVersion'
+import { FavoritesCache } from '../common/FavoritesCache'
 import { SortBar } from '../components/SortBar'
 import { SortOption, SCENE_FAV_SORTS, PERFORMER_SORTS, STUDIO_SORTS } from '../common/Sorts'
 import {
@@ -50,6 +50,12 @@ struct FavoritesPage {
   @State studioSortIndex: number = 2
   @State studioSortDir: string = ''
   private page: number = 1
+  /** 统一的刷新入口：同一时刻只允许一个刷新在飞，避免重复请求 */
+  private inflight: Promise<void> | null = null
+  /** 本次刷新原因：enter / tab / sort / pull / version / retry（只用于打点） */
+  private refreshReason: string = 'enter'
+  private readonly scenePageSize: number = 24
+  private readonly perfPageSize: number = 30
   private scroller: Scroller = new Scroller()
   @StorageProp('winWidthVp') winW: number = 365
   @State theme: GlassTheme = currentGlassTheme()
@@ -58,8 +64,34 @@ struct FavoritesPage {
   private tabs: string[] = ['短片', '演员', '工作室']
 
   aboutToAppear(): void {
-    this.reload()
+    // 先把上一次成功拉到的数据灌进来秒开（组件重建后 @State 已丢，静态缓存还在），
+    // 再走统一刷新入口；新鲜就跳过网络，过期就后台静默刷新。
+    this.hydrateFromCache()
     this.restoreFavoritesScroll()
+    this.refreshReason = 'enter'
+    this.refreshCurrent(false)
+  }
+
+  /** 用进程内缓存恢复三个页签的数据与分页位置（缓存里没有就保持空） */
+  private hydrateFromCache(): void {
+    if (FavoritesCache.scenesLoaded) {
+      this.scenes = FavoritesCache.scenes.slice()
+      if (this.scenes.length > 0) {
+        this.page = Math.ceil(this.scenes.length / this.scenePageSize) + 1
+        this.hasMore = this.scenes.length % this.scenePageSize === 0
+      }
+    }
+    if (FavoritesCache.performersLoaded) {
+      this.performers = FavoritesCache.performers.slice()
+      if (this.performers.length > 0) {
+        this.perfPage = Math.ceil(this.performers.length / this.perfPageSize) + 1
+        this.perfHasMore = this.performers.length % this.perfPageSize === 0
+      }
+    }
+    if (FavoritesCache.studiosLoaded) {
+      this.studios = FavoritesCache.studios.slice()
+      this.studioLoaded = true
+    }
   }
 
   private favKey(idx: number): string {
@@ -86,21 +118,138 @@ struct FavoritesPage {
   onPageShow(): void {
     this.theme = currentGlassTheme()
     this.bd = currentBackdrop()
-    // 返回本页要看到最新数据，但不能清空重拉（清空会让网格回到顶部）——走静默刷新
-    this.softRefreshTab(this.tab)
+    // 返回本页要看到最新数据，但不能清空重拉（清空会让网格回到顶部）——走统一刷新
+    this.refreshReason = 'enter'
+    this.refreshCurrent(false)
   }
 
-  /** 静默刷新：只重拉「已经加载的那些页」，拉完原地替换，不清空、不回顶 */
-  private softRefreshTab(idx: number): void {
-    if (idx === 0) {
-      this.softRefreshScenes()
-    } else if (idx === 1) {
-      this.softRefreshPerformers()
-    } else {
-      this.loadStudios()
+  /* ---------------- 统一刷新入口 ---------------- */
+
+  /** 所有刷新触发点都走这里：同一时刻只跑一个，避免并发重复请求 */
+  private async refreshCurrent(force: boolean): Promise<void> {
+    if (this.inflight !== null) {
+      return this.inflight
+    }
+    const p: Promise<void> = this.doRefresh(force)
+    this.inflight = p
+    try {
+      await p
+    } finally {
+      this.inflight = null
     }
   }
 
+  /** 按当前页签分派；force=false 时命中新鲜缓存就直接跳过（完全不发请求） */
+  private async doRefresh(force: boolean): Promise<void> {
+    if (this.tab === 0) {
+      if (!force &&
+        FavoritesCache.isFresh('scenes', this.sceneVersion, this.scenesSortKey(), FavoritesCache.TTL_MS)) {
+        console.info('[FavoritesPage] skip scenes reason=' + this.refreshReason + ' (fresh)')
+        return
+      }
+      await this.softRefreshScenes()
+    } else if (this.tab === 1) {
+      if (!force &&
+        FavoritesCache.isFresh('performers', this.sceneVersion, this.perfSortKey(), FavoritesCache.TTL_MS)) {
+        console.info('[FavoritesPage] skip performers reason=' + this.refreshReason + ' (fresh)')
+        return
+      }
+      await this.softRefreshPerformers()
+    } else {
+      if (!force &&
+        FavoritesCache.isFresh('studios', this.sceneVersion, this.studioSortKey(), FavoritesCache.TTL_MS)) {
+        console.info('[FavoritesPage] skip studios reason=' + this.refreshReason + ' (fresh)')
+        return
+      }
+      await this.loadStudios()
+    }
+  }
+
+  private scenesSortKey(): string {
+    return this.sortField + ':' + this.sortDir
+  }
+
+  private perfSortKey(): string {
+    return this.perfSortOption().sort + ':' + this.perfDir()
+  }
+
+  private studioSortKey(): string {
+    return this.studioSortOption().sort + ':' + this.studioDir()
+  }
+
+  /** 该页签的数据是否还在新鲜期内（切页签时先查这个，命中就不发请求） */
+  private tabFresh(idx: number): boolean {
+    if (idx === 0) {
+      return FavoritesCache.isFresh('scenes', this.sceneVersion, this.scenesSortKey(), FavoritesCache.TTL_MS)
+    }
+    if (idx === 1) {
+      return FavoritesCache.isFresh('performers', this.sceneVersion, this.perfSortKey(), FavoritesCache.TTL_MS)
+    }
+    return FavoritesCache.isFresh('studios', this.sceneVersion, this.studioSortKey(), FavoritesCache.TTL_MS)
+  }
+
+  /**
+   * 切页签：新鲜就直接用缓存；否则刷新该段。
+   * 若刚好有别的页签的刷新在飞（inflight 被复用），等它结束后再补一次。
+   */
+  private onTabSelected(idx: number): void {
+    if (this.tab === idx) {
+      return
+    }
+    ScrollMemory.save(this.favKey(this.tab), this.scroller.currentOffset().yOffset)
+    this.tab = idx
+    this.refreshReason = 'tab'
+    if (this.tabFresh(idx)) {
+      console.info('[FavoritesPage] skip ' + this.tabName(idx) + ' reason=tab (fresh)')
+    } else {
+      this.refreshTabIfNeeded(idx)
+    }
+    setTimeout(() => {
+      this.restoreFavoritesScroll()
+    }, 80)
+  }
+
+  private async refreshTabIfNeeded(idx: number): Promise<void> {
+    await this.refreshCurrent(false)
+    // 第一次调用可能只是复用了别的页签的在飞请求；结束后再按当前页签判断一次
+    if (this.tab === idx) {
+      await this.refreshCurrent(false)
+    }
+  }
+
+  private tabName(idx: number): string {
+    if (idx === 1) {
+      return 'performers'
+    }
+    if (idx === 2) {
+      return 'studios'
+    }
+    return 'scenes'
+  }
+
+  /** 当前页签是否正在后台刷新（顶部细进度条用） */
+  private currentTabLoading(): boolean {
+    if (this.tab === 0) {
+      return this.loading
+    }
+    if (this.tab === 1) {
+      return this.perfLoading
+    }
+    return this.studioLoading
+  }
+
+  /** 当前页签是否已有可显示的数据（有数据时刷新只显示细进度条，不整页 Loading） */
+  private currentTabHasData(): boolean {
+    if (this.tab === 0) {
+      return this.scenes.length > 0
+    }
+    if (this.tab === 1) {
+      return this.performers.length > 0
+    }
+    return this.studios.length > 0
+  }
+
+  /** 静默刷新：只重拉「已经加载的那些页」，拉完原地替换，不清空、不回顶 */
   private async softRefreshScenes(): Promise<void> {
     if (this.loading) {
       return
@@ -108,24 +257,48 @@ struct FavoritesPage {
     this.loading = true
     try {
       const api = new StashApi(AppSettings.instance.baseUrl, AppSettings.instance.apiKey)
+      const pages: number = this.page > 1 ? this.page - 1 : 1
       if (this.sortField === 'favorite_at') {
-        const raw: SceneDto[] = await api.findAllFavoriteScenes()
-        this.scenes = this.sortByFavoriteTime(Scene.listFromDto(raw), this.sortDir)
-        this.hasMore = false
-        this.page = 2
-      } else {
-        const pages: number = this.page > 1 ? this.page - 1 : 1
+        // 服务端不能按 custom_fields 排序：按 updated_at 分页取（收藏动作会更新它），
+        // 客户端再对「已加载集合」按 favorite_at 本地排序
+        const serverDir: string = this.sortDir === 'ASC' ? 'ASC' : 'DESC'
         const out: Scene[] = []
         let fetched: number = 1
         let full: boolean = true
         for (let p = 1; p <= pages; p++) {
-          const raw: SceneDto[] = await api.findFavoriteScenes(p, 24, this.sortField, this.sortDir)
+          console.info('[FavoritesPage] fetch scenes reason=' + this.refreshReason +
+            ' sort=favorite_at/' + serverDir + ' page=' + p.toString() + '/' + pages.toString())
+          const raw: SceneDto[] = await api.findFavoriteScenes(
+            p, this.scenePageSize, 'updated_at', serverDir)
           const list: Scene[] = Scene.listFromDto(raw)
           for (let i = 0; i < list.length; i++) {
             out.push(list[i])
           }
           fetched = p
-          full = list.length === 24
+          full = list.length === this.scenePageSize
+          if (!full) {
+            break
+          }
+        }
+        this.scenes = this.sortByFavoriteTime(out, this.sortDir)
+        this.hasMore = full
+        this.page = fetched + 1
+      } else {
+        const out: Scene[] = []
+        let fetched: number = 1
+        let full: boolean = true
+        for (let p = 1; p <= pages; p++) {
+          console.info('[FavoritesPage] fetch scenes reason=' + this.refreshReason +
+            ' sort=' + this.sortField + '/' + this.sortDir +
+            ' page=' + p.toString() + '/' + pages.toString())
+          const raw: SceneDto[] = await api.findFavoriteScenes(
+            p, this.scenePageSize, this.sortField, this.sortDir)
+          const list: Scene[] = Scene.listFromDto(raw)
+          for (let i = 0; i < list.length; i++) {
+            out.push(list[i])
+          }
+          fetched = p
+          full = list.length === this.scenePageSize
           if (!full) {
             break
           }
@@ -135,6 +308,7 @@ struct FavoritesPage {
         this.page = fetched + 1
       }
       this.errorText = ''
+      FavoritesCache.putScenes(this.scenes, this.sceneVersion, this.scenesSortKey())
     } catch (e) {
       this.errorText = '加载失败：' + (e as Error).message
     }
@@ -153,13 +327,16 @@ struct FavoritesPage {
       let fetched: number = 1
       let full: boolean = true
       for (let p = 1; p <= pages; p++) {
+        console.info('[FavoritesPage] fetch performers reason=' + this.refreshReason +
+          ' sort=' + this.perfSortOption().sort + '/' + this.perfDir() +
+          ' page=' + p.toString() + '/' + pages.toString())
         const list: PerformerDto[] = await api.findFavoritePerformers(
-          p, 30, this.perfSortOption().sort, this.perfDir())
+          p, this.perfPageSize, this.perfSortOption().sort, this.perfDir())
         for (let i = 0; i < list.length; i++) {
           out.push(list[i])
         }
         fetched = p
-        full = list.length === 30
+        full = list.length === this.perfPageSize
         if (!full) {
           break
         }
@@ -167,32 +344,18 @@ struct FavoritesPage {
       this.performers = out
       this.perfHasMore = full
       this.perfPage = fetched + 1
+      this.errorText = ''
+      FavoritesCache.putPerformers(this.performers, this.sceneVersion, this.perfSortKey())
     } catch (e) {
       this.errorText = '加载失败：' + (e as Error).message
     }
     this.perfLoading = false
   }
 
-  /** 重新拉某个页签的数据（切页签 / 主动下拉刷新走这里，允许回顶） */
-  private refreshTab(idx: number): void {
-    if (idx === 0) {
-      this.reload()
-    } else if (idx === 1) {
-      this.reloadPerformers()
-    } else {
-      this.loadStudios()
-    }
-  }
-
-  /** 下拉刷新当前页签 */
+  /** 下拉刷新当前页签：强制重拉，无视跳过条件 */
   private async pullRefresh(): Promise<void> {
-    if (this.tab === 0) {
-      await this.reload()
-    } else if (this.tab === 1) {
-      await this.reloadPerformers()
-    } else {
-      await this.loadStudios()
-    }
+    this.refreshReason = 'pull'
+    await this.refreshCurrent(true)
     this.refreshing = false
   }
 
@@ -200,20 +363,18 @@ struct FavoritesPage {
   @StorageProp('sceneVersion') @Watch('onScenesChanged') sceneVersion: number = 0
 
   onScenesChanged(): void {
-    // 详情页改了评分/整理/写回会 bump 版本；这里必须静默替换，不能 reload（reload 会清空并回顶）
-    if (this.tab === 0) {
-      this.softRefreshScenes()
-    } else if (this.tab === 1) {
-      this.softRefreshPerformers()
-    }
+    // 详情页改了评分/整理/写回/收藏会 bump 版本；这里静默替换，不能清空回顶
+    this.refreshReason = 'version'
+    this.refreshCurrent(false)
   }
 
+  /** 重新拉当前页签（空态里点「刷新」用；不清空旧数据，由刷新原地替换） */
   private async reload(): Promise<void> {
     this.page = 1
     this.hasMore = true
-    this.scenes = []
     this.errorText = ''
-    await this.load()
+    this.refreshReason = 'retry'
+    await this.refreshCurrent(true)
   }
 
   private async load(): Promise<void> {
@@ -225,23 +386,35 @@ struct FavoritesPage {
       const api = new StashApi(AppSettings.instance.baseUrl, AppSettings.instance.apiKey)
       // 对齐 SJP：收藏 = 打了 FAVORITE 标签的短片（不再是 organized）
       if (this.sortField === 'favorite_at') {
-        // 服务端不能按 custom_fields 排序：一次拿全量，本地按收藏时间排
-        const raw: SceneDto[] = await api.findAllFavoriteScenes()
-        this.scenes = this.sortByFavoriteTime(Scene.listFromDto(raw), this.sortDir)
-        this.hasMore = false
-        this.page = 2
-      } else {
+        // 服务端按 updated_at 分页取，客户端对已加载集合按收藏时间本地排序
+        const serverDir: string = this.sortDir === 'ASC' ? 'ASC' : 'DESC'
+        console.info('[FavoritesPage] fetch scenes reason=page sort=favorite_at/' + serverDir +
+          ' page=' + this.page.toString())
         const raw: SceneDto[] = await api.findFavoriteScenes(
-          this.page, 24, this.sortField, this.sortDir)
+          this.page, this.scenePageSize, 'updated_at', serverDir)
+        const list: Scene[] = Scene.listFromDto(raw)
+        const merged: Scene[] = this.scenes.slice()
+        for (let i = 0; i < list.length; i++) {
+          merged.push(list[i])
+        }
+        this.scenes = this.sortByFavoriteTime(merged, this.sortDir)
+        this.hasMore = list.length === this.scenePageSize
+        this.page = this.page + 1
+      } else {
+        console.info('[FavoritesPage] fetch scenes reason=page sort=' + this.sortField + '/' +
+          this.sortDir + ' page=' + this.page.toString())
+        const raw: SceneDto[] = await api.findFavoriteScenes(
+          this.page, this.scenePageSize, this.sortField, this.sortDir)
         const list: Scene[] = Scene.listFromDto(raw)
         const merged: Scene[] = this.scenes.slice()
         for (let i = 0; i < list.length; i++) {
           merged.push(list[i])
         }
         this.scenes = merged
-        this.hasMore = list.length === 24
+        this.hasMore = list.length === this.scenePageSize
         this.page = this.page + 1
       }
+      FavoritesCache.putScenes(this.scenes, this.sceneVersion, this.scenesSortKey())
     } catch (e) {
       this.errorText = '加载失败：' + (e as Error).message
     }
@@ -287,14 +460,6 @@ struct FavoritesPage {
     return out
   }
 
-  /** 收藏的演员 */
-  private async reloadPerformers(): Promise<void> {
-    this.perfPage = 1
-    this.perfHasMore = true
-    this.performers = []
-    await this.loadPerformers()
-  }
-
   /** 演员页签当前排序项 */
   private perfSortOption(): SortOption {
     return PERFORMER_SORTS[this.perfSortIndex]
@@ -316,15 +481,18 @@ struct FavoritesPage {
     try {
       const api = new StashApi(AppSettings.instance.baseUrl, AppSettings.instance.apiKey)
       // 服务端默认 name ASC：必须把当前排序项与方向显式传下去，否则看起来「没有排序」
+      console.info('[FavoritesPage] fetch performers reason=page sort=' +
+        this.perfSortOption().sort + '/' + this.perfDir() + ' page=' + this.perfPage.toString())
       const list: PerformerDto[] = await api.findFavoritePerformers(
-        this.perfPage, 30, this.perfSortOption().sort, this.perfDir())
+        this.perfPage, this.perfPageSize, this.perfSortOption().sort, this.perfDir())
       const merged: PerformerDto[] = this.performers.slice()
       for (let i = 0; i < list.length; i++) {
         merged.push(list[i])
       }
       this.performers = merged
-      this.perfHasMore = list.length === 30
+      this.perfHasMore = list.length === this.perfPageSize
       this.perfPage = this.perfPage + 1
+      FavoritesCache.putPerformers(this.performers, this.sceneVersion, this.perfSortKey())
     } catch (e) {
       this.errorText = '加载失败：' + (e as Error).message
     }
@@ -353,15 +521,20 @@ struct FavoritesPage {
     this.studioLoading = true
     try {
       const api = new StashApi(AppSettings.instance.baseUrl, AppSettings.instance.apiKey)
+      console.info('[FavoritesPage] fetch studios reason=' + this.refreshReason +
+        ' sort=' + this.studioSortOption().sort + '/' + this.studioDir())
       this.studios = await api.findFavoriteStudios(
         1, 200, this.studioSortOption().sort, this.studioDir())
       this.studioLoaded = true
+      this.errorText = ''
+      FavoritesCache.putStudios(this.studios, this.sceneVersion, this.studioSortKey())
     } catch (e) {
       this.errorText = '加载失败：' + (e as Error).message
     }
     this.studioLoading = false
   }
-  /** 按当前排序项与方向重载 */
+
+  /** 按当前排序项与方向重载（排序变了：回到第一页，force 忽略缓存） */
   private applySort(): void {
     const so: SortOption = SCENE_FAV_SORTS[this.sortIndex]
     this.sortField = so.sort
@@ -369,40 +542,54 @@ struct FavoritesPage {
       this.sortDir = so.dir
     }
     this.sortLabel = so.label
-    this.reload()
+    this.page = 1
+    this.hasMore = true
+    this.refreshReason = 'sort'
+    this.refreshCurrent(true)
   }
 
   private setSort(field: string, dir: string, label: string): void {
     this.sortField = field
     this.sortDir = dir
     this.sortLabel = label
-    this.reload()
+    this.page = 1
+    this.hasMore = true
+    this.refreshReason = 'sort'
+    this.refreshCurrent(true)
   }
 
   /** 演员页签换排序字段：清掉方向覆盖回到选项默认，再从第一页重拉 */
   private applyPerfSort(idx: number): void {
     this.perfSortIndex = idx
     this.perfSortDir = ''
-    this.reloadPerformers()
+    this.perfPage = 1
+    this.perfHasMore = true
+    this.refreshReason = 'sort'
+    this.refreshCurrent(true)
   }
 
   /** 演员页签切方向 */
   private setPerfDir(d: string): void {
     this.perfSortDir = d
-    this.reloadPerformers()
+    this.perfPage = 1
+    this.perfHasMore = true
+    this.refreshReason = 'sort'
+    this.refreshCurrent(true)
   }
 
   /** 工作室页签换排序字段 */
   private applyStudioSort(idx: number): void {
     this.studioSortIndex = idx
     this.studioSortDir = ''
-    this.loadStudios()
+    this.refreshReason = 'sort'
+    this.refreshCurrent(true)
   }
 
   /** 工作室页签切方向 */
   private setStudioDir(d: string): void {
     this.studioSortDir = d
-    this.loadStudios()
+    this.refreshReason = 'sort'
+    this.refreshCurrent(true)
   }
 
   /* ---------------- 卡片辅助 ---------------- */
@@ -722,13 +909,8 @@ struct FavoritesPage {
       .borderRadius(RADIUS_CHIP)
       .padding({ left: GAP_M, right: GAP_M, top: 7, bottom: 7 })
       .onClick(() => {
-        ScrollMemory.save(this.favKey(this.tab), this.scroller.currentOffset().yOffset)
-        this.tab = idx
-        // 对齐旧版：每次切页签都重新拉，别用第一次的缓存
-        this.refreshTab(idx)
-        setTimeout(() => {
-          this.restoreFavoritesScroll()
-        }, 80)
+        // 新鲜就用缓存直接显示；不新鲜才对这一页签发请求（不再每次切页签都重拉）
+        this.onTabSelected(idx)
       })
   }
 
@@ -764,6 +946,15 @@ struct FavoritesPage {
         theme: this.theme,
         style: GlassStyle.REGULAR
       })
+
+      // 后台静默刷新：有旧数据时只在导航栏下方显示一条细进度条，不整页 Loading
+      if (this.currentTabLoading() && this.currentTabHasData()) {
+        Progress({ value: 35, total: 100, type: ProgressType.Linear })
+          .width('100%')
+          .height(2)
+          .color(this.theme.brandColor)
+          .backgroundColor('#00000000')
+      }
 
       // 页签 + 排序
       Row() {
@@ -960,9 +1151,11 @@ struct FavoritesPage {
             SymbolGlyph($r('sys.symbol.house'))
               .fontSize(34)
               .fontColor([this.theme.textSecondary])
-            Text(L10n.translate('没有工作室'))
+            Text(this.errorText.length > 0
+              ? this.errorText
+              : (this.studioLoaded ? L10n.translate('没有工作室') : L10n.translate('加载中…')))
               .fontSize(13)
-              .fontColor(this.theme.textSecondary)
+              .fontColor(this.errorText.length > 0 ? '#FFE84026' : this.theme.textSecondary)
               .margin({ top: GAP_M })
             Button('刷新')
               .height(34)
@@ -972,7 +1165,8 @@ struct FavoritesPage {
               .borderRadius(RADIUS_CHIP)
               .margin({ top: 12 })
               .onClick(() => {
-                this.loadStudios()
+                this.refreshReason = 'retry'
+                this.refreshCurrent(true)
               })
           }
           .layoutWeight(1)

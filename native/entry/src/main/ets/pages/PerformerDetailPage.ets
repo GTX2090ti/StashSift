@@ -279,6 +279,8 @@ struct PerformerDetailPage {
     try {
       const api = new StashApi(AppSettings.instance.baseUrl, AppSettings.instance.apiKey)
       await api.updatePerformerFavorite(this.performerId, next)
+      // 演员收藏变化：让收藏页的版本失配，下次进入 / 返回时刷新
+      bumpScenes()
     } catch (e) {
       this.performer.favorite = !next
     }

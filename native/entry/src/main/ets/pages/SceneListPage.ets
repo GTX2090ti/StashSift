@@ -10,7 +10,7 @@ import { GlassNavBar } from '../components/GlassNavBar'
 import { GlassDock } from '../components/GlassDock'
 import { GlassStyle, GlassTheme, GLASS_THEME_LIGHT, GLASS_THEME_DARK, GlassBackdrop, currentGlassTheme, currentBackdrop, buildMaterial } from '../common/GlassUtils'
 import { L10n } from '../settings/L10n'
-import { scenesVersion } from '../common/DataVersion'
+import { bumpScenes, scenesVersion } from '../common/DataVersion'
 import { SceneFilterState } from '../models/SceneFilter'
 import { LayoutSpec, layoutFor, columnsTemplate, RADIUS_XS, RADIUS_S, RADIUS_CHIP, RADIUS_CARD, PAD_PAGE, GAP_S, GAP_M, DOCK_H, DOCK_MARGIN, RADIUS_DOCK } from '../common/Responsive'
 import { BatchQueue, BatchJob } from '../common/BatchQueue'
@@ -867,6 +867,10 @@ private sortMenu(): MenuElement[] {
         this.favTagId = await api.favoriteTagId()
       }
       const ok: boolean = await api.setScenesFavorite(ids, target)
+      if (ok) {
+        // 收藏变化要让收藏页的 sceneVersion 失配，下次进入 / 返回时刷新
+        bumpScenes()
+      }
       this.toast = ok
         ? ('已' + (target ? '收藏 ' : '取消收藏 ') + ids.length.toString() + ' 条')
         : '操作失败：服务端没有返回结果'
