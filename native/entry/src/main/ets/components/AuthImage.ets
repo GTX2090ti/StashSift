@@ -285,7 +285,7 @@ export struct AuthImage {
   onDidBuild(): void {
   }
 
-  private async fetch(force: boolean): Promise<void> {
+  private fetch(force: boolean): void {
     const path: string = this.rawPath
     if (path.length === 0) {
       this.loaded = true
@@ -294,6 +294,30 @@ export struct AuthImage {
     const seq: number = this.seq + 1
     this.seq = seq
     const url: string = rewriteImage(path, AppSettings.instance.baseUrl)
+    // 组件重建时内存缓存通常已有这张图：同步命中并先渲染，避免首帧灰色占位闪一下。
+    // 只读内存缓存，不做同步磁盘 IO。
+    if (!force) {
+      const hit: PixelEntry | undefined = PixelCache.get().acquire(url)
+      if (hit !== undefined) {
+        this.applyEntry(hit)
+        return
+      }
+    }
+    this.fetchAsync(url, seq, force)
+  }
+
+  /** 持有像素图并显示（替换旧图时归还旧引用） */
+  private applyEntry(entry: PixelEntry): void {
+    const old: PixelEntry | undefined = this.held
+    this.held = entry
+    this.pm = entry.pm
+    this.loaded = true
+    if (old !== undefined && old !== entry) {
+      PixelCache.get().release(old)
+    }
+  }
+
+  private async fetchAsync(url: string, seq: number, force: boolean): Promise<void> {
     const entry: PixelEntry | null = await PixelCache.get().obtain(url, AppSettings.instance.apiKey, force)
     // 期间又发起了新请求或组件已销毁：这次结果没人要，归还引用
     if (seq !== this.seq) {
@@ -306,13 +330,7 @@ export struct AuthImage {
       this.loaded = true
       return
     }
-    const old: PixelEntry | undefined = this.held
-    this.held = entry
-    this.pm = entry.pm
-    this.loaded = true
-    if (old !== undefined && old !== entry) {
-      PixelCache.get().release(old)
-    }
+    this.applyEntry(entry)
   }
 
   /** 安全模式：全局模糊成人图像 */

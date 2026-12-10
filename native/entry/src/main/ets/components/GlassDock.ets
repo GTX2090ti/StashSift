@@ -42,6 +42,11 @@ export struct GlassDock {
     if (index === this.current) {
       return
     }
+    // 目标 tab 已经在路由栈里（例如从主页 push 过短片页后又进了详情）：
+    // back 到那一层复用已有页面实例，不销毁重建。
+    if (this.backToExisting(this.routes[index])) {
+      return
+    }
     if (!this.isRoot && index === 0) {
       // 标签页返回主页：首页始终在栈底
       router.back()
@@ -51,6 +56,25 @@ export struct GlassDock {
       router.pushUrl({ url: this.routes[index] })
     } else {
       router.replaceUrl({ url: this.routes[index] })
+    }
+  }
+
+  /**
+   * 目标页已在路由栈中时 back 回去复用实例，返回是否已处理。
+   * 用 UIContext 的 Router：全局 router.getStateByUrl / back(url) 从 API 18 起已废弃，
+   * 用全局版会新增编译告警。查不到栈信息（或取不到 UIContext）时返回 false，走原来的跳转逻辑。
+   */
+  private backToExisting(target: string): boolean {
+    try {
+      const uiRouter = this.getUIContext().getRouter()
+      if (uiRouter.getStateByUrl(target).length === 0) {
+        return false
+      }
+      uiRouter.back({ url: target })
+      return true
+    } catch (e) {
+      console.error('[GlassDock] stack lookup failed: ' + (e as Error).message)
+      return false
     }
   }
 

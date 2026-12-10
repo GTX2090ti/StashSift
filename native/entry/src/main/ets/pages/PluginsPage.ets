@@ -9,6 +9,7 @@ import { RefreshBar } from '../components/RefreshBar'
 import { GlassStyle, GlassTheme, GlassBackdrop, currentGlassTheme, currentBackdrop } from '../common/GlassUtils'
 import { RADIUS_CARD, RADIUS_CHIP, PAD_PAGE, GAP_M, GAP_S } from '../common/Responsive'
 import { L10n } from '../settings/L10n'
+import { CacheRegistry } from '../common/CacheRegistry'
 
 /** 插件页缓存：进页面先显示上次的插件 / 任务列表，再后台刷新 */
 class PluginsCache {
@@ -21,7 +22,17 @@ class PluginsCache {
     PluginsCache.tasks = tasks.slice()
     PluginsCache.stamp = Date.now()
   }
+
+  static clear(): void {
+    PluginsCache.plugins = []
+    PluginsCache.tasks = []
+    PluginsCache.stamp = 0
+  }
 }
+
+CacheRegistry.register((): void => {
+  PluginsCache.clear()
+})
 
 @Entry
 @Component

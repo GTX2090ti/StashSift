@@ -13,6 +13,7 @@ import { GlassNavBar } from '../components/GlassNavBar'
 import { RefreshBar } from '../components/RefreshBar'
 import { GlassStyle, GlassTheme, GLASS_THEME_LIGHT, GlassBackdrop, currentGlassTheme, currentBackdrop, buildMaterial } from '../common/GlassUtils'
 import { L10n } from '../settings/L10n'
+import { CacheRegistry } from '../common/CacheRegistry'
 
 interface ScrapeParams {
   sceneId?: string
@@ -40,7 +41,21 @@ class ScrapeCache {
     ScrapeCache.allUrls = urls.slice()
     ScrapeCache.stamp = Date.now()
   }
+
+  static clear(): void {
+    ScrapeCache.allNames = []
+    ScrapeCache.allIds = []
+    ScrapeCache.allNameOk = []
+    ScrapeCache.allUrlOk = []
+    ScrapeCache.allFragOk = []
+    ScrapeCache.allUrls = []
+    ScrapeCache.stamp = 0
+  }
 }
+
+CacheRegistry.register((): void => {
+  ScrapeCache.clear()
+})
 
 @Entry
 @Component

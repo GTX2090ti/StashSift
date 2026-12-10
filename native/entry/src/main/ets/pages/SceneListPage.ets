@@ -18,6 +18,7 @@ import { SceneGroupRow } from '../models/Models'
 import { ScrollMemory } from '../common/ScrollMemory'
 import { ListCache } from '../common/ListCache'
 import { RefreshBar } from '../components/RefreshBar'
+import { PickItem, loadOptions } from '../common/OptionCache'
 
 class SortOption {
   label: string = ''
@@ -563,28 +564,14 @@ private sortMenu(): MenuElement[] {
     this.optLoading = true
     try {
       const api = new StashApi(AppSettings.instance.baseUrl, AppSettings.instance.apiKey)
-      if (kind === 'tag') {
-        const raw = await api.findTags(1, 300, 'name', 'ASC')
-        for (let i = 0; i < raw.length; i++) {
-          const d = raw[i]
-          this.optItems.push(new BatchOption(d.id === undefined ? '' : d.id,
-            d.name === undefined ? '' : d.name))
-        }
-      } else if (kind === 'performer') {
-        const raw = await api.findPerformersEx(1, 300, '', 'name', 'ASC')
-        for (let i = 0; i < raw.length; i++) {
-          const d = raw[i]
-          this.optItems.push(new BatchOption(d.id === undefined ? '' : d.id,
-            d.name === undefined ? '' : d.name))
-        }
-      } else if (kind === 'studio') {
-        const raw = await api.findStudiosLite(1, 300, 'name', 'ASC')
-        for (let i = 0; i < raw.length; i++) {
-          const d = raw[i]
-          this.optItems.push(new BatchOption(d.id === undefined ? '' : d.id,
-            d.name === undefined ? '' : d.name))
+      if (kind === 'tag' || kind === 'performer' || kind === 'studio') {
+        // 面板只需要 id + name：走 PickCache 精简候选，命中缓存不发请求
+        const opts: PickItem[] = await loadOptions(api, kind)
+        for (let i = 0; i < opts.length; i++) {
+          this.optItems.push(new BatchOption(opts[i].id, opts[i].name))
         }
       } else if (kind === 'group') {
+        // 集合没有精简缓存（PickCache 只覆盖 tag / performer / studio），保持直连
         const raw = await api.findGroups(1, 300, 'name', 'ASC')
         for (let i = 0; i < raw.length; i++) {
           const d = raw[i]

@@ -6,6 +6,7 @@ import { common, ConfigurationConstant } from '@kit.AbilityKit'
 import { Profile, ProfileDto } from '../models/Models'
 import { FavoritesCache } from '../common/FavoritesCache'
 import { ListCache } from '../common/ListCache'
+import { CacheRegistry } from '../common/CacheRegistry'
 
 export enum Appearance {
   SYSTEM = 'system',
@@ -215,10 +216,18 @@ export class AppSettings {
     this.loaded = true
   }
 
-  async upsertProfile(p: Profile): Promise<void> {
-    // 档案可能换了服务器地址 / ApiKey：收藏页缓存作废
+  /** 服务器可能变了：作废所有进程内数据缓存（列表 / 收藏 / picker 候选 / 各独立页） */
+  private invalidateCaches(): void {
     FavoritesCache.clear()
     ListCache.clear()
+    // PickCache 与批次 3 各页缓存都通过 CacheRegistry 注册清理，
+    // 避免 AppSettings → OptionCache/页面 的循环依赖。
+    CacheRegistry.clearAll()
+  }
+
+  async upsertProfile(p: Profile): Promise<void> {
+    // 档案可能换了服务器地址 / ApiKey：收藏页缓存作废
+    this.invalidateCaches()
     let found: boolean = false
     for (let i = 0; i < this.profiles.length; i++) {
       if (this.profiles[i].name === p.name) {
@@ -238,8 +247,7 @@ export class AppSettings {
 
   async removeProfile(name: string): Promise<void> {
     // 档案被删：收藏缓存作废
-    FavoritesCache.clear()
-    ListCache.clear()
+    this.invalidateCaches()
     const list: Profile[] = []
     for (let i = 0; i < this.profiles.length; i++) {
       if (this.profiles[i].name !== name) {
@@ -255,8 +263,7 @@ export class AppSettings {
 
   async switchTo(name: string): Promise<void> {
     // 切换服务器档案：旧档案的收藏数据不能带到新档案
-    FavoritesCache.clear()
-    ListCache.clear()
+    this.invalidateCaches()
     this.currentProfileName = name
     await this.flush()
   }
@@ -264,8 +271,7 @@ export class AppSettings {
   /** 更新当前档案的地址与 ApiKey（服务器设置页用，不需要重新登录） */
   async updateCurrentProfile(lanUrl: string, wanUrl: string, apiKey: string): Promise<boolean> {
     // 服务器配置变了：收藏缓存作废，避免显示上一台服务器的数据
-    FavoritesCache.clear()
-    ListCache.clear()
+    this.invalidateCaches()
     const p: Profile | null = this.currentProfile
     if (p === null) {
       return false

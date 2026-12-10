@@ -14,6 +14,7 @@ import { RefreshBar } from '../components/RefreshBar'
 import { GlassStyle, GlassTheme, GlassBackdrop, currentGlassTheme, currentBackdrop } from '../common/GlassUtils'
 import { RADIUS_CARD, RADIUS_CHIP, PAD_PAGE, GAP_M, GAP_S } from '../common/Responsive'
 import { L10n } from '../settings/L10n'
+import { CacheRegistry } from '../common/CacheRegistry'
 
 /** 任务队列缓存：进页面先显示上次的任务列表，再后台刷新 / 轮询 */
 class StashTasksCache {
@@ -24,7 +25,16 @@ class StashTasksCache {
     StashTasksCache.jobs = list.slice()
     StashTasksCache.stamp = Date.now()
   }
+
+  static clear(): void {
+    StashTasksCache.jobs = []
+    StashTasksCache.stamp = 0
+  }
 }
+
+CacheRegistry.register((): void => {
+  StashTasksCache.clear()
+})
 
 @Entry
 @Component
@@ -48,14 +58,29 @@ struct StashTasksPage {
       this.jobs = StashTasksCache.jobs.slice()
     }
     this.loading = this.jobs.length === 0
+    // 首次进入就显示本地批量任务卡（BatchQueue 是进程内单例，可能在其他页刚提交过）
+    this.localJobs = BatchQueue.instance.list().slice()
     // 进入页面算一次手动刷新，显示细进度条；3 秒轮询不显示
     this.load(true)
+    this.startTimer()
+  }
+
+  aboutToDisappear(): void {
+    this.stopTimer()
+  }
+
+  /** 轮询定时器：页面可见时每 3 秒刷新一次 */
+  private startTimer(): void {
+    if (this.timerId >= 0) {
+      return
+    }
     this.timerId = setInterval(() => {
       this.load(false)
     }, 3000)
   }
 
-  aboutToDisappear(): void {
+  /** 页面被覆盖 / 销毁时停掉轮询，避免后台一直请求 */
+  private stopTimer(): void {
     if (this.timerId >= 0) {
       clearInterval(this.timerId)
       this.timerId = -1
@@ -149,6 +174,13 @@ struct StashTasksPage {
   onPageShow(): void {
     this.theme = currentGlassTheme()
     this.bd = currentBackdrop()
+    // 从别的页返回：恢复轮询
+    this.startTimer()
+  }
+
+  onPageHide(): void {
+    // 被别的页覆盖：暂停轮询
+    this.stopTimer()
   }
 
   private statusColor(s: string): string {
@@ -317,10 +349,6 @@ struct StashTasksPage {
   }
 
   onBatchChanged(): void {
-    this.localJobs = BatchQueue.instance.list().slice()
-  }
-
-  aboutToAppear_extra(): void {
     this.localJobs = BatchQueue.instance.list().slice()
   }
 

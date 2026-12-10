@@ -22,6 +22,7 @@ import { GlassNavBar } from '../components/GlassNavBar'
 import { RefreshBar } from '../components/RefreshBar'
 import { GlassStyle, GlassTheme, GlassBackdrop, currentGlassTheme, currentBackdrop } from '../common/GlassUtils'
 import { L10n } from '../settings/L10n'
+import { CacheRegistry } from '../common/CacheRegistry'
 
 /** 社区刮削器索引（Stash 官方默认源） */
 const DEFAULT_SOURCE: string = 'https://stashapp.github.io/CommunityScrapers/stable/index.yml'
@@ -39,7 +40,17 @@ class ScraperStoreCache {
     ScraperStoreCache.available = available.slice()
     ScraperStoreCache.stamp = Date.now()
   }
+
+  static clear(): void {
+    ScraperStoreCache.installed = []
+    ScraperStoreCache.available = []
+    ScraperStoreCache.stamp = 0
+  }
 }
+
+CacheRegistry.register((): void => {
+  ScraperStoreCache.clear()
+})
 
 @Entry
 @Component
