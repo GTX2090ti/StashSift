@@ -18,6 +18,7 @@ import {
 import { layoutFor, columnsTemplate, RADIUS_CARD, RADIUS_CHIP, PAD_PAGE, GAP_M, GAP_S, GAP_XS } from '../common/Responsive'
 import { L10n } from '../settings/L10n'
 import { openInBrowser } from '../common/Browser'
+import { tapFeedback } from '../common/Haptics'
 import {
   MetadataOption, COUNTRIES, HAIR_COLORS, EYE_COLORS, BREAST_TYPES, ETHNICITIES,
   countryText, hairColorText, eyeColorText, breastTypeText, ethnicityText, optionsWithCurrent, CLEAR_VALUE
@@ -73,6 +74,8 @@ struct PerformerDetailPage {
   // ── 编辑面板状态 ──
   @State editMode: boolean = false
   @State busy: boolean = false
+  /** 收藏星标按压态（缩放 + 变淡，松手回弹） */
+  @State favStarPressed: boolean = false
   @State toast: string = ''
   @State editName: string = ''
   @State editDisambiguation: string = ''
@@ -1612,7 +1615,17 @@ struct PerformerDetailPage {
               .fontSize(20)
               .fontColor(this.performer.favorite ? '#FFFFB700' : this.theme.textSecondary)
               .padding(4)
+              .scale({ x: this.favStarPressed ? 0.82 : 1, y: this.favStarPressed ? 0.82 : 1 })
+              .opacity(this.favStarPressed ? 0.72 : 1)
+              .onTouch((e: TouchEvent) => {
+                if (e.type === TouchType.Down) {
+                  this.favStarPressed = true
+                } else if (e.type === TouchType.Up || e.type === TouchType.Cancel) {
+                  this.favStarPressed = false
+                }
+              })
               .onClick(() => {
+                tapFeedback()
                 this.toggleFavorite()
               })
           }
