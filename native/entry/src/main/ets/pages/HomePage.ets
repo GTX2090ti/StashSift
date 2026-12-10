@@ -16,6 +16,8 @@ import {
 import { L10n } from '../settings/L10n'
 import { layoutFor, itemWidthPercent } from '../common/Responsive'
 import { CacheRegistry } from '../common/CacheRegistry'
+import { tapFeedback } from '../common/Haptics'
+import { Pressable } from '../components/Pressable'
 
 /** 主页缓存：进页面先显示上次的轮播 / 最近添加，再后台刷新 */
 class HomeCache {
@@ -335,21 +337,25 @@ struct HomePage {
         .width('100%')
         .margin({ top: 6 })
 
-        Row() {
-          Text('查看详情')
-            .fontSize(13)
-            .fontColor(Color.White)
-            .layoutWeight(1)
-            .textAlign(TextAlign.Center)
+        Pressable({
+          onTap: () => {
+            router.pushUrl({ url: 'pages/SceneDetailPage', params: { 'id': s.id } })
+          },
+          haptic: true
+        }) {
+          Row() {
+            Text('查看详情')
+              .fontSize(13)
+              .fontColor(Color.White)
+              .layoutWeight(1)
+              .textAlign(TextAlign.Center)
+          }
+          .width('100%')
+          .height(34)
+          .backgroundColor(this.theme.brandColor)
+          .borderRadius(17)
+          .margin({ top: 10 })
         }
-        .width('100%')
-        .height(34)
-        .backgroundColor(this.theme.brandColor)
-        .borderRadius(17)
-        .margin({ top: 10 })
-        .onClick(() => {
-          router.pushUrl({ url: 'pages/SceneDetailPage', params: { 'id': s.id } })
-        })
       }
       .width('100%')
       .padding(12)
@@ -394,6 +400,13 @@ struct HomePage {
   /** 列表小卡片 */
   @Builder
   smallCard(s: Scene) {
+    Pressable({
+      onTap: () => {
+        router.pushUrl({ url: 'pages/SceneDetailPage', params: { 'id': s.id } })
+      },
+      pressScale: 0.96,
+      pressOpacity: 0.8
+    }) {
     Column() {
       Stack({ alignContent: Alignment.BottomEnd }) {
         Column() {
@@ -438,9 +451,7 @@ struct HomePage {
     .border({ width: 1, color: this.theme.cardBorder })
     .backgroundEffect({ radius: 20, saturation: 1.35 })
     .clip(true)
-    .onClick(() => {
-      router.pushUrl({ url: 'pages/SceneDetailPage', params: { 'id': s.id } })
-    })
+    }
   }
 
   build() {
@@ -478,6 +489,7 @@ struct HomePage {
             .borderRadius(20)
             .margin({ top: 12 })
             .onClick(() => {
+              tapFeedback()
               this.load()
             })
         }

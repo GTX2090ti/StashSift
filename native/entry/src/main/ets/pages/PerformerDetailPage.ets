@@ -19,6 +19,7 @@ import { layoutFor, columnsTemplate, RADIUS_CARD, RADIUS_CHIP, PAD_PAGE, GAP_M, 
 import { L10n } from '../settings/L10n'
 import { openInBrowser } from '../common/Browser'
 import { tapFeedback } from '../common/Haptics'
+import { Pressable } from '../components/Pressable'
 import {
   MetadataOption, COUNTRIES, HAIR_COLORS, EYE_COLORS, BREAST_TYPES, ETHNICITIES,
   countryText, hairColorText, eyeColorText, breastTypeText, ethnicityText, optionsWithCurrent, CLEAR_VALUE
@@ -287,14 +288,18 @@ struct PerformerDetailPage {
           this.reloadScenesByKeyword()
         })
       if (this.keyword.length > 0) {
-        SymbolGlyph($r('sys.symbol.xmark'))
-          .fontSize(14)
-          .fontColor([this.theme.textSecondary])
-          .padding({ left: 6 })
-          .onClick(() => {
+        Pressable({
+          onTap: () => {
             this.keyword = ''
             this.reloadScenesByKeyword()
-          })
+          },
+          haptic: true
+        }) {
+          SymbolGlyph($r('sys.symbol.xmark'))
+            .fontSize(14)
+            .fontColor([this.theme.textSecondary])
+            .padding({ left: 6 })
+        }
       }
     }
     .width('100%')
@@ -438,13 +443,17 @@ struct PerformerDetailPage {
   clearRow(title: string, onClear: () => void) {
     Row() {
       Text(title).fontSize(11).fontColor(this.theme.textSecondary).layoutWeight(1)
-      Text('清空')
-        .fontSize(11)
-        .fontColor(this.theme.brandColor)
-        .padding({ left: 10, right: 2, top: 2, bottom: 2 })
-        .onClick(() => {
+      Pressable({
+        onTap: () => {
           onClear()
-        })
+        },
+        haptic: true
+      }) {
+        Text('清空')
+          .fontSize(11)
+          .fontColor(this.theme.brandColor)
+          .padding({ left: 10, right: 2, top: 2, bottom: 2 })
+      }
     }
     .width('100%')
     .margin({ top: GAP_S })
@@ -756,14 +765,15 @@ struct PerformerDetailPage {
 
   @Builder
   actionBtn(label: string, color: ResourceColor, onTap: () => void) {
-    Text(label)
-      .fontSize(14)
-      .fontColor(color)
-      .textAlign(TextAlign.Center)
-      .backgroundColor(this.theme.chipBg)
-      .borderRadius(RADIUS_CHIP)
-      .padding({ left: 16, right: 16, top: 8, bottom: 8 })
-      .onClick(onTap)
+    Pressable({ onTap: onTap, haptic: true }) {
+      Text(label)
+        .fontSize(14)
+        .fontColor(color)
+        .textAlign(TextAlign.Center)
+        .backgroundColor(this.theme.chipBg)
+        .borderRadius(RADIUS_CHIP)
+        .padding({ left: 16, right: 16, top: 8, bottom: 8 })
+    }
   }
 
   /* ---------------- 刮削 ---------------- */
@@ -775,16 +785,19 @@ struct PerformerDetailPage {
    */
   @Builder
   scrapeMenuItem(label: string, idx: number) {
-    Text(label)
-      .fontSize(14)
-      .fontColor(this.theme.textPrimary)
-      .textAlign(TextAlign.Start)
-      .width('100%')
-      .padding({ left: 14, right: 14, top: 11, bottom: 11 })
-      .onClick(() => {
+    Pressable({
+      onTap: () => {
         this.pendingScrape = idx
         this.scrapeMenuOpen = false
-      })
+      }
+    }) {
+      Text(label)
+        .fontSize(14)
+        .fontColor(this.theme.textPrimary)
+        .textAlign(TextAlign.Start)
+        .width('100%')
+        .padding({ left: 14, right: 14, top: 11, bottom: 11 })
+    }
   }
 
   @Builder
@@ -807,35 +820,39 @@ struct PerformerDetailPage {
   /** 刮削按钮 */
   @Builder
   scrapeBtn() {
-    Text('刮削')
-      .fontSize(12)
-      .fontColor(this.theme.brandColor)
-      .textAlign(TextAlign.Center)
-      .backgroundColor(this.theme.chipBg)
-      .borderRadius(RADIUS_CHIP)
-      .padding({ left: 16, right: 16, top: 8, bottom: 8 })
-      .onClick(() => {
+    Pressable({
+      onTap: () => {
         this.scrapeMenuOpen = !this.scrapeMenuOpen
-      })
-      .bindPopup(this.scrapeMenuOpen, {
-        builder: this.scrapeMenuPanel,
-        placement: Placement.Bottom,
-        showInSubWindow: false,
-        mask: false,
-        autoCancel: true,
-        enableArrow: true,
-        popupColor: Color.Transparent,
-        onStateChange: (e) => {
-          if (!e.isVisible) {
-            this.scrapeMenuOpen = false
-            const idx: number = this.pendingScrape
-            if (idx >= 0) {
-              this.pendingScrape = -1
-              this.openScrape(idx)
+      },
+      haptic: true
+    }) {
+      Text('刮削')
+        .fontSize(12)
+        .fontColor(this.theme.brandColor)
+        .textAlign(TextAlign.Center)
+        .backgroundColor(this.theme.chipBg)
+        .borderRadius(RADIUS_CHIP)
+        .padding({ left: 16, right: 16, top: 8, bottom: 8 })
+        .bindPopup(this.scrapeMenuOpen, {
+          builder: this.scrapeMenuPanel,
+          placement: Placement.Bottom,
+          showInSubWindow: false,
+          mask: false,
+          autoCancel: true,
+          enableArrow: true,
+          popupColor: Color.Transparent,
+          onStateChange: (e) => {
+            if (!e.isVisible) {
+              this.scrapeMenuOpen = false
+              const idx: number = this.pendingScrape
+              if (idx >= 0) {
+                this.pendingScrape = -1
+                this.openScrape(idx)
+              }
             }
           }
-        }
-      })
+        })
+    }
   }
 
   /** 打开演员刮削页（0 按名称 / 1 按 URL / 2 Stash-box 识别） */
@@ -898,16 +915,20 @@ struct PerformerDetailPage {
       this.fieldLabel('性别')
       Flex({ wrap: FlexWrap.Wrap }) {
         ForEach(this.genderOptions(), (g: GenderOpt) => {
-          Text(g.label)
-            .fontSize(11)
-            .fontColor(this.editGender === g.value ? Color.White : this.theme.textPrimary)
-            .backgroundColor(this.editGender === g.value ? this.theme.brandColor : this.theme.chipBg)
-            .borderRadius(RADIUS_CHIP)
-            .padding({ left: 10, right: 10, top: 5, bottom: 5 })
-            .margin({ right: 6, bottom: 6 })
-            .onClick(() => {
+          Pressable({
+            onTap: () => {
               this.editGender = g.value
-            })
+            },
+            haptic: true
+          }) {
+            Text(g.label)
+              .fontSize(11)
+              .fontColor(this.editGender === g.value ? Color.White : this.theme.textPrimary)
+              .backgroundColor(this.editGender === g.value ? this.theme.brandColor : this.theme.chipBg)
+              .borderRadius(RADIUS_CHIP)
+              .padding({ left: 10, right: 10, top: 5, bottom: 5 })
+              .margin({ right: 6, bottom: 6 })
+          }
         }, (g: GenderOpt) => g.value.length === 0 ? '__none' : g.value)
       }
       .width('100%').margin({ top: 4 })
@@ -1148,24 +1169,36 @@ struct PerformerDetailPage {
         })
 
       Row() {
-        Text('取消')
-          .fontSize(14).fontColor(this.theme.textPrimary)
-          .textAlign(TextAlign.Center).layoutWeight(1)
-          .backgroundColor(this.theme.chipBg).borderRadius(RADIUS_CHIP)
-          .padding({ top: 9, bottom: 9 })
-          .margin({ right: 4 })
-          .onClick(() => {
+        Pressable({
+          onTap: () => {
             this.editMode = false
-          })
-        Text(this.busy ? '保存中…' : '保存')
-          .fontSize(14).fontColor(Color.White)
-          .textAlign(TextAlign.Center).layoutWeight(1)
-          .backgroundColor(this.theme.brandColor).borderRadius(RADIUS_CHIP)
-          .padding({ top: 9, bottom: 9 })
-          .margin({ left: 4 })
-          .onClick(() => {
+          },
+          haptic: true,
+          weight: 1,
+          marginRight: 4
+        }) {
+          Text('取消')
+            .fontSize(14).fontColor(this.theme.textPrimary)
+            .textAlign(TextAlign.Center)
+            .backgroundColor(this.theme.chipBg).borderRadius(RADIUS_CHIP)
+            .padding({ top: 9, bottom: 9 })
+            .width('100%')
+        }
+        Pressable({
+          onTap: () => {
             this.saveEdit()
-          })
+          },
+          haptic: true,
+          weight: 1,
+          marginLeft: 4
+        }) {
+          Text(this.busy ? '保存中…' : '保存')
+            .fontSize(14).fontColor(Color.White)
+            .textAlign(TextAlign.Center)
+            .backgroundColor(this.theme.brandColor).borderRadius(RADIUS_CHIP)
+            .padding({ top: 9, bottom: 9 })
+            .width('100%')
+        }
       }
       .width('100%').margin({ top: GAP_M })
     }
@@ -1181,12 +1214,16 @@ struct PerformerDetailPage {
       Row() {
         Text('合并演员').fontSize(13).fontWeight(FontWeight.Bold)
           .fontColor(this.theme.textSecondary).layoutWeight(1)
-        Text('取消')
-          .fontSize(11).fontColor(this.theme.textSecondary)
-          .onClick(() => {
+        Pressable({
+          onTap: () => {
             this.mergeMode = false
             this.mergeStep = 1
-          })
+          },
+          haptic: true
+        }) {
+          Text('取消')
+            .fontSize(11).fontColor(this.theme.textSecondary)
+        }
       }
       .width('100%')
 
@@ -1221,14 +1258,18 @@ struct PerformerDetailPage {
             .onChange((v: string) => {
               this.mergeQuery = v
             })
-          Text('搜索')
-            .fontSize(12).fontColor(Color.White)
-            .backgroundColor(this.theme.brandColor).borderRadius(RADIUS_CHIP)
-            .padding({ left: 14, right: 14, top: 8, bottom: 8 })
-            .margin({ left: GAP_S })
-            .onClick(() => {
+          Pressable({
+            onTap: () => {
               this.searchMerge()
-            })
+            },
+            haptic: true
+          }) {
+            Text('搜索')
+              .fontSize(12).fontColor(Color.White)
+              .backgroundColor(this.theme.brandColor).borderRadius(RADIUS_CHIP)
+              .padding({ left: 14, right: 14, top: 8, bottom: 8 })
+              .margin({ left: GAP_S })
+          }
         }
         .width('100%').margin({ top: GAP_S })
 
@@ -1269,14 +1310,18 @@ struct PerformerDetailPage {
             }
             .layoutWeight(1).alignItems(HorizontalAlign.Start).margin({ left: GAP_S })
 
-            Text('保留它')
-              .fontSize(11).fontColor(Color.White)
-              .backgroundColor(this.theme.brandColor).borderRadius(RADIUS_CHIP)
-              .padding({ left: 10, right: 10, top: 5, bottom: 5 })
-              .margin({ left: GAP_S })
-              .onClick(() => {
+            Pressable({
+              onTap: () => {
                 this.pickDest(p)
-              })
+              },
+              haptic: true
+            }) {
+              Text('保留它')
+                .fontSize(11).fontColor(Color.White)
+                .backgroundColor(this.theme.brandColor).borderRadius(RADIUS_CHIP)
+                .padding({ left: 10, right: 10, top: 5, bottom: 5 })
+                .margin({ left: GAP_S })
+            }
           }
           .width('100%').alignItems(VerticalAlign.Center).margin({ top: GAP_S })
         }, (p: Performer) => p.id)
@@ -1289,11 +1334,15 @@ struct PerformerDetailPage {
             Text('保留：' + this.mergeDestName)
               .fontSize(12).fontColor(this.theme.brandColor).layoutWeight(1)
               .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-            Text('重选')
-              .fontSize(11).fontColor(this.theme.textSecondary)
-              .onClick(() => {
+            Pressable({
+              onTap: () => {
                 this.mergeStep = 1
-              })
+              },
+              haptic: true
+            }) {
+              Text('重选')
+                .fontSize(11).fontColor(this.theme.textSecondary)
+            }
           }
           .width('100%').margin({ top: GAP_S })
 
@@ -1304,24 +1353,27 @@ struct PerformerDetailPage {
           List() {
             ForEach(this.srcCandidates(), (p: Performer) => {
               ListItem() {
-                Row() {
-                  Text(this.isSrcSelected(p.id) ? '☑' : '☐')
-                    .fontSize(16)
-                    .fontColor(this.isSrcSelected(p.id) ? this.theme.brandColor : this.theme.textSecondary)
-                    .width(24)
-                  Text(this.nameOf(p))
-                    .fontSize(12).fontColor(this.theme.textPrimary)
-                    .layoutWeight(1).maxLines(1)
-                    .textOverflow({ overflow: TextOverflow.Ellipsis })
-                  Text(p.scene_count.toString() + ' 部')
-                    .fontSize(10).fontColor(this.theme.textSecondary)
+                Pressable({
+                  onTap: () => {
+                    this.toggleSrc(p)
+                  }
+                }) {
+                  Row() {
+                    Text(this.isSrcSelected(p.id) ? '☑' : '☐')
+                      .fontSize(16)
+                      .fontColor(this.isSrcSelected(p.id) ? this.theme.brandColor : this.theme.textSecondary)
+                      .width(24)
+                    Text(this.nameOf(p))
+                      .fontSize(12).fontColor(this.theme.textPrimary)
+                      .layoutWeight(1).maxLines(1)
+                      .textOverflow({ overflow: TextOverflow.Ellipsis })
+                    Text(p.scene_count.toString() + ' 部')
+                      .fontSize(10).fontColor(this.theme.textSecondary)
+                  }
+                  .width('100%').alignItems(VerticalAlign.Center)
+                  .padding({ top: 9, bottom: 9 })
+                  .border({ width: { bottom: 1 }, color: this.theme.cardBorder })
                 }
-                .width('100%').alignItems(VerticalAlign.Center)
-                .padding({ top: 9, bottom: 9 })
-                .border({ width: { bottom: 1 }, color: this.theme.cardBorder })
-                .onClick(() => {
-                  this.toggleSrc(p)
-                })
               }
             }, (p: Performer) => p.id)
           }
@@ -1333,24 +1385,36 @@ struct PerformerDetailPage {
           })
 
           Row() {
-            Text('上一步')
-              .fontSize(14).fontColor(this.theme.textPrimary)
-              .textAlign(TextAlign.Center).layoutWeight(1)
-              .backgroundColor(this.theme.chipBg).borderRadius(RADIUS_CHIP)
-              .padding({ top: 9, bottom: 9 })
-              .margin({ right: 4 })
-              .onClick(() => {
+            Pressable({
+              onTap: () => {
                 this.mergeStep = 1
-              })
-            Text('下一步')
-              .fontSize(14).fontColor(Color.White)
-              .textAlign(TextAlign.Center).layoutWeight(1)
-              .backgroundColor(this.theme.brandColor).borderRadius(RADIUS_CHIP)
-              .padding({ top: 9, bottom: 9 })
-              .margin({ left: 4 })
-              .onClick(() => {
+              },
+              haptic: true,
+              weight: 1,
+              marginRight: 4
+            }) {
+              Text('上一步')
+                .fontSize(14).fontColor(this.theme.textPrimary)
+                .textAlign(TextAlign.Center)
+                .backgroundColor(this.theme.chipBg).borderRadius(RADIUS_CHIP)
+                .padding({ top: 9, bottom: 9 })
+                .width('100%')
+            }
+            Pressable({
+              onTap: () => {
                 this.askConfirmMerge()
-              })
+              },
+              haptic: true,
+              weight: 1,
+              marginLeft: 4
+            }) {
+              Text('下一步')
+                .fontSize(14).fontColor(Color.White)
+                .textAlign(TextAlign.Center)
+                .backgroundColor(this.theme.brandColor).borderRadius(RADIUS_CHIP)
+                .padding({ top: 9, bottom: 9 })
+                .width('100%')
+            }
           }
           .width('100%').margin({ top: GAP_S })
         }
@@ -1379,24 +1443,36 @@ struct PerformerDetailPage {
         .alignItems(HorizontalAlign.Start)
 
         Row() {
-          Text('返回修改')
-            .fontSize(14).fontColor(this.theme.textPrimary)
-            .textAlign(TextAlign.Center).layoutWeight(1)
-            .backgroundColor(this.theme.chipBg).borderRadius(RADIUS_CHIP)
-            .padding({ top: 9, bottom: 9 })
-            .margin({ right: 4 })
-            .onClick(() => {
+          Pressable({
+            onTap: () => {
               this.mergeStep = 2
-            })
-          Text(this.busy ? '合并中…' : '确认合并')
-            .fontSize(14).fontColor(Color.White)
-            .textAlign(TextAlign.Center).layoutWeight(1)
-            .backgroundColor('#FFE84026').borderRadius(RADIUS_CHIP)
-            .padding({ top: 9, bottom: 9 })
-            .margin({ left: 4 })
-            .onClick(() => {
+            },
+            haptic: true,
+            weight: 1,
+            marginRight: 4
+          }) {
+            Text('返回修改')
+              .fontSize(14).fontColor(this.theme.textPrimary)
+              .textAlign(TextAlign.Center)
+              .backgroundColor(this.theme.chipBg).borderRadius(RADIUS_CHIP)
+              .padding({ top: 9, bottom: 9 })
+              .width('100%')
+          }
+          Pressable({
+            onTap: () => {
               this.doMerge()
-            })
+            },
+            haptic: true,
+            weight: 1,
+            marginLeft: 4
+          }) {
+            Text(this.busy ? '合并中…' : '确认合并')
+              .fontSize(14).fontColor(Color.White)
+              .textAlign(TextAlign.Center)
+              .backgroundColor('#FFE84026').borderRadius(RADIUS_CHIP)
+              .padding({ top: 9, bottom: 9 })
+              .width('100%')
+          }
         }
         .width('100%').margin({ top: GAP_M })
       }
@@ -1425,16 +1501,17 @@ struct PerformerDetailPage {
   /** 分组标题（可折叠，紧凑版） */
   @Builder
   sectionHeader(title: string, open: boolean, onToggle: () => void) {
-    Row() {
-      Text(title)
-        .fontSize(12).fontWeight(FontWeight.Medium).fontColor(this.theme.textPrimary)
-        .layoutWeight(1)
-      SymbolGlyph(open ? $r('sys.symbol.chevron_down') : $r('sys.symbol.chevron_right'))
-        .fontSize(10).fontColor([this.theme.textSecondary])
+    Pressable({ onTap: onToggle, haptic: true }) {
+      Row() {
+        Text(title)
+          .fontSize(12).fontWeight(FontWeight.Medium).fontColor(this.theme.textPrimary)
+          .layoutWeight(1)
+        SymbolGlyph(open ? $r('sys.symbol.chevron_down') : $r('sys.symbol.chevron_right'))
+          .fontSize(10).fontColor([this.theme.textSecondary])
+      }
+      .width('100%')
+      .padding({ top: 8, bottom: 2, left: 2, right: 2 })
     }
-    .width('100%')
-    .padding({ top: 8, bottom: 2, left: 2, right: 2 })
-    .onClick(onToggle)
   }
 
   /** 身体数据（折叠） */
@@ -1446,16 +1523,19 @@ struct PerformerDetailPage {
         this.openAlias, () => {
           this.openAlias = !this.openAlias
         })
-      Text(this.aliasText())
-        .fontSize(11)
-        .fontColor(this.theme.textSecondary)
-        .maxLines(this.openAlias ? 12 : 1)
-        .textOverflow({ overflow: TextOverflow.Ellipsis })
-        .width('100%')
-        .margin({ top: 2 })
-        .onClick(() => {
+      Pressable({
+        onTap: () => {
           this.openAlias = !this.openAlias
-        })
+        }
+      }) {
+        Text(this.aliasText())
+          .fontSize(11)
+          .fontColor(this.theme.textSecondary)
+          .maxLines(this.openAlias ? 12 : 1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .width('100%')
+          .margin({ top: 2 })
+      }
     }
     .width('100%').padding({ left: PAD_PAGE, right: PAD_PAGE, top: 6, bottom: 10 }).alignItems(HorizontalAlign.Start)
     .backgroundColor(this.theme.cardBg).borderRadius(RADIUS_CARD)
@@ -1524,13 +1604,16 @@ struct PerformerDetailPage {
             .margin({ top: 6 })
         }
         ForEach(this.performer.urls, (u: string) => {
-          Text(u)
-            .fontSize(11).fontColor(this.theme.brandColor)
-            .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-            .width('100%').margin({ top: 6 })
-            .onClick(() => {
+          Pressable({
+            onTap: () => {
               this.openUrl(u)
-            })
+            }
+          }) {
+            Text(u)
+              .fontSize(11).fontColor(this.theme.brandColor)
+              .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+              .width('100%').margin({ top: 6 })
+          }
         }, (u: string) => u)
       }
     }
@@ -1767,6 +1850,13 @@ struct PerformerDetailPage {
 
   @Builder
   smallSceneCard(s: Scene) {
+    Pressable({
+      onTap: () => {
+        router.pushUrl({ url: 'pages/SceneDetailPage', params: { 'id': s.id } })
+      },
+      pressScale: 0.96,
+      pressOpacity: 0.8
+    }) {
     Column() {
       Stack({ alignContent: Alignment.BottomEnd }) {
         Column() {
@@ -1812,9 +1902,7 @@ struct PerformerDetailPage {
     .border({ width: 1, color: this.theme.cardBorder })
     .backgroundEffect({ radius: 20, saturation: 1.35 })
     .clip(true)
-    .onClick(() => {
-      router.pushUrl({ url: 'pages/SceneDetailPage', params: { 'id': s.id } })
-    })
+    }
   }
 
   private gridColumns(): number {

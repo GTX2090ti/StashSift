@@ -6,6 +6,7 @@ import { authenticateBiometric, BiometricResult, biometricAvailable } from '../c
 import { GlassStyle, GlassTheme, GlassBackdrop, currentGlassTheme, currentBackdrop } from '../common/GlassUtils'
 import { RADIUS_CARD, RADIUS_CHIP, PAD_PAGE, GAP_M, GAP_S } from '../common/Responsive'
 import { L10n } from '../settings/L10n'
+import { Pressable } from '../components/Pressable'
 
 @Entry
 @Component
@@ -77,29 +78,37 @@ struct LockPage {
           .margin({ top: GAP_S })
           .textAlign(TextAlign.Center)
 
-        Text(this.busy ? '验证中…' : (this.supported ? '点击验证身份' : '设备不支持'))
-          .fontSize(14)
-          .fontColor(Color.White)
-          .backgroundColor(this.supported ? this.theme.brandColor : this.theme.chipBg)
-          .borderRadius(RADIUS_CHIP)
-          .padding({ left: 24, right: 24, top: 12, bottom: 12 })
-          .margin({ top: GAP_M + 4 })
-          .onClick(() => {
+        Pressable({
+          onTap: () => {
             if (this.supported) {
               this.unlock()
             }
-          })
+          },
+          haptic: true
+        }) {
+          Text(this.busy ? '验证中…' : (this.supported ? '点击验证身份' : '设备不支持'))
+            .fontSize(14)
+            .fontColor(Color.White)
+            .backgroundColor(this.supported ? this.theme.brandColor : this.theme.chipBg)
+            .borderRadius(RADIUS_CHIP)
+            .padding({ left: 24, right: 24, top: 12, bottom: 12 })
+            .margin({ top: GAP_M + 4 })
+        }
 
         if (!this.supported) {
           Text('可在「设置 → 生物识别锁」中关闭')
             .fontSize(11).fontColor(this.theme.textSecondary)
             .margin({ top: GAP_M })
-          Text('直接进入')
-            .fontSize(13).fontColor(this.theme.brandColor)
-            .margin({ top: GAP_S })
-            .onClick(() => {
+          Pressable({
+            onTap: () => {
               router.replaceUrl({ url: 'pages/HomePage' })
-            })
+            },
+            haptic: true
+          }) {
+            Text('直接进入')
+              .fontSize(13).fontColor(this.theme.brandColor)
+              .margin({ top: GAP_S })
+          }
         }
       }
       .width('100%')

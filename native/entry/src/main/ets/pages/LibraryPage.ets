@@ -7,6 +7,7 @@ import { GlassNavBar } from '../components/GlassNavBar'
 import { GlassDock } from '../components/GlassDock'
 import { GlassStyle, GlassTheme, GLASS_THEME_LIGHT, GlassBackdrop, currentGlassTheme, currentBackdrop, buildMaterial } from '../common/GlassUtils'
 import { L10n } from '../settings/L10n'
+import { Pressable } from '../components/Pressable'
 
 @Entry
 @Component
@@ -49,21 +50,26 @@ struct LibraryPage {
       Scroll() {
         Column() {
           ForEach(this.entries, (name: string, idx: number) => {
-            Column() {
-              GlassCard({ style: GlassStyle.REGULAR, title: L10n.translate(name), theme: this.theme }) {
-                Row() {
-                  Text('进入 ' + L10n.translate(name))
-                    .fontSize(12)
-                    .fontColor(this.theme.textSecondary)
+            Pressable({
+              onTap: () => {
+                router.pushUrl({ url: this.routes[idx] })
+              },
+              pressScale: 0.96,
+              pressOpacity: 0.8
+            }) {
+              Column() {
+                GlassCard({ style: GlassStyle.REGULAR, title: L10n.translate(name), theme: this.theme }) {
+                  Row() {
+                    Text('进入 ' + L10n.translate(name))
+                      .fontSize(12)
+                      .fontColor(this.theme.textSecondary)
+                  }
+                  .width('100%')
                 }
-                .width('100%')
               }
+              .width('100%')
+              .margin({ bottom: 12 })
             }
-            .width('100%')
-            .margin({ bottom: 12 })
-            .onClick(() => {
-              router.pushUrl({ url: this.routes[idx] })
-            })
           }, (name: string) => name)
         }
         .width('100%')

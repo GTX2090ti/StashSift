@@ -20,6 +20,7 @@ import { L10n } from '../settings/L10n'
 import { PickItem, PickCache, loadOptions as loadOptionList } from '../common/OptionCache'
 import { openInBrowser } from '../common/Browser'
 import { tapFeedback } from '../common/Haptics'
+import { Pressable } from '../components/Pressable'
 
 @Entry
 @Component
@@ -1006,17 +1007,18 @@ struct SceneDetailPage {
 
   @Builder
   actionBtn(label: string, color: ResourceColor, onTap: () => void) {
-    Text(label)
-      .fontSize(14)
-      .fontColor(color)
-      .textAlign(TextAlign.Center)
-      .backgroundColor(this.theme.chipBg)
-      .borderRadius(RADIUS_CHIP)
-      .padding({ left: 4, right: 4, top: 8, bottom: 8 })
-      .layoutWeight(1)
-      .maxLines(1)
-      .textOverflow({ overflow: TextOverflow.Ellipsis })
-      .onClick(onTap)
+    Pressable({ onTap: onTap, haptic: true, weight: 1 }) {
+      Text(label)
+        .fontSize(14)
+        .fontColor(color)
+        .textAlign(TextAlign.Center)
+        .backgroundColor(this.theme.chipBg)
+        .borderRadius(RADIUS_CHIP)
+        .padding({ left: 4, right: 4, top: 8, bottom: 8 })
+        .width('100%')
+        .maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+    }
   }
 
   /** 收藏按钮：样式与 actionBtn 一致，额外带按压反馈（缩放 + 变淡，松手回弹） */
@@ -1072,17 +1074,20 @@ struct SceneDetailPage {
   /** 下拉菜单里的一个选项 */
   @Builder
   scrapeMenuItem(label: string, idx: number) {
-    Text(label)
-      .fontSize(14)
-      .fontColor(this.theme.textPrimary)
-      .textAlign(TextAlign.Start)
-      .width('100%')
-      .padding({ left: 14, right: 14, top: 11, bottom: 11 })
-      .onClick(() => {
+    Pressable({
+      onTap: () => {
         // 只记下选择并关掉弹层，真正的动作等弹层关闭（onStateChange）后再做
         this.pendingScrape = idx
         this.scrapeMenuOpen = false
-      })
+      }
+    }) {
+      Text(label)
+        .fontSize(14)
+        .fontColor(this.theme.textPrimary)
+        .textAlign(TextAlign.Start)
+        .width('100%')
+        .padding({ left: 14, right: 14, top: 11, bottom: 11 })
+    }
   }
 
   /** 下拉菜单面板：跟 App 主题一致，字号 14（Stash-box 已提为独立按钮，不在这里） */
@@ -1104,42 +1109,47 @@ struct SceneDetailPage {
   /** 刮削按钮：三种刮削方式统一收在这一个入口里 */
   @Builder
   scrapeBtn() {
-    Text(this.identifyBusy ? '识别中…' : '刮削')
-      .fontSize(14)
-      .fontColor(this.identifyBusy ? this.theme.textSecondary : this.theme.brandColor)
-      .textAlign(TextAlign.Center)
-      .backgroundColor(this.theme.chipBg)
-      .borderRadius(RADIUS_CHIP)
-      .padding({ left: 4, right: 4, top: 8, bottom: 8 })
-      .layoutWeight(1)
-      .maxLines(1)
-      .textOverflow({ overflow: TextOverflow.Ellipsis })
-      .onClick(() => {
+    Pressable({
+      onTap: () => {
         if (this.identifyBusy) {
           return
         }
         this.scrapeMenuOpen = !this.scrapeMenuOpen
-      })
-      .bindPopup(this.scrapeMenuOpen, {
-        builder: this.scrapeMenuPanel,
-        placement: Placement.Bottom,
-        showInSubWindow: false,
-        mask: false,
-        autoCancel: true,
-        enableArrow: true,
-        popupColor: Color.Transparent,
-        onStateChange: (e) => {
-          if (!e.isVisible) {
-            this.scrapeMenuOpen = false
-            const idx: number = this.pendingScrape
-            if (idx >= 0) {
-              this.pendingScrape = -1
-              // 弹层已彻底关闭，此时跳转不会被关闭动画吞掉
-              this.runScrapeAction(idx)
+      },
+      haptic: true,
+      weight: 1
+    }) {
+      Text(this.identifyBusy ? '识别中…' : '刮削')
+        .fontSize(14)
+        .fontColor(this.identifyBusy ? this.theme.textSecondary : this.theme.brandColor)
+        .textAlign(TextAlign.Center)
+        .backgroundColor(this.theme.chipBg)
+        .borderRadius(RADIUS_CHIP)
+        .padding({ left: 4, right: 4, top: 8, bottom: 8 })
+        .width('100%')
+        .maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+        .bindPopup(this.scrapeMenuOpen, {
+          builder: this.scrapeMenuPanel,
+          placement: Placement.Bottom,
+          showInSubWindow: false,
+          mask: false,
+          autoCancel: true,
+          enableArrow: true,
+          popupColor: Color.Transparent,
+          onStateChange: (e) => {
+            if (!e.isVisible) {
+              this.scrapeMenuOpen = false
+              const idx: number = this.pendingScrape
+              if (idx >= 0) {
+                this.pendingScrape = -1
+                // 弹层已彻底关闭，此时跳转不会被关闭动画吞掉
+                this.runScrapeAction(idx)
+              }
             }
           }
-        }
-      })
+        })
+    }
   }
 
   @Builder
@@ -1225,35 +1235,47 @@ struct SceneDetailPage {
             Text(this.editStudioName).fontSize(11).fontColor(this.theme.textPrimary)
                           .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
               .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-            Text('×')
-              .fontSize(12).fontColor(this.theme.textSecondary)
-              .margin({ left: 6 })
-              .onClick(() => {
+            Pressable({
+              onTap: () => {
                 this.editStudioId = ''
                 this.editStudioName = ''
                 this.editStudioCleared = true
-              })
+              },
+              haptic: true
+            }) {
+              Text('×')
+                .fontSize(12).fontColor(this.theme.textSecondary)
+                .margin({ left: 6 })
+            }
           }
           .backgroundColor(this.theme.chipBg).borderRadius(RADIUS_CHIP)
           .padding({ left: 9, right: 9, top: 4, bottom: 4 })
           .margin({ right: 6, bottom: 6 })
         }
-        Text('选择')
-          .fontSize(11).fontColor(this.theme.brandColor)
-          .backgroundColor(this.theme.chipBg).borderRadius(RADIUS_CHIP)
-          .padding({ left: 10, right: 10, top: 4, bottom: 4 })
-          .margin({ right: 6, bottom: 6 })
-          .onClick(() => {
+        Pressable({
+          onTap: () => {
             this.openPicker('studio')
-          })
-        Text('新建')
-          .fontSize(11).fontColor(this.theme.brandColor)
-          .backgroundColor(this.theme.chipBg).borderRadius(RADIUS_CHIP)
-          .padding({ left: 10, right: 10, top: 4, bottom: 4 })
-          .margin({ bottom: 6 })
-          .onClick(() => {
+          },
+          haptic: true
+        }) {
+          Text('选择')
+            .fontSize(11).fontColor(this.theme.brandColor)
+            .backgroundColor(this.theme.chipBg).borderRadius(RADIUS_CHIP)
+            .padding({ left: 10, right: 10, top: 4, bottom: 4 })
+            .margin({ right: 6, bottom: 6 })
+        }
+        Pressable({
+          onTap: () => {
             this.openNew('studio')
-          })
+          },
+          haptic: true
+        }) {
+          Text('新建')
+            .fontSize(11).fontColor(this.theme.brandColor)
+            .backgroundColor(this.theme.chipBg).borderRadius(RADIUS_CHIP)
+            .padding({ left: 10, right: 10, top: 4, bottom: 4 })
+            .margin({ bottom: 6 })
+        }
       }
       .width('100%').margin({ top: 4 })
 
@@ -1263,33 +1285,45 @@ struct SceneDetailPage {
         ForEach(this.editPerfNames, (nm: string, idx: number) => {
           Row() {
             Text(nm).fontSize(11).fontColor(this.theme.textPrimary)
-            Text('×')
-              .fontSize(12).fontColor(this.theme.textSecondary)
-              .margin({ left: 6 })
-              .onClick(() => {
+            Pressable({
+              onTap: () => {
                 this.removePerf(idx)
-              })
+              },
+              haptic: true
+            }) {
+              Text('×')
+                .fontSize(12).fontColor(this.theme.textSecondary)
+                .margin({ left: 6 })
+            }
           }
           .backgroundColor(this.theme.chipBg).borderRadius(RADIUS_CHIP)
           .padding({ left: 9, right: 9, top: 4, bottom: 4 })
           .margin({ right: 6, bottom: 6 })
         }, (nm: string, idx: number) => nm + idx.toString())
-        Text('选择')
-          .fontSize(11).fontColor(this.theme.brandColor)
-          .backgroundColor(this.theme.chipBg).borderRadius(RADIUS_CHIP)
-          .padding({ left: 10, right: 10, top: 4, bottom: 4 })
-          .margin({ right: 6, bottom: 6 })
-          .onClick(() => {
+        Pressable({
+          onTap: () => {
             this.openPicker('performer')
-          })
-        Text('新建')
-          .fontSize(11).fontColor(this.theme.brandColor)
-          .backgroundColor(this.theme.chipBg).borderRadius(RADIUS_CHIP)
-          .padding({ left: 10, right: 10, top: 4, bottom: 4 })
-          .margin({ bottom: 6 })
-          .onClick(() => {
+          },
+          haptic: true
+        }) {
+          Text('选择')
+            .fontSize(11).fontColor(this.theme.brandColor)
+            .backgroundColor(this.theme.chipBg).borderRadius(RADIUS_CHIP)
+            .padding({ left: 10, right: 10, top: 4, bottom: 4 })
+            .margin({ right: 6, bottom: 6 })
+        }
+        Pressable({
+          onTap: () => {
             this.openNew('performer')
-          })
+          },
+          haptic: true
+        }) {
+          Text('新建')
+            .fontSize(11).fontColor(this.theme.brandColor)
+            .backgroundColor(this.theme.chipBg).borderRadius(RADIUS_CHIP)
+            .padding({ left: 10, right: 10, top: 4, bottom: 4 })
+            .margin({ bottom: 6 })
+        }
       }
       .width('100%').margin({ top: 4 })
 
@@ -1299,33 +1333,45 @@ struct SceneDetailPage {
         ForEach(this.editTagNames, (nm: string, idx: number) => {
           Row() {
             Text(nm).fontSize(11).fontColor(this.theme.textPrimary)
-            Text('×')
-              .fontSize(12).fontColor(this.theme.textSecondary)
-              .margin({ left: 6 })
-              .onClick(() => {
+            Pressable({
+              onTap: () => {
                 this.removeTag(idx)
-              })
+              },
+              haptic: true
+            }) {
+              Text('×')
+                .fontSize(12).fontColor(this.theme.textSecondary)
+                .margin({ left: 6 })
+            }
           }
           .backgroundColor(this.theme.chipBg).borderRadius(RADIUS_CHIP)
           .padding({ left: 9, right: 9, top: 4, bottom: 4 })
           .margin({ right: 6, bottom: 6 })
         }, (nm: string, idx: number) => nm + idx.toString())
-        Text('选择')
-          .fontSize(11).fontColor(this.theme.brandColor)
-          .backgroundColor(this.theme.chipBg).borderRadius(RADIUS_CHIP)
-          .padding({ left: 10, right: 10, top: 4, bottom: 4 })
-          .margin({ right: 6, bottom: 6 })
-          .onClick(() => {
+        Pressable({
+          onTap: () => {
             this.openPicker('tag')
-          })
-        Text('新建')
-          .fontSize(11).fontColor(this.theme.brandColor)
-          .backgroundColor(this.theme.chipBg).borderRadius(RADIUS_CHIP)
-          .padding({ left: 10, right: 10, top: 4, bottom: 4 })
-          .margin({ bottom: 6 })
-          .onClick(() => {
+          },
+          haptic: true
+        }) {
+          Text('选择')
+            .fontSize(11).fontColor(this.theme.brandColor)
+            .backgroundColor(this.theme.chipBg).borderRadius(RADIUS_CHIP)
+            .padding({ left: 10, right: 10, top: 4, bottom: 4 })
+            .margin({ right: 6, bottom: 6 })
+        }
+        Pressable({
+          onTap: () => {
             this.openNew('tag')
-          })
+          },
+          haptic: true
+        }) {
+          Text('新建')
+            .fontSize(11).fontColor(this.theme.brandColor)
+            .backgroundColor(this.theme.chipBg).borderRadius(RADIUS_CHIP)
+            .padding({ left: 10, right: 10, top: 4, bottom: 4 })
+            .margin({ bottom: 6 })
+        }
       }
       .width('100%').margin({ top: 4 })
 
@@ -1336,25 +1382,33 @@ struct SceneDetailPage {
           Row() {
             Text(nm).fontSize(11).fontColor(this.theme.textPrimary)
               .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-            Text('×')
-              .fontSize(12).fontColor(this.theme.textSecondary)
-              .margin({ left: 6 })
-              .onClick(() => {
+            Pressable({
+              onTap: () => {
                 this.removeGroup(idx)
-              })
+              },
+              haptic: true
+            }) {
+              Text('×')
+                .fontSize(12).fontColor(this.theme.textSecondary)
+                .margin({ left: 6 })
+            }
           }
           .backgroundColor(this.theme.chipBg).borderRadius(RADIUS_CHIP)
           .padding({ left: 9, right: 9, top: 4, bottom: 4 })
           .margin({ right: 6, bottom: 6 })
         }, (nm: string, idx: number) => 'g' + nm + idx.toString())
-        Text('+ 添加')
-          .fontSize(11).fontColor(this.theme.brandColor)
-          .backgroundColor(this.theme.chipBg).borderRadius(RADIUS_CHIP)
-          .padding({ left: 10, right: 10, top: 4, bottom: 4 })
-          .margin({ right: 6, bottom: 6 })
-          .onClick(() => {
+        Pressable({
+          onTap: () => {
             this.openGroupPicker()
-          })
+          },
+          haptic: true
+        }) {
+          Text('+ 添加')
+            .fontSize(11).fontColor(this.theme.brandColor)
+            .backgroundColor(this.theme.chipBg).borderRadius(RADIUS_CHIP)
+            .padding({ left: 10, right: 10, top: 4, bottom: 4 })
+            .margin({ right: 6, bottom: 6 })
+        }
       }
       .width('100%').margin({ top: 4 })
 
@@ -1379,24 +1433,36 @@ struct SceneDetailPage {
       }
 
       Row() {
-        Text('取消')
-          .fontSize(12).fontColor(this.theme.textPrimary)
-          .textAlign(TextAlign.Center).layoutWeight(1)
-          .backgroundColor(this.theme.chipBg).borderRadius(RADIUS_CHIP)
-          .padding({ top: 9, bottom: 9 })
-          .margin({ right: 4 })
-          .onClick(() => {
+        Pressable({
+          onTap: () => {
             this.editMode = false
-          })
-        Text(this.busy ? '保存中…' : '保存')
-          .fontSize(12).fontColor(Color.White)
-          .textAlign(TextAlign.Center).layoutWeight(1)
-          .backgroundColor(this.theme.brandColor).borderRadius(RADIUS_CHIP)
-          .padding({ top: 9, bottom: 9 })
-          .margin({ left: 4 })
-          .onClick(() => {
+          },
+          haptic: true,
+          weight: 1,
+          marginRight: 4
+        }) {
+          Text('取消')
+            .fontSize(12).fontColor(this.theme.textPrimary)
+            .textAlign(TextAlign.Center)
+            .backgroundColor(this.theme.chipBg).borderRadius(RADIUS_CHIP)
+            .padding({ top: 9, bottom: 9 })
+            .width('100%')
+        }
+        Pressable({
+          onTap: () => {
             this.saveEdit()
-          })
+          },
+          haptic: true,
+          weight: 1,
+          marginLeft: 4
+        }) {
+          Text(this.busy ? '保存中…' : '保存')
+            .fontSize(12).fontColor(Color.White)
+            .textAlign(TextAlign.Center)
+            .backgroundColor(this.theme.brandColor).borderRadius(RADIUS_CHIP)
+            .padding({ top: 9, bottom: 9 })
+            .width('100%')
+        }
       }
       .width('100%').margin({ top: GAP_M })
     }
@@ -1481,11 +1547,15 @@ struct SceneDetailPage {
         Text(this.newMode === 'studio' ? '新建工作室' : (this.newMode === 'performer' ? '新建演员' : '新建标签'))
           .fontSize(12).fontWeight(FontWeight.Bold)
           .fontColor(this.theme.brandColor).layoutWeight(1)
-        Text('关闭')
-          .fontSize(11).fontColor(this.theme.textSecondary)
-          .onClick(() => {
+        Pressable({
+          onTap: () => {
             this.newMode = ''
-          })
+          },
+          haptic: true
+        }) {
+          Text('关闭')
+            .fontSize(11).fontColor(this.theme.textSecondary)
+        }
       }
       .width('100%')
 
@@ -1498,14 +1568,18 @@ struct SceneDetailPage {
           .onChange((v: string) => {
             this.newName = v
           })
-        Text(this.newBusy ? '创建中…' : '创建')
-          .fontSize(11).fontColor(Color.White)
-          .backgroundColor(this.theme.brandColor).borderRadius(RADIUS_CHIP)
-          .padding({ left: 14, right: 14, top: 8, bottom: 8 })
-          .margin({ left: GAP_S })
-          .onClick(() => {
+        Pressable({
+          onTap: () => {
             this.createNew()
-          })
+          },
+          haptic: true
+        }) {
+          Text(this.newBusy ? '创建中…' : '创建')
+            .fontSize(11).fontColor(Color.White)
+            .backgroundColor(this.theme.brandColor).borderRadius(RADIUS_CHIP)
+            .padding({ left: 14, right: 14, top: 8, bottom: 8 })
+            .margin({ left: GAP_S })
+        }
       }
       .width('100%').margin({ top: GAP_S })
     }
@@ -1522,12 +1596,16 @@ struct SceneDetailPage {
           + '（' + this.pickList.length.toString() + '）')
           .fontSize(12).fontWeight(FontWeight.Bold)
           .fontColor(this.theme.brandColor).layoutWeight(1)
-        Text('关闭')
-          .fontSize(11).fontColor(this.theme.textSecondary)
-          .onClick(() => {
+        Pressable({
+          onTap: () => {
             this.pickMode = ''
             this.pickList = []
-          })
+          },
+          haptic: true
+        }) {
+          Text('关闭')
+            .fontSize(11).fontColor(this.theme.textSecondary)
+        }
       }
       .width('100%')
 
@@ -1540,14 +1618,18 @@ struct SceneDetailPage {
           .onChange((v: string) => {
             this.pickQuery = v
           })
-        Text('搜索')
-          .fontSize(11).fontColor(Color.White)
-          .backgroundColor(this.theme.brandColor).borderRadius(RADIUS_CHIP)
-          .padding({ left: 12, right: 12, top: 7, bottom: 7 })
-          .margin({ left: GAP_S })
-          .onClick(() => {
+        Pressable({
+          onTap: () => {
             this.searchPick()
-          })
+          },
+          haptic: true
+        }) {
+          Text('搜索')
+            .fontSize(11).fontColor(Color.White)
+            .backgroundColor(this.theme.brandColor).borderRadius(RADIUS_CHIP)
+            .padding({ left: 12, right: 12, top: 7, bottom: 7 })
+            .margin({ left: GAP_S })
+        }
       }
       .width('100%').margin({ top: GAP_S })
 
@@ -1562,12 +1644,15 @@ struct SceneDetailPage {
           Text(it.name).fontSize(12).fontColor(this.theme.textPrimary)
             .layoutWeight(1).maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
-          Text('选择')
-            .fontSize(11).fontColor(this.theme.brandColor)
-            .padding({ left: 10, right: 10, top: 4, bottom: 4 })
-            .onClick(() => {
+          Pressable({
+            onTap: () => {
               this.choosePick(it)
-            })
+            }
+          }) {
+            Text('选择')
+              .fontSize(11).fontColor(this.theme.brandColor)
+              .padding({ left: 10, right: 10, top: 4, bottom: 4 })
+          }
         }
         .width('100%').alignItems(VerticalAlign.Center)
         .padding({ top: 7, bottom: 7 })
@@ -1586,12 +1671,16 @@ struct SceneDetailPage {
         Text('选择集合（' + this.pickGroups.length.toString() + '）')
           .fontSize(12).fontWeight(FontWeight.Bold)
           .fontColor(this.theme.brandColor).layoutWeight(1)
-        Text('关闭')
-          .fontSize(11).fontColor(this.theme.textSecondary)
-          .onClick(() => {
+        Pressable({
+          onTap: () => {
             this.pickMode = ''
             this.pickGroups = []
-          })
+          },
+          haptic: true
+        }) {
+          Text('关闭')
+            .fontSize(11).fontColor(this.theme.textSecondary)
+        }
       }
       .width('100%')
 
@@ -1604,14 +1693,18 @@ struct SceneDetailPage {
           .onChange((v: string) => {
             this.pickQuery = v
           })
-        Text('搜索')
-          .fontSize(11).fontColor(Color.White)
-          .backgroundColor(this.theme.brandColor).borderRadius(RADIUS_CHIP)
-          .padding({ left: 12, right: 12, top: 7, bottom: 7 })
-          .margin({ left: GAP_S })
-          .onClick(() => {
+        Pressable({
+          onTap: () => {
             this.searchGroupPick()
-          })
+          },
+          haptic: true
+        }) {
+          Text('搜索')
+            .fontSize(11).fontColor(Color.White)
+            .backgroundColor(this.theme.brandColor).borderRadius(RADIUS_CHIP)
+            .padding({ left: 12, right: 12, top: 7, bottom: 7 })
+            .margin({ left: GAP_S })
+        }
       }
       .width('100%').margin({ top: GAP_S })
 
@@ -1635,12 +1728,15 @@ struct SceneDetailPage {
               .fontSize(11).fontColor(this.theme.textSecondary)
               .padding({ left: 10, right: 10, top: 4, bottom: 4 })
           } else {
-            Text('选择')
-              .fontSize(11).fontColor(this.theme.brandColor)
-              .padding({ left: 10, right: 10, top: 4, bottom: 4 })
-              .onClick(() => {
+            Pressable({
+              onTap: () => {
                 this.chooseGroup(g)
-              })
+              }
+            }) {
+              Text('选择')
+                .fontSize(11).fontColor(this.theme.brandColor)
+                .padding({ left: 10, right: 10, top: 4, bottom: 4 })
+            }
           }
         }
         .width('100%').alignItems(VerticalAlign.Center)
@@ -1670,14 +1766,18 @@ struct SceneDetailPage {
           .onChange((v: string) => {
             this.mergeQuery = v
           })
-        Text('搜索')
-          .fontSize(12).fontColor(Color.White)
-          .backgroundColor(this.theme.brandColor).borderRadius(RADIUS_CHIP)
-          .padding({ left: 14, right: 14, top: 8, bottom: 8 })
-          .margin({ left: GAP_S })
-          .onClick(() => {
+        Pressable({
+          onTap: () => {
             this.searchMerge()
-          })
+          },
+          haptic: true
+        }) {
+          Text('搜索')
+            .fontSize(12).fontColor(Color.White)
+            .backgroundColor(this.theme.brandColor).borderRadius(RADIUS_CHIP)
+            .padding({ left: 14, right: 14, top: 8, bottom: 8 })
+            .margin({ left: GAP_S })
+        }
       }
       .width('100%').margin({ top: GAP_S })
 
@@ -1701,26 +1801,34 @@ struct SceneDetailPage {
             .layoutWeight(1).maxLines(2)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
             .margin({ left: GAP_S })
-          Text('选它')
-            .fontSize(11).fontColor(Color.White)
-            .backgroundColor(this.theme.brandColor).borderRadius(RADIUS_CHIP)
-            .padding({ left: 10, right: 10, top: 5, bottom: 5 })
-            .margin({ left: GAP_S })
-            .onClick(() => {
+          Pressable({
+            onTap: () => {
               this.confirmMerge(s.id, s.title)
-            })
+            },
+            haptic: true
+          }) {
+            Text('选它')
+              .fontSize(11).fontColor(Color.White)
+              .backgroundColor(this.theme.brandColor).borderRadius(RADIUS_CHIP)
+              .padding({ left: 10, right: 10, top: 5, bottom: 5 })
+              .margin({ left: GAP_S })
+          }
         }
         .width('100%').alignItems(VerticalAlign.Center).margin({ top: GAP_S })
       }, (s: Scene) => s.id)
-      Text('取消')
-        .fontSize(12).fontColor(this.theme.textPrimary)
-        .textAlign(TextAlign.Center).width('100%')
-        .backgroundColor(this.theme.chipBg).borderRadius(RADIUS_CHIP)
-        .padding({ top: 9, bottom: 9 })
-        .margin({ top: GAP_M })
-        .onClick(() => {
+      Pressable({
+        onTap: () => {
           this.mergeMode = false
-        })
+        },
+        haptic: true
+      }) {
+        Text('取消')
+          .fontSize(12).fontColor(this.theme.textPrimary)
+          .textAlign(TextAlign.Center).width('100%')
+          .backgroundColor(this.theme.chipBg).borderRadius(RADIUS_CHIP)
+          .padding({ top: 9, bottom: 9 })
+          .margin({ top: GAP_M })
+      }
     }
     .width('100%').padding(PAD_PAGE).alignItems(HorizontalAlign.Start)
     .backgroundColor(this.theme.cardBg).borderRadius(RADIUS_CARD)
@@ -1758,28 +1866,36 @@ struct SceneDetailPage {
       } else {
         Flex({ wrap: FlexWrap.Wrap }) {
           ForEach(this.stashBoxes, (b: StashBoxSource) => {
-            Text(b.name)
-              .fontSize(12).fontColor(this.theme.brandColor)
-              .backgroundColor(this.theme.chipBg).borderRadius(RADIUS_CHIP)
-              .padding({ left: 14, right: 14, top: 8, bottom: 8 })
-              .margin({ right: GAP_S, top: GAP_S })
-              .onClick(() => {
+            Pressable({
+              onTap: () => {
                 this.runIdentify(b)
-              })
+              },
+              haptic: true
+            }) {
+              Text(b.name)
+                .fontSize(12).fontColor(this.theme.brandColor)
+                .backgroundColor(this.theme.chipBg).borderRadius(RADIUS_CHIP)
+                .padding({ left: 14, right: 14, top: 8, bottom: 8 })
+                .margin({ right: GAP_S, top: GAP_S })
+            }
           }, (b: StashBoxSource) => b.endpoint)
         }
         .width('100%')
       }
 
-      Text('取消')
-        .fontSize(12).fontColor(this.theme.textPrimary)
-        .textAlign(TextAlign.Center).width('100%')
-        .backgroundColor(this.theme.chipBg).borderRadius(RADIUS_CHIP)
-        .padding({ top: 9, bottom: 9 })
-        .margin({ top: GAP_M })
-        .onClick(() => {
+      Pressable({
+        onTap: () => {
           this.identifyMode = false
-        })
+        },
+        haptic: true
+      }) {
+        Text('取消')
+          .fontSize(12).fontColor(this.theme.textPrimary)
+          .textAlign(TextAlign.Center).width('100%')
+          .backgroundColor(this.theme.chipBg).borderRadius(RADIUS_CHIP)
+          .padding({ top: 9, bottom: 9 })
+          .margin({ top: GAP_M })
+      }
     }
     .width('100%').padding(PAD_PAGE).alignItems(HorizontalAlign.Start)
     .backgroundColor(this.theme.cardBg).borderRadius(RADIUS_CARD)
@@ -1882,27 +1998,32 @@ struct SceneDetailPage {
 
   @Builder
   copyChip(label: string, value: string) {
-    Text(label)
-      .fontSize(11)
-      .fontColor(this.theme.brandColor)
-      .backgroundColor(this.theme.chipBg)
-      .borderRadius(RADIUS_CHIP)
-      .padding({ left: 10, right: 10, top: 4, bottom: 4 })
-      .margin({ left: GAP_S })
-      .onClick(() => {
+    Pressable({
+      onTap: () => {
         this.copyText(value)
-      })
+      },
+      haptic: true
+    }) {
+      Text(label)
+        .fontSize(11)
+        .fontColor(this.theme.brandColor)
+        .backgroundColor(this.theme.chipBg)
+        .borderRadius(RADIUS_CHIP)
+        .padding({ left: 10, right: 10, top: 4, bottom: 4 })
+        .margin({ left: GAP_S })
+    }
   }
   @Builder
   fileChip(label: string, onTap: () => void) {
-    Text(label)
-      .fontSize(11)
-      .fontColor(this.theme.brandColor)
-      .backgroundColor(this.theme.chipBg)
-      .borderRadius(RADIUS_CHIP)
-      .padding({ left: 10, right: 10, top: 4, bottom: 4 })
-      .margin({ left: GAP_S })
-      .onClick(onTap)
+    Pressable({ onTap: onTap, haptic: true }) {
+      Text(label)
+        .fontSize(11)
+        .fontColor(this.theme.brandColor)
+        .backgroundColor(this.theme.chipBg)
+        .borderRadius(RADIUS_CHIP)
+        .padding({ left: 10, right: 10, top: 4, bottom: 4 })
+        .margin({ left: GAP_S })
+    }
   }
 
   @Builder
@@ -2121,17 +2242,20 @@ struct SceneDetailPage {
                 Text('未知工作室').fontSize(12).fontColor(this.theme.textSecondary)
                   .margin({ top: 6 })
               } else {
-                Text(this.scene.studioNames[0])
-                  .fontSize(13).fontColor(this.theme.brandColor)
-                  .maxLines(1)
-                  .textOverflow({ overflow: TextOverflow.Ellipsis })
-                  .width('100%')
-                  .margin({ top: 6 })
-                  .onClick(() => {
+                Pressable({
+                  onTap: () => {
                     if (this.scene.studioId.length > 0) {
                       router.pushUrl({ url: 'pages/StudioDetailPage', params: { 'id': this.scene.studioId } })
                     }
-                  })
+                  }
+                }) {
+                  Text(this.scene.studioNames[0])
+                    .fontSize(13).fontColor(this.theme.brandColor)
+                    .maxLines(1)
+                    .textOverflow({ overflow: TextOverflow.Ellipsis })
+                    .width('100%')
+                    .margin({ top: 6 })
+                }
               }
             }
             .width('100%').padding(PAD_PAGE).alignItems(HorizontalAlign.Start)
@@ -2145,17 +2269,20 @@ struct SceneDetailPage {
                 this.sectionTitle('所属集合 (' + this.scene.groupIds.length.toString() + ')')
                 Flex({ wrap: FlexWrap.Wrap }) {
                   ForEach(this.scene.groupIds, (gid: string, gi: number) => {
-                    Text(gi < this.scene.groupNames.length ? this.scene.groupNames[gi] : gid)
-                      .fontSize(11).fontColor(this.theme.brandColor)
-                      .backgroundColor(this.theme.chipBg).borderRadius(RADIUS_CHIP)
-                      .padding({ left: 8, right: 8, top: 4, bottom: 4 })
-                      .margin({ right: 6, bottom: 6, top: 6 })
-                      .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-                      .onClick(() => {
+                    Pressable({
+                      onTap: () => {
                         if (gid.length > 0) {
                           router.pushUrl({ url: 'pages/GroupDetailPage', params: { 'id': gid } })
                         }
-                      })
+                      }
+                    }) {
+                      Text(gi < this.scene.groupNames.length ? this.scene.groupNames[gi] : gid)
+                        .fontSize(11).fontColor(this.theme.brandColor)
+                        .backgroundColor(this.theme.chipBg).borderRadius(RADIUS_CHIP)
+                        .padding({ left: 8, right: 8, top: 4, bottom: 4 })
+                        .margin({ right: 6, bottom: 6, top: 6 })
+                        .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+                    }
                   }, (gid: string) => gid)
                 }.width('100%')
               }
@@ -2174,21 +2301,24 @@ struct SceneDetailPage {
               }
               Flex({ wrap: FlexWrap.Wrap }) {
                 ForEach(this.scene.performerRefs, (p: ScenePerformer) => {
-                  Row() {
-                    Text(p.name).fontSize(12).fontColor(this.theme.textPrimary)
-                    if (this.ageOf(p.birthdate).length > 0) {
-                      Text(' · ' + this.ageOf(p.birthdate))
-                        .fontSize(11).fontColor(this.theme.textSecondary)
+                  Pressable({
+                    onTap: () => {
+                      if (p.id.length > 0) {
+                        router.pushUrl({ url: 'pages/PerformerDetailPage', params: { 'id': p.id } })
+                      }
                     }
+                  }) {
+                    Row() {
+                      Text(p.name).fontSize(12).fontColor(this.theme.textPrimary)
+                      if (this.ageOf(p.birthdate).length > 0) {
+                        Text(' · ' + this.ageOf(p.birthdate))
+                          .fontSize(11).fontColor(this.theme.textSecondary)
+                      }
+                    }
+                    .backgroundColor(this.theme.chipBg).borderRadius(RADIUS_CHIP)
+                    .padding({ left: 10, right: 10, top: 6, bottom: 6 })
+                    .margin({ right: 6, bottom: 6, top: 6 })
                   }
-                  .backgroundColor(this.theme.chipBg).borderRadius(RADIUS_CHIP)
-                  .padding({ left: 10, right: 10, top: 6, bottom: 6 })
-                  .margin({ right: 6, bottom: 6, top: 6 })
-                  .onClick(() => {
-                    if (p.id.length > 0) {
-                      router.pushUrl({ url: 'pages/PerformerDetailPage', params: { 'id': p.id } })
-                    }
-                  })
                 }, (p: ScenePerformer) => p.id)
               }.width('100%')
             }
@@ -2203,17 +2333,20 @@ struct SceneDetailPage {
                 this.sectionTitle('标签 (' + this.scene.tagNames.length.toString() + ')')
                 Flex({ wrap: FlexWrap.Wrap }) {
                   ForEach(this.scene.tagNames, (t: string, i: number) => {
-                    Text(t)
-                      .fontSize(11).fontColor(this.theme.brandColor)
-                      .backgroundColor(this.theme.chipBg).borderRadius(RADIUS_CHIP)
-                      .padding({ left: 8, right: 8, top: 4, bottom: 4 })
-                      .margin({ right: 6, bottom: 6, top: 6 })
-                      .onClick(() => {
+                    Pressable({
+                      onTap: () => {
                         const tid: string = i < this.scene.tagIds.length ? this.scene.tagIds[i] : ''
                         if (tid.length > 0) {
                           router.pushUrl({ url: 'pages/TagDetailPage', params: { 'id': tid } })
                         }
-                      })
+                      }
+                    }) {
+                      Text(t)
+                        .fontSize(11).fontColor(this.theme.brandColor)
+                        .backgroundColor(this.theme.chipBg).borderRadius(RADIUS_CHIP)
+                        .padding({ left: 8, right: 8, top: 4, bottom: 4 })
+                        .margin({ right: 6, bottom: 6, top: 6 })
+                    }
                   }, (t: string, i: number) => t + i.toString())
                 }.width('100%')
               }
@@ -2228,13 +2361,16 @@ struct SceneDetailPage {
               Column() {
                 this.sectionTitle('URL')
                 ForEach(this.scene.urls, (u: string) => {
-                  Text(u)
-                    .fontSize(11).fontColor(this.theme.brandColor)
-                    .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-                    .width('100%').margin({ top: 6 })
-                    .onClick(() => {
+                  Pressable({
+                    onTap: () => {
                       this.openUrl(u)
-                    })
+                    }
+                  }) {
+                    Text(u)
+                      .fontSize(11).fontColor(this.theme.brandColor)
+                      .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+                      .width('100%').margin({ top: 6 })
+                  }
                 }, (u: string) => u)
               }
               .width('100%').padding(PAD_PAGE).alignItems(HorizontalAlign.Start)

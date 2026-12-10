@@ -15,6 +15,7 @@ import { layoutFor, RADIUS_CARD, RADIUS_CHIP, PAD_PAGE, GAP_M, GAP_S } from '../
 import { L10n } from '../settings/L10n'
 import { bumpScenes } from '../common/DataVersion'
 import { PickItem, loadOptions as loadOptionList } from '../common/OptionCache'
+import { Pressable } from '../components/Pressable'
 
 @Entry
 @Component
@@ -234,14 +235,18 @@ struct StudioDetailPage {
           this.reloadScenesByKeyword()
         })
       if (this.keyword.length > 0) {
-        SymbolGlyph($r('sys.symbol.xmark'))
-          .fontSize(14)
-          .fontColor([this.theme.textSecondary])
-          .padding({ left: 6 })
-          .onClick(() => {
+        Pressable({
+          onTap: () => {
             this.keyword = ''
             this.reloadScenesByKeyword()
-          })
+          },
+          haptic: true
+        }) {
+          SymbolGlyph($r('sys.symbol.xmark'))
+            .fontSize(14)
+            .fontColor([this.theme.textSecondary])
+            .padding({ left: 6 })
+        }
       }
     }
     .width('100%')
@@ -446,29 +451,31 @@ struct StudioDetailPage {
 
   @Builder
   sectionHeader(title: string, open: boolean, onToggle: () => void) {
-    Row() {
-      Text(title)
-        .fontSize(12).fontWeight(FontWeight.Medium).fontColor(this.theme.textPrimary)
-        .layoutWeight(1)
-      SymbolGlyph(open ? $r('sys.symbol.chevron_down') : $r('sys.symbol.chevron_right'))
-        .fontSize(10).fontColor([this.theme.textSecondary])
+    Pressable({ onTap: onToggle, haptic: true }) {
+      Row() {
+        Text(title)
+          .fontSize(12).fontWeight(FontWeight.Medium).fontColor(this.theme.textPrimary)
+          .layoutWeight(1)
+        SymbolGlyph(open ? $r('sys.symbol.chevron_down') : $r('sys.symbol.chevron_right'))
+          .fontSize(10).fontColor([this.theme.textSecondary])
+      }
+      .width('100%').padding({ top: 8, bottom: 2, left: 2, right: 2 })
     }
-    .width('100%').padding({ top: 8, bottom: 2, left: 2, right: 2 })
-    .onClick(onToggle)
   }
 
   /* ---------------- 编辑 UI ---------------- */
 
   @Builder
   actionBtn(label: string, color: ResourceColor, onTap: () => void) {
-    Text(label)
-      .fontSize(14)
-      .fontColor(color)
-      .textAlign(TextAlign.Center)
-      .backgroundColor(this.theme.chipBg)
-      .borderRadius(RADIUS_CHIP)
-      .padding({ left: 16, right: 16, top: 8, bottom: 8 })
-      .onClick(onTap)
+    Pressable({ onTap: onTap, haptic: true }) {
+      Text(label)
+        .fontSize(14)
+        .fontColor(color)
+        .textAlign(TextAlign.Center)
+        .backgroundColor(this.theme.chipBg)
+        .borderRadius(RADIUS_CHIP)
+        .padding({ left: 16, right: 16, top: 8, bottom: 8 })
+    }
   }
 
   @Builder
@@ -484,12 +491,16 @@ struct StudioDetailPage {
         Text('选择父工作室（' + this.pickList.length.toString() + '）')
           .fontSize(12).fontWeight(FontWeight.Bold)
           .fontColor(this.theme.brandColor).layoutWeight(1)
-        Text('关闭')
-          .fontSize(11).fontColor(this.theme.textSecondary)
-          .onClick(() => {
+        Pressable({
+          onTap: () => {
             this.pickOpen = false
             this.pickList = []
-          })
+          },
+          haptic: true
+        }) {
+          Text('关闭')
+            .fontSize(11).fontColor(this.theme.textSecondary)
+        }
       }
       .width('100%')
 
@@ -505,14 +516,18 @@ struct StudioDetailPage {
           .onSubmit(() => {
             this.loadPickList()
           })
-        Text('搜索')
-          .fontSize(11).fontColor(Color.White)
-          .backgroundColor(this.theme.brandColor).borderRadius(RADIUS_CHIP)
-          .padding({ left: 12, right: 12, top: 7, bottom: 7 })
-          .margin({ left: GAP_S })
-          .onClick(() => {
+        Pressable({
+          onTap: () => {
             this.loadPickList()
-          })
+          },
+          haptic: true
+        }) {
+          Text('搜索')
+            .fontSize(11).fontColor(Color.White)
+            .backgroundColor(this.theme.brandColor).borderRadius(RADIUS_CHIP)
+            .padding({ left: 12, right: 12, top: 7, bottom: 7 })
+            .margin({ left: GAP_S })
+        }
       }
       .width('100%').margin({ top: GAP_S })
 
@@ -523,20 +538,23 @@ struct StudioDetailPage {
         }.margin({ top: GAP_S })
       }
       ForEach(this.pickList, (it: PickItem) => {
-        Row() {
-          Text(it.name).fontSize(12).fontColor(this.theme.textPrimary)
-            .layoutWeight(1).maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-          Text('选择')
-            .fontSize(11).fontColor(this.theme.brandColor)
-            .padding({ left: 10, right: 10, top: 4, bottom: 4 })
-            .onClick(() => {
-              this.choosePick(it)
-            })
+        Pressable({
+          onTap: () => {
+            this.choosePick(it)
+          }
+        }) {
+          Row() {
+            Text(it.name).fontSize(12).fontColor(this.theme.textPrimary)
+              .layoutWeight(1).maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+            Text('选择')
+              .fontSize(11).fontColor(this.theme.brandColor)
+              .padding({ left: 10, right: 10, top: 4, bottom: 4 })
+          }
+          .width('100%').alignItems(VerticalAlign.Center)
+          .padding({ top: 7, bottom: 7 })
+          .border({ width: { bottom: 1 }, color: this.theme.cardBorder })
         }
-        .width('100%').alignItems(VerticalAlign.Center)
-        .padding({ top: 7, bottom: 7 })
-        .border({ width: { bottom: 1 }, color: this.theme.cardBorder })
       }, (it: PickItem) => it.id)
     }
     .width('100%').padding(GAP_S + 2)
@@ -609,14 +627,18 @@ struct StudioDetailPage {
           .onChange((v: string) => {
             this.editRating = v
           })
-        Text('清空')
-          .fontSize(11).fontColor(this.theme.brandColor)
-          .backgroundColor(this.theme.chipBg).borderRadius(RADIUS_CHIP)
-          .padding({ left: 10, right: 10, top: 7, bottom: 7 })
-          .margin({ left: GAP_S })
-          .onClick(() => {
+        Pressable({
+          onTap: () => {
             this.editRating = ''
-          })
+          },
+          haptic: true
+        }) {
+          Text('清空')
+            .fontSize(11).fontColor(this.theme.brandColor)
+            .backgroundColor(this.theme.chipBg).borderRadius(RADIUS_CHIP)
+            .padding({ left: 10, right: 10, top: 7, bottom: 7 })
+            .margin({ left: GAP_S })
+        }
       }
       .width('100%').alignItems(VerticalAlign.Center).margin({ top: 4 })
 
@@ -624,15 +646,19 @@ struct StudioDetailPage {
       Row() {
         Text('星级').fontSize(11).fontColor(this.theme.textSecondary).width(40)
         ForEach([1, 2, 3, 4, 5], (i: number) => {
-          SymbolGlyph(i * 20 <= this.ratingOf(this.editRating)
-            ? $r('sys.symbol.star_fill') : $r('sys.symbol.star'))
-            .fontSize(18)
-            .fontColor([i * 20 <= this.ratingOf(this.editRating)
-              ? this.theme.brandColor : this.theme.textSecondary])
-            .margin({ right: 6 })
-            .onClick(() => {
+          Pressable({
+            onTap: () => {
               this.editRating = (this.ratingOf(this.editRating) === i * 20 ? 0 : i * 20).toString()
-            })
+            },
+            haptic: true
+          }) {
+            SymbolGlyph(i * 20 <= this.ratingOf(this.editRating)
+              ? $r('sys.symbol.star_fill') : $r('sys.symbol.star'))
+              .fontSize(18)
+              .fontColor([i * 20 <= this.ratingOf(this.editRating)
+                ? this.theme.brandColor : this.theme.textSecondary])
+              .margin({ right: 6 })
+          }
         }, (i: number) => 'star' + i.toString())
       }
       .width('100%').alignItems(VerticalAlign.Center).margin({ top: GAP_S })
@@ -661,34 +687,46 @@ struct StudioDetailPage {
           Row() {
             Text(this.editParentName).fontSize(11).fontColor(this.theme.textPrimary)
               .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-            Text('×')
-              .fontSize(12).fontColor(this.theme.textSecondary)
-              .margin({ left: 6 })
-              .onClick(() => {
+            Pressable({
+              onTap: () => {
                 this.clearParent()
-              })
+              },
+              haptic: true
+            }) {
+              Text('×')
+                .fontSize(12).fontColor(this.theme.textSecondary)
+                .margin({ left: 6 })
+            }
           }
           .backgroundColor(this.theme.chipBg).borderRadius(RADIUS_CHIP)
           .padding({ left: 9, right: 9, top: 4, bottom: 4 })
           .margin({ right: 6, bottom: 6 })
         }
-        Text(this.editParentName.length > 0 ? '更换' : '选择父工作室')
-          .fontSize(11).fontColor(this.theme.brandColor)
-          .backgroundColor(this.theme.chipBg).borderRadius(RADIUS_CHIP)
-          .padding({ left: 10, right: 10, top: 4, bottom: 4 })
-          .margin({ right: 6, bottom: 6 })
-          .onClick(() => {
+        Pressable({
+          onTap: () => {
             this.openPicker()
-          })
-        if (this.editParentName.length > 0) {
-          Text('清除父工作室')
-            .fontSize(11).fontColor(this.theme.textSecondary)
+          },
+          haptic: true
+        }) {
+          Text(this.editParentName.length > 0 ? '更换' : '选择父工作室')
+            .fontSize(11).fontColor(this.theme.brandColor)
             .backgroundColor(this.theme.chipBg).borderRadius(RADIUS_CHIP)
             .padding({ left: 10, right: 10, top: 4, bottom: 4 })
-            .margin({ bottom: 6 })
-            .onClick(() => {
+            .margin({ right: 6, bottom: 6 })
+        }
+        if (this.editParentName.length > 0) {
+          Pressable({
+            onTap: () => {
               this.clearParent()
-            })
+            },
+            haptic: true
+          }) {
+            Text('清除父工作室')
+              .fontSize(11).fontColor(this.theme.textSecondary)
+              .backgroundColor(this.theme.chipBg).borderRadius(RADIUS_CHIP)
+              .padding({ left: 10, right: 10, top: 4, bottom: 4 })
+              .margin({ bottom: 6 })
+          }
         }
       }
       .width('100%').margin({ top: 4 })
@@ -698,25 +736,37 @@ struct StudioDetailPage {
       }
 
       Row() {
-        Text('取消')
-          .fontSize(14).fontColor(this.theme.textPrimary)
-          .textAlign(TextAlign.Center).layoutWeight(1)
-          .backgroundColor(this.theme.chipBg).borderRadius(RADIUS_CHIP)
-          .padding({ top: 9, bottom: 9 })
-          .margin({ right: 4 })
-          .onClick(() => {
+        Pressable({
+          onTap: () => {
             this.editMode = false
             this.pickOpen = false
-          })
-        Text(this.busy ? '保存中…' : '保存')
-          .fontSize(14).fontColor(Color.White)
-          .textAlign(TextAlign.Center).layoutWeight(1)
-          .backgroundColor(this.theme.brandColor).borderRadius(RADIUS_CHIP)
-          .padding({ top: 9, bottom: 9 })
-          .margin({ left: 4 })
-          .onClick(() => {
+          },
+          haptic: true,
+          weight: 1,
+          marginRight: 4
+        }) {
+          Text('取消')
+            .fontSize(14).fontColor(this.theme.textPrimary)
+            .textAlign(TextAlign.Center)
+            .backgroundColor(this.theme.chipBg).borderRadius(RADIUS_CHIP)
+            .padding({ top: 9, bottom: 9 })
+            .width('100%')
+        }
+        Pressable({
+          onTap: () => {
             this.saveEdit()
-          })
+          },
+          haptic: true,
+          weight: 1,
+          marginLeft: 4
+        }) {
+          Text(this.busy ? '保存中…' : '保存')
+            .fontSize(14).fontColor(Color.White)
+            .textAlign(TextAlign.Center)
+            .backgroundColor(this.theme.brandColor).borderRadius(RADIUS_CHIP)
+            .padding({ top: 9, bottom: 9 })
+            .width('100%')
+        }
       }
       .width('100%').margin({ top: GAP_M })
     }
@@ -823,13 +873,16 @@ struct StudioDetailPage {
           Text('没有链接').fontSize(12).fontColor(this.theme.textSecondary).margin({ top: 6 })
         }
         ForEach(this.studio.urls, (u: string) => {
-          Text(u)
-            .fontSize(11).fontColor(this.theme.brandColor)
-            .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-            .width('100%').margin({ top: 6 })
-            .onClick(() => {
+          Pressable({
+            onTap: () => {
               this.openUrl(u)
-            })
+            }
+          }) {
+            Text(u)
+              .fontSize(11).fontColor(this.theme.brandColor)
+              .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+              .width('100%').margin({ top: 6 })
+          }
         }, (u: string) => u)
       }
     }
@@ -865,6 +918,13 @@ struct StudioDetailPage {
 
   @Builder
   smallSceneCard(s: Scene) {
+    Pressable({
+      onTap: () => {
+        router.pushUrl({ url: 'pages/SceneDetailPage', params: { 'id': s.id } })
+      },
+      pressScale: 0.96,
+      pressOpacity: 0.8
+    }) {
     Column() {
       Column() { AuthImage({ rawPath: s.poster }) }.width('100%').aspectRatio(16 / 9).clip(true)
       Text(s.title.length === 0 ? '（无标题）' : s.title)
@@ -875,9 +935,7 @@ struct StudioDetailPage {
     }
     .width('100%').backgroundColor(this.theme.cardBg).borderRadius(RADIUS_CARD)
     .border({ width: 1, color: this.theme.cardBorder }).clip(true)
-    .onClick(() => {
-      router.pushUrl({ url: 'pages/SceneDetailPage', params: { 'id': s.id } })
-    })
+    }
   }
 
   build() {

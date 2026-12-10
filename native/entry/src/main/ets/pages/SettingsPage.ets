@@ -12,6 +12,8 @@ import { GlassNavBar } from '../components/GlassNavBar'
 import { GlassStyle, GlassTheme, GLASS_THEME_LIGHT, GlassBackdrop, currentGlassTheme, currentBackdrop, buildMaterial, syncSystemBar } from '../common/GlassUtils'
 import { L10n, AppLanguage } from '../settings/L10n'
 import { openInBrowser } from '../common/Browser'
+import { tapFeedback } from '../common/Haptics'
+import { Pressable } from '../components/Pressable'
 
 @Entry
 @Component
@@ -83,15 +85,19 @@ struct SettingsPage {
 
   @Builder
   appearanceChip(a: Appearance, label: string) {
-    Text(label)
-      .fontSize(14)
-      .fontColor(this.appearance === a ? Color.White : this.theme.textSecondary)
-      .backgroundColor(this.appearance === a ? this.theme.brandColor : this.theme.chipBg)
-      .borderRadius(8)
-      .padding({ left: 14, right: 14, top: 8, bottom: 8 })
-      .onClick(() => {
+    Pressable({
+      onTap: () => {
         this.setAppearance(a)
-      })
+      },
+      haptic: true
+    }) {
+      Text(label)
+        .fontSize(14)
+        .fontColor(this.appearance === a ? Color.White : this.theme.textSecondary)
+        .backgroundColor(this.appearance === a ? this.theme.brandColor : this.theme.chipBg)
+        .borderRadius(8)
+        .padding({ left: 14, right: 14, top: 8, bottom: 8 })
+    }
   }
 
   private async setLanguage(code: string): Promise<void> {
@@ -103,15 +109,19 @@ struct SettingsPage {
 
   @Builder
   languageChip(code: string, label: string) {
-    Text(label)
-      .fontSize(13)
-      .fontColor(this.language === code ? Color.White : this.theme.textSecondary)
-      .backgroundColor(this.language === code ? this.theme.brandColor : this.theme.chipBg)
-      .borderRadius(8)
-      .padding({ left: 10, right: 10, top: 8, bottom: 8 })
-      .onClick(() => {
+    Pressable({
+      onTap: () => {
         this.setLanguage(code)
-      })
+      },
+      haptic: true
+    }) {
+      Text(label)
+        .fontSize(13)
+        .fontColor(this.language === code ? Color.White : this.theme.textSecondary)
+        .backgroundColor(this.language === code ? this.theme.brandColor : this.theme.chipBg)
+        .borderRadius(8)
+        .padding({ left: 10, right: 10, top: 8, bottom: 8 })
+    }
   }
 
   /** 触发扫描（先确认） */
@@ -148,24 +158,25 @@ struct SettingsPage {
   @Builder
   actionRow(icon: Resource, title: string, desc: string, divider: boolean, onTap: () => void) {
     Column() {
-      Row() {
-        SymbolGlyph(icon).fontSize(22).fontColor([this.theme.brandColor]).margin({ right: 12 })
-        Column() {
-          Text(title).fontSize(14).fontColor(this.theme.textPrimary)
-          Text(desc).fontSize(12).fontColor(this.theme.textSecondary).margin({ top: 2 })
+      Pressable({ onTap: onTap, haptic: true }) {
+        Row() {
+          SymbolGlyph(icon).fontSize(22).fontColor([this.theme.brandColor]).margin({ right: 12 })
+          Column() {
+            Text(title).fontSize(14).fontColor(this.theme.textPrimary)
+            Text(desc).fontSize(12).fontColor(this.theme.textSecondary).margin({ top: 2 })
+          }
+          .alignItems(HorizontalAlign.Start)
+          .layoutWeight(1)
+          if (this.scanning) {
+            LoadingProgress().width(18).height(18)
+          } else {
+            SymbolGlyph($r('sys.symbol.chevron_right')).fontSize(10).fontColor([this.theme.textSecondary])
+          }
         }
-        .alignItems(HorizontalAlign.Start)
-        .layoutWeight(1)
-        if (this.scanning) {
-          LoadingProgress().width(18).height(18)
-        } else {
-          SymbolGlyph($r('sys.symbol.chevron_right')).fontSize(10).fontColor([this.theme.textSecondary])
-        }
+        .width('100%')
+        .height(60)
+        .padding({ left: 14, right: 14 })
       }
-      .width('100%')
-      .height(60)
-      .padding({ left: 14, right: 14 })
-      .onClick(onTap)
 
       if (divider) {
         Divider().color(this.theme.divider).margin({ left: 48 })
@@ -185,32 +196,36 @@ struct SettingsPage {
   @Builder
   funcRow(icon: Resource, title: string, desc: string, route: string, divider: boolean) {
     Column() {
-      Row() {
-        SymbolGlyph(icon)
-          .fontSize(22)
-          .fontColor([this.theme.brandColor])
-          .margin({ right: 12 })
-        Column() {
-          Text(title)
-            .fontSize(14)
-            .fontColor(this.theme.textPrimary)
-          Text(desc)
-            .fontSize(12)
-            .fontColor(this.theme.textSecondary)
-            .margin({ top: 2 })
+      Pressable({
+        onTap: () => {
+          router.pushUrl({ url: route })
+        },
+        haptic: true
+      }) {
+        Row() {
+          SymbolGlyph(icon)
+            .fontSize(22)
+            .fontColor([this.theme.brandColor])
+            .margin({ right: 12 })
+          Column() {
+            Text(title)
+              .fontSize(14)
+              .fontColor(this.theme.textPrimary)
+            Text(desc)
+              .fontSize(12)
+              .fontColor(this.theme.textSecondary)
+              .margin({ top: 2 })
+          }
+          .alignItems(HorizontalAlign.Start)
+          .layoutWeight(1)
+          SymbolGlyph($r('sys.symbol.chevron_right'))
+            .fontSize(10)
+            .fontColor([this.theme.textSecondary])
         }
-        .alignItems(HorizontalAlign.Start)
-        .layoutWeight(1)
-        SymbolGlyph($r('sys.symbol.chevron_right'))
-          .fontSize(10)
-          .fontColor([this.theme.textSecondary])
+        .width('100%')
+        .height(60)
+        .padding({ left: 14, right: 14 })
       }
-      .width('100%')
-      .height(60)
-      .padding({ left: 14, right: 14 })
-      .onClick(() => {
-        router.pushUrl({ url: route })
-      })
 
       if (divider) {
         Divider()
@@ -399,6 +414,7 @@ struct SettingsPage {
               .fontColor(Color.White)
               .borderRadius(8)
               .onClick(() => {
+                tapFeedback()
                 router.pushUrl({ url: 'pages/ServerSettingsPage' })
               })
             Blank().width(10)
@@ -409,6 +425,7 @@ struct SettingsPage {
               .fontColor(this.theme.textPrimary)
               .borderRadius(8)
               .onClick(() => {
+                tapFeedback()
                 router.replaceUrl({ url: 'pages/LoginPage' })
               })
           }
@@ -466,22 +483,26 @@ struct SettingsPage {
               }
               .width('100%').height(60)
               Divider().color(this.theme.divider).margin({ left: 34 })
-              Row() {
-                SymbolGlyph($r('sys.symbol.link'))
-                  .fontSize(22).fontColor([this.theme.brandColor]).margin({ right: 12 })
-                Column() {
-                  Text('GitHub').fontSize(14).fontColor(this.theme.textPrimary)
-                  Text('查看项目与下载更新')
-                    .fontSize(12).fontColor(this.theme.textSecondary).margin({ top: 2 })
+              Pressable({
+                onTap: () => {
+                  this.openGithub()
+                },
+                haptic: true
+              }) {
+                Row() {
+                  SymbolGlyph($r('sys.symbol.link'))
+                    .fontSize(22).fontColor([this.theme.brandColor]).margin({ right: 12 })
+                  Column() {
+                    Text('GitHub').fontSize(14).fontColor(this.theme.textPrimary)
+                    Text('查看项目与下载更新')
+                      .fontSize(12).fontColor(this.theme.textSecondary).margin({ top: 2 })
+                  }
+                  .alignItems(HorizontalAlign.Start).layoutWeight(1)
+                  SymbolGlyph($r('sys.symbol.chevron_right'))
+                    .fontSize(10).fontColor([this.theme.textSecondary])
                 }
-                .alignItems(HorizontalAlign.Start).layoutWeight(1)
-                SymbolGlyph($r('sys.symbol.chevron_right'))
-                  .fontSize(10).fontColor([this.theme.textSecondary])
+                .width('100%').height(60)
               }
-              .width('100%').height(60)
-              .onClick(() => {
-                this.openGithub()
-              })
             }
             .width('100%')
           }

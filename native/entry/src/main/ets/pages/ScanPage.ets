@@ -18,6 +18,8 @@ import { GlassCard } from '../components/GlassCard'
 import { GlassStyle, GlassTheme, GlassBackdrop, currentGlassTheme, currentBackdrop } from '../common/GlassUtils'
 import { RADIUS_CARD, RADIUS_CHIP, PAD_PAGE, GAP_M, GAP_S } from '../common/Responsive'
 import { L10n } from '../settings/L10n'
+import { Pressable } from '../components/Pressable'
+import { tapFeedback } from '../common/Haptics'
 
 @Entry
 @Component
@@ -222,38 +224,39 @@ struct ScanPage {
   @Builder
   actionCard(icon: Resource, title: string, desc: string, primary: boolean,
     onTap: () => void) {
-    Row() {
-      SymbolGlyph(icon)
-        .fontSize(24)
-        .fontColor([primary ? this.theme.brandColor : this.theme.textSecondary])
-        .margin({ right: 12 })
-      Column() {
-        Text(title)
-          .fontSize(14)
-          .fontWeight(FontWeight.Medium)
-          .fontColor(this.theme.textPrimary)
-        Text(desc)
-          .fontSize(11)
-          .fontColor(this.theme.textSecondary)
-          .margin({ top: 3 })
+    Pressable({ onTap: onTap, haptic: true, pressScale: 0.97, pressOpacity: 0.85 }) {
+      Row() {
+        SymbolGlyph(icon)
+          .fontSize(24)
+          .fontColor([primary ? this.theme.brandColor : this.theme.textSecondary])
+          .margin({ right: 12 })
+        Column() {
+          Text(title)
+            .fontSize(14)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.theme.textPrimary)
+          Text(desc)
+            .fontSize(11)
+            .fontColor(this.theme.textSecondary)
+            .margin({ top: 3 })
+        }
+        .alignItems(HorizontalAlign.Start)
+        .layoutWeight(1)
+        if (this.scanning) {
+          LoadingProgress().width(18).height(18)
+        } else {
+          SymbolGlyph($r('sys.symbol.chevron_right'))
+            .fontSize(10)
+            .fontColor([this.theme.textSecondary])
+        }
       }
-      .alignItems(HorizontalAlign.Start)
-      .layoutWeight(1)
-      if (this.scanning) {
-        LoadingProgress().width(18).height(18)
-      } else {
-        SymbolGlyph($r('sys.symbol.chevron_right'))
-          .fontSize(10)
-          .fontColor([this.theme.textSecondary])
-      }
+      .width('100%')
+      .padding(PAD_PAGE)
+      .backgroundColor(this.theme.cardBg)
+      .borderRadius(RADIUS_CARD)
+      .border({ width: 1, color: this.theme.cardBorder })
+      .backgroundEffect({ radius: 20, saturation: 1.35 })
     }
-    .width('100%')
-    .padding(PAD_PAGE)
-    .backgroundColor(this.theme.cardBg)
-    .borderRadius(RADIUS_CARD)
-    .border({ width: 1, color: this.theme.cardBorder })
-    .backgroundEffect({ radius: 20, saturation: 1.35 })
-    .onClick(onTap)
   }
 
   @Builder
@@ -265,11 +268,15 @@ struct ScanPage {
             .fontSize(15).fontWeight(FontWeight.Bold)
             .fontColor(this.theme.textPrimary)
             .layoutWeight(1)
-          Text('关闭')
-            .fontSize(12).fontColor(this.theme.textSecondary)
-            .onClick(() => {
+          Pressable({
+            onTap: () => {
               this.pickerOpen = false
-            })
+            },
+            haptic: true
+          }) {
+            Text('关闭')
+              .fontSize(12).fontColor(this.theme.textSecondary)
+          }
         }
         .width('100%')
 
@@ -287,9 +294,8 @@ struct ScanPage {
           })
 
         Row() {
-          Text('全选')
-            .fontSize(12).fontColor(this.theme.brandColor)
-            .onClick(() => {
+          Pressable({
+            onTap: () => {
               const all: FolderOption[] = this.filteredFolders()
               const next: string[] = this.picked.slice()
               for (let i = 0; i < all.length; i++) {
@@ -298,13 +304,22 @@ struct ScanPage {
                 }
               }
               this.picked = next
-            })
-          Text('清空')
-            .fontSize(12).fontColor(this.theme.brandColor)
-            .margin({ left: 16 })
-            .onClick(() => {
+            },
+            haptic: true
+          }) {
+            Text('全选')
+              .fontSize(12).fontColor(this.theme.brandColor)
+          }
+          Pressable({
+            onTap: () => {
               this.picked = []
-            })
+            },
+            haptic: true
+          }) {
+            Text('清空')
+              .fontSize(12).fontColor(this.theme.brandColor)
+              .margin({ left: 16 })
+          }
           Blank()
           Text('已选 ' + this.picked.length.toString() + ' 个')
             .fontSize(11).fontColor(this.theme.textSecondary)
@@ -325,25 +340,28 @@ struct ScanPage {
         List() {
           ForEach(this.filteredFolders(), (f: FolderOption) => {
             ListItem() {
-              Row() {
-                SymbolGlyph(this.isPicked(f.path)
-                  ? $r('sys.symbol.checkmark_circle_fill')
-                  : $r('sys.symbol.circle'))
-                  .fontSize(19)
-                  .fontColor([this.isPicked(f.path) ? this.theme.brandColor : this.theme.textSecondary])
-                Text(this.shortPath(f.path))
-                  .fontSize(11)
-                  .fontColor(this.isPicked(f.path) ? this.theme.brandColor : this.theme.textPrimary)
-                  .layoutWeight(1)
-                  .maxLines(1)
-                  .textOverflow({ overflow: TextOverflow.Ellipsis })
-                  .margin({ left: 8 })
+              Pressable({
+                onTap: () => {
+                  this.togglePick(f.path)
+                }
+              }) {
+                Row() {
+                  SymbolGlyph(this.isPicked(f.path)
+                    ? $r('sys.symbol.checkmark_circle_fill')
+                    : $r('sys.symbol.circle'))
+                    .fontSize(19)
+                    .fontColor([this.isPicked(f.path) ? this.theme.brandColor : this.theme.textSecondary])
+                  Text(this.shortPath(f.path))
+                    .fontSize(11)
+                    .fontColor(this.isPicked(f.path) ? this.theme.brandColor : this.theme.textPrimary)
+                    .layoutWeight(1)
+                    .maxLines(1)
+                    .textOverflow({ overflow: TextOverflow.Ellipsis })
+                    .margin({ left: 8 })
+                }
+                .width('100%')
+                .padding({ top: 8, bottom: 8 })
               }
-              .width('100%')
-              .padding({ top: 8, bottom: 8 })
-              .onClick(() => {
-                this.togglePick(f.path)
-              })
             }
           }, (f: FolderOption) => f.path)
         }
@@ -362,6 +380,7 @@ struct ScanPage {
           .margin({ top: GAP_S })
           .enabled(!this.busyFolder)
           .onClick(() => {
+            tapFeedback()
             this.scanMultiple()
           })
       }
@@ -419,15 +438,19 @@ struct ScanPage {
                         .fontSize(12)
                         .fontColor(this.theme.textSecondary)
                         .layoutWeight(1)
-                      Text('选择文件夹')
-                        .fontSize(12)
-                        .fontColor(Color.White)
-                        .backgroundColor(this.theme.brandColor)
-                        .borderRadius(RADIUS_CHIP)
-                        .padding({ left: 14, right: 14, top: 8, bottom: 8 })
-                        .onClick(() => {
+                      Pressable({
+                        onTap: () => {
                           this.openPicker()
-                        })
+                        },
+                        haptic: true
+                      }) {
+                        Text('选择文件夹')
+                          .fontSize(12)
+                          .fontColor(Color.White)
+                          .backgroundColor(this.theme.brandColor)
+                          .borderRadius(RADIUS_CHIP)
+                          .padding({ left: 14, right: 14, top: 8, bottom: 8 })
+                      }
                     }
                     .width('100%')
                     .alignItems(VerticalAlign.Center)
@@ -440,13 +463,17 @@ struct ScanPage {
                           .layoutWeight(1)
                           .maxLines(1)
                           .textOverflow({ overflow: TextOverflow.Ellipsis })
-                        Text('×')
-                          .fontSize(13)
-                          .fontColor(this.theme.textSecondary)
-                          .padding({ left: 10 })
-                          .onClick(() => {
+                        Pressable({
+                          onTap: () => {
                             this.togglePick(p)
-                          })
+                          },
+                          haptic: true
+                        }) {
+                          Text('×')
+                            .fontSize(13)
+                            .fontColor(this.theme.textSecondary)
+                            .padding({ left: 10 })
+                        }
                       }
                       .width('100%')
                       .padding({ top: 6, bottom: 6 })
@@ -458,12 +485,16 @@ struct ScanPage {
                         .fontSize(11)
                         .fontColor(this.theme.textSecondary)
                         .layoutWeight(1)
-                      Text('重新选择')
-                        .fontSize(11)
-                        .fontColor(this.theme.brandColor)
-                        .onClick(() => {
+                      Pressable({
+                        onTap: () => {
                           this.openPicker()
-                        })
+                        },
+                        haptic: true
+                      }) {
+                        Text('重新选择')
+                          .fontSize(11)
+                          .fontColor(this.theme.brandColor)
+                      }
                     }
                     .width('100%')
                     .alignItems(VerticalAlign.Center)
@@ -479,6 +510,7 @@ struct ScanPage {
                       .margin({ top: GAP_S })
                       .enabled(!this.busyFolder)
                       .onClick(() => {
+                        tapFeedback()
                         this.scanMultiple()
                       })
                   }
@@ -516,29 +548,39 @@ struct ScanPage {
                   .margin({ top: GAP_S })
 
                   Row() {
-                    Text(this.cleaning ? '提交中…' : '预演')
-                      .fontSize(12)
-                      .fontColor(this.theme.brandColor)
-                      .textAlign(TextAlign.Center)
-                      .backgroundColor(this.theme.chipBg)
-                      .borderRadius(RADIUS_CHIP)
-                      .padding({ top: 9, bottom: 9 })
-                      .layoutWeight(1)
-                      .onClick(() => {
+                    Pressable({
+                      onTap: () => {
                         this.confirmClean(true)
-                      })
-                    Text(this.cleaning ? '提交中…' : '清理')
-                      .fontSize(12)
-                      .fontColor(Color.White)
-                      .textAlign(TextAlign.Center)
-                      .backgroundColor(this.cleaning ? this.theme.textSecondary : '#FFE84026')
-                      .borderRadius(RADIUS_CHIP)
-                      .padding({ top: 9, bottom: 9 })
-                      .layoutWeight(1)
-                      .margin({ left: GAP_S })
-                      .onClick(() => {
+                      },
+                      haptic: true,
+                      weight: 1
+                    }) {
+                      Text(this.cleaning ? '提交中…' : '预演')
+                        .fontSize(12)
+                        .fontColor(this.theme.brandColor)
+                        .textAlign(TextAlign.Center)
+                        .backgroundColor(this.theme.chipBg)
+                        .borderRadius(RADIUS_CHIP)
+                        .padding({ top: 9, bottom: 9 })
+                        .width('100%')
+                    }
+                    Pressable({
+                      onTap: () => {
                         this.confirmClean(false)
-                      })
+                      },
+                      haptic: true,
+                      weight: 1,
+                      marginLeft: GAP_S
+                    }) {
+                      Text(this.cleaning ? '提交中…' : '清理')
+                        .fontSize(12)
+                        .fontColor(Color.White)
+                        .textAlign(TextAlign.Center)
+                        .backgroundColor(this.cleaning ? this.theme.textSecondary : '#FFE84026')
+                        .borderRadius(RADIUS_CHIP)
+                        .padding({ top: 9, bottom: 9 })
+                        .width('100%')
+                    }
                   }
                   .width('100%')
                   .margin({ top: GAP_S })
@@ -551,23 +593,27 @@ struct ScanPage {
             // 任务队列入口
             Column() {
               GlassCard({ style: GlassStyle.THIN, theme: this.theme }) {
-                Row() {
-                  SymbolGlyph($r('sys.symbol.clock'))
-                    .fontSize(18)
-                    .fontColor([this.theme.brandColor])
-                    .margin({ right: 10 })
-                  Text('查看任务队列进度')
-                    .fontSize(13)
-                    .fontColor(this.theme.textPrimary)
-                    .layoutWeight(1)
-                  SymbolGlyph($r('sys.symbol.chevron_right'))
-                    .fontSize(10)
-                    .fontColor([this.theme.textSecondary])
+                Pressable({
+                  onTap: () => {
+                    router.pushUrl({ url: 'pages/StashTasksPage' })
+                  },
+                  haptic: true
+                }) {
+                  Row() {
+                    SymbolGlyph($r('sys.symbol.clock'))
+                      .fontSize(18)
+                      .fontColor([this.theme.brandColor])
+                      .margin({ right: 10 })
+                    Text('查看任务队列进度')
+                      .fontSize(13)
+                      .fontColor(this.theme.textPrimary)
+                      .layoutWeight(1)
+                    SymbolGlyph($r('sys.symbol.chevron_right'))
+                      .fontSize(10)
+                      .fontColor([this.theme.textSecondary])
+                  }
+                  .width('100%')
                 }
-                .width('100%')
-                .onClick(() => {
-                  router.pushUrl({ url: 'pages/StashTasksPage' })
-                })
               }
             }
             .width('100%').margin({ top: GAP_M })

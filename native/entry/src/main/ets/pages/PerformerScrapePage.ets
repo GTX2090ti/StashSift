@@ -21,6 +21,8 @@ import { RefreshBar } from '../components/RefreshBar'
 import { GlassStyle, GlassTheme, GlassBackdrop, currentGlassTheme, currentBackdrop } from '../common/GlassUtils'
 import { L10n } from '../settings/L10n'
 import { CacheRegistry } from '../common/CacheRegistry'
+import { Pressable } from '../components/Pressable'
+import { tapFeedback } from '../common/Haptics'
 import {
   countryText, hairColorText, eyeColorText, breastTypeText, ethnicityText
 } from '../common/PerformerMetadata'
@@ -668,22 +670,27 @@ struct PerformerScrapePage {
 
   @Builder
   modeChip(m: number, label: string) {
-    Text(label)
-      .fontSize(14)
-      .fontColor(this.mode === m ? Color.White : this.theme.textSecondary)
-      .textAlign(TextAlign.Center)
-      .backgroundColor(this.mode === m ? this.theme.brandColor : this.theme.chipBg)
-      .borderRadius(8)
-      .padding({ top: 9, bottom: 9 })
-      .layoutWeight(1)
-      .onClick(() => {
+    Pressable({
+      onTap: () => {
         if (this.mode !== m) {
           this.mode = m
           this.status = ''
           this.statusError = false
           this.hasResult = false
         }
-      })
+      },
+      haptic: true,
+      weight: 1
+    }) {
+      Text(label)
+        .fontSize(14)
+        .fontColor(this.mode === m ? Color.White : this.theme.textSecondary)
+        .textAlign(TextAlign.Center)
+        .backgroundColor(this.mode === m ? this.theme.brandColor : this.theme.chipBg)
+        .borderRadius(8)
+        .padding({ top: 9, bottom: 9 })
+        .width('100%')
+    }
   }
 
   /** 结果里的一行「标签 + 值」 */
@@ -739,16 +746,20 @@ struct PerformerScrapePage {
                     .width('100%')
                   Flex({ wrap: FlexWrap.Wrap }) {
                     ForEach(this.boxNames, (n: string, idx: number) => {
-                      Text(n)
-                        .fontSize(13)
-                        .fontColor(this.selectedBox === idx ? Color.White : this.theme.textPrimary)
-                        .backgroundColor(this.selectedBox === idx ? this.theme.brandColor : this.theme.chipBg)
-                        .borderRadius(RADIUS_CHIP)
-                        .padding({ left: 12, right: 12, top: 7, bottom: 7 })
-                        .margin({ right: 6, bottom: 6 })
-                        .onClick(() => {
+                      Pressable({
+                        onTap: () => {
                           this.selectedBox = idx
-                        })
+                        },
+                        haptic: true
+                      }) {
+                        Text(n)
+                          .fontSize(13)
+                          .fontColor(this.selectedBox === idx ? Color.White : this.theme.textPrimary)
+                          .backgroundColor(this.selectedBox === idx ? this.theme.brandColor : this.theme.chipBg)
+                          .borderRadius(RADIUS_CHIP)
+                          .padding({ left: 12, right: 12, top: 7, bottom: 7 })
+                          .margin({ right: 6, bottom: 6 })
+                      }
                     }, (n: string, i: number) => n + i.toString())
                   }
                   .width('100%')
@@ -766,6 +777,12 @@ struct PerformerScrapePage {
             Column() {
               GlassCard({ style: GlassStyle.THIN, theme: this.theme }) {
                 Column() {
+                  Pressable({
+                    onTap: () => {
+                      this.showScrapers = !this.showScrapers
+                    },
+                    haptic: true
+                  }) {
                   Row() {
                     Text('刮削器')
                       .fontSize(12)
@@ -778,45 +795,49 @@ struct PerformerScrapePage {
                       .layoutWeight(1)
                       .maxLines(1)
                       .textOverflow({ overflow: TextOverflow.Ellipsis })
-                    Text('安装')
-                      .fontSize(11)
-                      .fontColor(this.theme.brandColor)
-                      .backgroundColor(this.theme.chipBg)
-                      .borderRadius(RADIUS_CHIP)
-                      .padding({ left: 8, right: 8, top: 3, bottom: 3 })
-                      .margin({ right: 8 })
-                      .onClick(() => {
+                    Pressable({
+                      onTap: () => {
                         router.pushUrl({ url: 'pages/ScraperStorePage' })
-                      })
+                      }
+                    }) {
+                      Text('安装')
+                        .fontSize(11)
+                        .fontColor(this.theme.brandColor)
+                        .backgroundColor(this.theme.chipBg)
+                        .borderRadius(RADIUS_CHIP)
+                        .padding({ left: 8, right: 8, top: 3, bottom: 3 })
+                        .margin({ right: 8 })
+                    }
                     SymbolGlyph(this.showScrapers ? $r('sys.symbol.chevron_down') : $r('sys.symbol.chevron_right'))
                       .fontSize(10)
                       .fontColor([this.theme.textSecondary])
                   }
                   .width('100%')
                   .alignItems(VerticalAlign.Center)
-                  .onClick(() => {
-                    this.showScrapers = !this.showScrapers
-                  })
+                  }
 
                   if (this.showScrapers) {
                     Column() {
                       ForEach(this.scraperNames, (n: string, idx: number) => {
-                        Row() {
-                          Text(n)
-                            .fontSize(13)
-                            .fontColor(this.selectedScraper === idx ? this.theme.brandColor : this.theme.textPrimary)
-                            .layoutWeight(1)
-                            .maxLines(1)
-                            .textOverflow({ overflow: TextOverflow.Ellipsis })
-                          if (this.selectedScraper === idx) {
-                            Text('已选').fontSize(11).fontColor(this.theme.brandColor)
+                        Pressable({
+                          onTap: () => {
+                            this.selectedScraper = idx
                           }
+                        }) {
+                          Row() {
+                            Text(n)
+                              .fontSize(13)
+                              .fontColor(this.selectedScraper === idx ? this.theme.brandColor : this.theme.textPrimary)
+                              .layoutWeight(1)
+                              .maxLines(1)
+                              .textOverflow({ overflow: TextOverflow.Ellipsis })
+                            if (this.selectedScraper === idx) {
+                              Text('已选').fontSize(11).fontColor(this.theme.brandColor)
+                            }
+                          }
+                          .width('100%')
+                          .padding({ top: 7, bottom: 7 })
                         }
-                        .width('100%')
-                        .padding({ top: 7, bottom: 7 })
-                        .onClick(() => {
-                          this.selectedScraper = idx
-                        })
                       }, (n: string) => n)
                     }
                     .width('100%')
@@ -983,6 +1004,7 @@ struct PerformerScrapePage {
               .margin({ top: 8 })
               .enabled(!this.busy)
               .onClick(() => {
+                tapFeedback()
                 this.applyResult()
               })
           }
@@ -1009,6 +1031,7 @@ struct PerformerScrapePage {
               .borderRadius(12)
               .enabled(!this.busy)
               .onClick(() => {
+                tapFeedback()
                 this.doScrape()
               })
             Button('返回')
@@ -1020,6 +1043,7 @@ struct PerformerScrapePage {
               .borderRadius(12)
               .margin({ left: 8 })
               .onClick(() => {
+                tapFeedback()
                 router.back()
               })
           }
@@ -1035,6 +1059,7 @@ struct PerformerScrapePage {
             .borderRadius(12)
             .enabled(!this.busy)
             .onClick(() => {
+              tapFeedback()
               this.doScrape()
             })
         }

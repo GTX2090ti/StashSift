@@ -10,6 +10,7 @@ import { GlassNavBar } from '../components/GlassNavBar'
 import { GlassStyle, GlassTheme, GlassBackdrop, currentGlassTheme, currentBackdrop } from '../common/GlassUtils'
 import { RADIUS_CARD, RADIUS_CHIP, PAD_PAGE, GAP_M, GAP_S } from '../common/Responsive'
 import { L10n } from '../settings/L10n'
+import { Pressable } from '../components/Pressable'
 
 @Entry
 @Component
@@ -92,14 +93,15 @@ struct DedupePage {
 
   @Builder
   chip(label: string, active: boolean, onTap: () => void) {
-    Text(label)
-      .fontSize(12)
-      .fontColor(active ? Color.White : this.theme.textSecondary)
-      .backgroundColor(active ? this.theme.brandColor : this.theme.chipBg)
-      .borderRadius(RADIUS_CHIP)
-      .padding({ left: 12, right: 12, top: 7, bottom: 7 })
-      .margin({ right: GAP_S, bottom: GAP_S })
-      .onClick(onTap)
+    Pressable({ onTap: onTap, haptic: true }) {
+      Text(label)
+        .fontSize(12)
+        .fontColor(active ? Color.White : this.theme.textSecondary)
+        .backgroundColor(active ? this.theme.brandColor : this.theme.chipBg)
+        .borderRadius(RADIUS_CHIP)
+        .padding({ left: 12, right: 12, top: 7, bottom: 7 })
+        .margin({ right: GAP_S, bottom: GAP_S })
+    }
   }
 
   @Builder
@@ -108,17 +110,20 @@ struct DedupePage {
       Scroll() {
         Row() {
           ForEach(g, (s: Scene) => {
-            Column() {
-              Column() { AuthImage({ rawPath: s.poster }) }.width(140).aspectRatio(16 / 9).clip(true)
-              Text(s.title.length === 0 ? '（无标题）' : s.title)
-                .fontSize(10).fontColor(this.theme.textSecondary)
-                .maxLines(2).width(140).margin({ top: 4 })
-                .textOverflow({ overflow: TextOverflow.Ellipsis })
+            Pressable({
+              onTap: () => {
+                router.pushUrl({ url: 'pages/SceneDetailPage', params: { 'id': s.id } })
+              }
+            }) {
+              Column() {
+                Column() { AuthImage({ rawPath: s.poster }) }.width(140).aspectRatio(16 / 9).clip(true)
+                Text(s.title.length === 0 ? '（无标题）' : s.title)
+                  .fontSize(10).fontColor(this.theme.textSecondary)
+                  .maxLines(2).width(140).margin({ top: 4 })
+                  .textOverflow({ overflow: TextOverflow.Ellipsis })
+              }
+              .margin({ right: GAP_S })
             }
-            .margin({ right: GAP_S })
-            .onClick(() => {
-              router.pushUrl({ url: 'pages/SceneDetailPage', params: { 'id': s.id } })
-            })
           }, (s: Scene) => s.id)
         }
       }
@@ -127,17 +132,25 @@ struct DedupePage {
       .width('100%')
 
       Row() {
-        Text('保留第一个，删其余')
-          .fontSize(12).fontColor(this.theme.textPrimary)
-          .backgroundColor(this.theme.chipBg).borderRadius(RADIUS_CHIP)
-          .padding({ left: 12, right: 12, top: 7, bottom: 7 })
-          .margin({ right: GAP_S })
-          .onClick(() => { this.keepFirst(g) })
-        Text('合并到第一个')
-          .fontSize(12).fontColor(Color.White)
-          .backgroundColor(this.theme.brandColor).borderRadius(RADIUS_CHIP)
-          .padding({ left: 12, right: 12, top: 7, bottom: 7 })
-          .onClick(() => { this.mergeIntoFirst(g) })
+        Pressable({
+          onTap: () => { this.keepFirst(g) },
+          haptic: true
+        }) {
+          Text('保留第一个，删其余')
+            .fontSize(12).fontColor(this.theme.textPrimary)
+            .backgroundColor(this.theme.chipBg).borderRadius(RADIUS_CHIP)
+            .padding({ left: 12, right: 12, top: 7, bottom: 7 })
+            .margin({ right: GAP_S })
+        }
+        Pressable({
+          onTap: () => { this.mergeIntoFirst(g) },
+          haptic: true
+        }) {
+          Text('合并到第一个')
+            .fontSize(12).fontColor(Color.White)
+            .backgroundColor(this.theme.brandColor).borderRadius(RADIUS_CHIP)
+            .padding({ left: 12, right: 12, top: 7, bottom: 7 })
+        }
       }
       .width('100%').margin({ top: GAP_S })
     }
@@ -162,11 +175,15 @@ struct DedupePage {
         this.chip('距离 5', this.distance === 5, () => { this.distance = 5 })
         this.chip('距离 10', this.distance === 10, () => { this.distance = 10 })
         this.chip('距离 20', this.distance === 20, () => { this.distance = 20 })
-        Text(this.loading ? '扫描中…' : '开始扫描')
-          .fontSize(12).fontColor(Color.White)
-          .backgroundColor(this.theme.brandColor).borderRadius(RADIUS_CHIP)
-          .padding({ left: 14, right: 14, top: 7, bottom: 7 })
-          .onClick(() => { this.scan() })
+        Pressable({
+          onTap: () => { this.scan() },
+          haptic: true
+        }) {
+          Text(this.loading ? '扫描中…' : '开始扫描')
+            .fontSize(12).fontColor(Color.White)
+            .backgroundColor(this.theme.brandColor).borderRadius(RADIUS_CHIP)
+            .padding({ left: 14, right: 14, top: 7, bottom: 7 })
+        }
       }
       .width('100%').padding({ left: PAD_PAGE, right: PAD_PAGE, bottom: GAP_S })
 

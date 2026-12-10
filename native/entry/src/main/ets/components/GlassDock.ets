@@ -11,6 +11,7 @@ import {
   DOCK_MARGIN, RADIUS_DOCK, PAD_PAGE, GAP_XS
 } from '../common/Responsive'
 import { L10n } from '../settings/L10n'
+import { Pressable } from './Pressable'
 
 @Component
 export struct GlassDock {
@@ -80,24 +81,28 @@ export struct GlassDock {
 
   @Builder
   navItem(index: number) {
-    Column() {
-      SymbolGlyph(this.icons[index])
-        .fontSize(DOCK_ICON)
-        .fontColor([this.current === index ? this.theme.brandColor : this.theme.textSecondary])
-      Text(L10n.translate(this.titles[index]))
-        .fontSize(DOCK_LABEL)
-        .fontColor(this.current === index ? this.theme.brandColor : this.theme.textSecondary)
-        .margin({ top: GAP_XS / 2 })
+    Pressable({
+      onTap: () => {
+        this.go(index)
+      },
+      haptic: true
+    }) {
+      Column() {
+        SymbolGlyph(this.icons[index])
+          .fontSize(DOCK_ICON)
+          .fontColor([this.current === index ? this.theme.brandColor : this.theme.textSecondary])
+        Text(L10n.translate(this.titles[index]))
+          .fontSize(DOCK_LABEL)
+          .fontColor(this.current === index ? this.theme.brandColor : this.theme.textSecondary)
+          .margin({ top: GAP_XS / 2 })
+      }
+      .width(DOCK_ITEM_W)
+      .height(DOCK_ITEM_H)
+      .justifyContent(FlexAlign.Center)
+      .alignItems(HorizontalAlign.Center)
+      .borderRadius(DOCK_ITEM_H / 2)
+      .backgroundColor(this.current === index ? this.theme.chipBg : Color.Transparent)
     }
-    .width(DOCK_ITEM_W)
-    .height(DOCK_ITEM_H)
-    .justifyContent(FlexAlign.Center)
-    .alignItems(HorizontalAlign.Center)
-    .borderRadius(DOCK_ITEM_H / 2)
-    .backgroundColor(this.current === index ? this.theme.chipBg : Color.Transparent)
-    .onClick(() => {
-      this.go(index)
-    })
   }
 
   build() {

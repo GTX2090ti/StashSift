@@ -7,6 +7,7 @@
  */
 import { GlassTheme, GLASS_THEME_LIGHT } from '../common/GlassUtils'
 import { RADIUS_CHIP, GAP_S } from '../common/Responsive'
+import { Pressable } from './Pressable'
 
 @Component
 export struct FilterChip {
@@ -16,17 +17,21 @@ export struct FilterChip {
   onTap: () => void = () => {}
 
   build() {
-    Text(this.label)
-      .fontSize(12)
-      .fontColor(this.active ? Color.White : this.theme.textPrimary)
-      .backgroundColor(this.active ? this.theme.brandColor : this.theme.chipBg)
-      .borderRadius(RADIUS_CHIP)
-      .padding({ left: 12, right: 12, top: 7, bottom: 7 })
-      .margin({ right: GAP_S, bottom: GAP_S })
-      .maxLines(1)
-      .textOverflow({ overflow: TextOverflow.Ellipsis })
-      .onClick(() => {
+    Pressable({
+      onTap: () => {
         this.onTap()
-      })
+      },
+      haptic: true
+    }) {
+      Text(this.label)
+        .fontSize(12)
+        .fontColor(this.active ? Color.White : this.theme.textPrimary)
+        .backgroundColor(this.active ? this.theme.brandColor : this.theme.chipBg)
+        .borderRadius(RADIUS_CHIP)
+        .padding({ left: 12, right: 12, top: 7, bottom: 7 })
+        .margin({ right: GAP_S, bottom: GAP_S })
+        .maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+    }
   }
 }

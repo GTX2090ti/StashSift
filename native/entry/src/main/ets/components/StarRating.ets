@@ -5,6 +5,7 @@
  * 点当前星再点一次可清零。
  */
 import { RADIUS_CHIP } from '../common/Responsive'
+import { Pressable } from './Pressable'
 
 @Component
 export struct StarRating {
@@ -24,13 +25,17 @@ export struct StarRating {
   build() {
     Row() {
       ForEach([1, 2, 3, 4, 5], (i: number) => {
-        SymbolGlyph(i <= this.stars() ? $r('sys.symbol.star_fill') : $r('sys.symbol.star'))
-          .fontSize(this.starSize)
-          .fontColor([i <= this.stars() ? this.filledColor : this.emptyColor])
-          .margin({ right: 6 })
-          .onClick(() => {
+        Pressable({
+          onTap: () => {
             this.onChange(this.value === i * 20 ? 0 : i * 20)
-          })
+          },
+          haptic: true
+        }) {
+          SymbolGlyph(i <= this.stars() ? $r('sys.symbol.star_fill') : $r('sys.symbol.star'))
+            .fontSize(this.starSize)
+            .fontColor([i <= this.stars() ? this.filledColor : this.emptyColor])
+            .margin({ right: 6 })
+        }
       }, (i: number) => i.toString())
 
       if (this.showValue) {

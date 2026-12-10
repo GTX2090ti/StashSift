@@ -16,6 +16,8 @@ import {
 import { L10n } from '../settings/L10n'
 import { PickItem, loadOptions } from '../common/OptionCache'
 import { FilterChip } from '../components/FilterChip'
+import { Pressable } from '../components/Pressable'
+import { tapFeedback } from '../common/Haptics'
 import { PAD_PAGE, RADIUS_CHIP, RADIUS_CARD, GAP_M, GAP_S, GAP_XS } from '../common/Responsive'
 
 class NamedItem {
@@ -507,18 +509,22 @@ struct SceneFilterPage {
               .fontWeight(FontWeight.Medium)
               .fontColor(this.theme.textPrimary)
               .layoutWeight(1)
-            Text(this.saveOpen ? L10n.translate('取消') : L10n.translate('保存当前筛选'))
-              .fontSize(12)
-              .fontColor(this.theme.brandColor)
-              .backgroundColor(this.theme.chipBg)
-              .borderRadius(RADIUS_CHIP)
-              .padding({ left: 10, right: 10, top: 5, bottom: 5 })
-              .onClick(() => {
+            Pressable({
+              onTap: () => {
                 this.saveOpen = !this.saveOpen
                 if (!this.saveOpen) {
                   this.saveName = ''
                 }
-              })
+              },
+              haptic: true
+            }) {
+              Text(this.saveOpen ? L10n.translate('取消') : L10n.translate('保存当前筛选'))
+                .fontSize(12)
+                .fontColor(this.theme.brandColor)
+                .backgroundColor(this.theme.chipBg)
+                .borderRadius(RADIUS_CHIP)
+                .padding({ left: 10, right: 10, top: 5, bottom: 5 })
+            }
           }
           .width('100%')
           .margin({ top: 14, bottom: 8 })
@@ -533,20 +539,28 @@ struct SceneFilterPage {
             Flex({ wrap: FlexWrap.Wrap }) {
               ForEach(this.saved, (f: SavedFilter) => {
                 Row() {
-                  Text(f.name + ' · ' + f.activeCount().toString())
-                    .fontSize(12)
-                    .fontColor(this.theme.textPrimary)
-                    .maxLines(1)
-                    .onClick(() => {
+                  Pressable({
+                    onTap: () => {
                       this.applySaved(f)
-                    })
-                  Text('×')
-                    .fontSize(14)
-                    .fontColor(this.theme.textSecondary)
-                    .margin({ left: 8 })
-                    .onClick(() => {
+                    },
+                    haptic: true
+                  }) {
+                    Text(f.name + ' · ' + f.activeCount().toString())
+                      .fontSize(12)
+                      .fontColor(this.theme.textPrimary)
+                      .maxLines(1)
+                  }
+                  Pressable({
+                    onTap: () => {
                       this.confirmDeleteSaved(f)
-                    })
+                    },
+                    haptic: true
+                  }) {
+                    Text('×')
+                      .fontSize(14)
+                      .fontColor(this.theme.textSecondary)
+                      .margin({ left: 8 })
+                  }
                 }
                 .backgroundColor(this.theme.chipBg)
                 .borderRadius(RADIUS_CHIP)
@@ -570,18 +584,22 @@ struct SceneFilterPage {
                 .onChange((v: string) => {
                   this.saveName = v
                 })
-              Text(L10n.translate('保存'))
-                .fontSize(12)
-                .fontColor(Color.White)
-                .backgroundColor(this.theme.brandColor)
-                .borderRadius(RADIUS_CHIP)
-                .height(38)
-                .padding({ left: 14, right: 14 })
-                .textAlign(TextAlign.Center)
-                .margin({ left: GAP_S })
-                .onClick(() => {
+              Pressable({
+                onTap: () => {
                   this.saveCurrent()
-                })
+                },
+                haptic: true
+              }) {
+                Text(L10n.translate('保存'))
+                  .fontSize(12)
+                  .fontColor(Color.White)
+                  .backgroundColor(this.theme.brandColor)
+                  .borderRadius(RADIUS_CHIP)
+                  .height(38)
+                  .padding({ left: 14, right: 14 })
+                  .textAlign(TextAlign.Center)
+                  .margin({ left: GAP_S })
+              }
             }
             .width('100%')
             .margin({ bottom: 6 })
@@ -709,31 +727,39 @@ struct SceneFilterPage {
               .onSubmit(() => {
                 this.searchRemote()
               })
-            Text(L10n.translate('搜索'))
-              .fontSize(13)
-              .fontColor(this.theme.brandColor)
-              .backgroundColor(this.theme.chipBg)
-              .borderRadius(RADIUS_CHIP)
-              .height(40)
-              .padding({ left: 14, right: 14 })
-              .textAlign(TextAlign.Center)
-              .margin({ left: GAP_S })
-              .onClick(() => {
+            Pressable({
+              onTap: () => {
                 this.searchRemote()
-              })
-            Text(L10n.translate('清空'))
-              .fontSize(13)
-              .fontColor(this.theme.textSecondary)
-              .backgroundColor(this.theme.chipBg)
-              .borderRadius(RADIUS_CHIP)
-              .height(40)
-              .padding({ left: 14, right: 14 })
-              .textAlign(TextAlign.Center)
-              .margin({ left: GAP_S })
-              .onClick(() => {
+              },
+              haptic: true
+            }) {
+              Text(L10n.translate('搜索'))
+                .fontSize(13)
+                .fontColor(this.theme.brandColor)
+                .backgroundColor(this.theme.chipBg)
+                .borderRadius(RADIUS_CHIP)
+                .height(40)
+                .padding({ left: 14, right: 14 })
+                .textAlign(TextAlign.Center)
+                .margin({ left: GAP_S })
+            }
+            Pressable({
+              onTap: () => {
                 this.keyword = ''
                 this.loadRefs()
-              })
+              },
+              haptic: true
+            }) {
+              Text(L10n.translate('清空'))
+                .fontSize(13)
+                .fontColor(this.theme.textSecondary)
+                .backgroundColor(this.theme.chipBg)
+                .borderRadius(RADIUS_CHIP)
+                .height(40)
+                .padding({ left: 14, right: 14 })
+                .textAlign(TextAlign.Center)
+                .margin({ left: GAP_S })
+            }
           }
           .width('100%')
 
@@ -756,47 +782,59 @@ struct SceneFilterPage {
           } else {
             // 注意：这里必须「内联」写标题，不能用 @Builder 传字符串参数——
             // ArkUI 的 @Builder 按值传参不会订阅状态变化，标题里的计数会永远停在首屏渲染的值。
-            Row() {
-              Text(this.sectionLabel('工作室', this.studios.length, this.studioIds.length))
-                .fontSize(14).fontWeight(FontWeight.Bold)
-                .fontColor(this.theme.textPrimary).layoutWeight(1)
-              Text(this.openStudio ? L10n.translate('收起') : L10n.translate('展开'))
-                .fontSize(12).fontColor(this.theme.textSecondary)
+            Pressable({
+              onTap: () => {
+                this.openStudio = !this.openStudio
+              },
+              haptic: true
+            }) {
+              Row() {
+                Text(this.sectionLabel('工作室', this.studios.length, this.studioIds.length))
+                  .fontSize(14).fontWeight(FontWeight.Bold)
+                  .fontColor(this.theme.textPrimary).layoutWeight(1)
+                Text(this.openStudio ? L10n.translate('收起') : L10n.translate('展开'))
+                  .fontSize(12).fontColor(this.theme.textSecondary)
+              }
+              .width('100%').padding({ top: 12, bottom: 6 })
             }
-            .width('100%').padding({ top: 12, bottom: 6 })
-            .onClick(() => {
-              this.openStudio = !this.openStudio
-            })
             if (this.openStudio) {
               this.nameChipsFor('studio')
             }
 
-            Row() {
-              Text(this.sectionLabel('演员', this.performers.length, this.performerIds.length))
-                .fontSize(14).fontWeight(FontWeight.Bold)
-                .fontColor(this.theme.textPrimary).layoutWeight(1)
-              Text(this.openPerformer ? L10n.translate('收起') : L10n.translate('展开'))
-                .fontSize(12).fontColor(this.theme.textSecondary)
+            Pressable({
+              onTap: () => {
+                this.openPerformer = !this.openPerformer
+              },
+              haptic: true
+            }) {
+              Row() {
+                Text(this.sectionLabel('演员', this.performers.length, this.performerIds.length))
+                  .fontSize(14).fontWeight(FontWeight.Bold)
+                  .fontColor(this.theme.textPrimary).layoutWeight(1)
+                Text(this.openPerformer ? L10n.translate('收起') : L10n.translate('展开'))
+                  .fontSize(12).fontColor(this.theme.textSecondary)
+              }
+              .width('100%').padding({ top: 12, bottom: 6 })
             }
-            .width('100%').padding({ top: 12, bottom: 6 })
-            .onClick(() => {
-              this.openPerformer = !this.openPerformer
-            })
             if (this.openPerformer) {
               this.nameChipsFor('performer')
             }
 
-            Row() {
-              Text(this.sectionLabel('标签', this.tags.length, this.tagIds.length))
-                .fontSize(14).fontWeight(FontWeight.Bold)
-                .fontColor(this.theme.textPrimary).layoutWeight(1)
-              Text(this.openTag ? L10n.translate('收起') : L10n.translate('展开'))
-                .fontSize(12).fontColor(this.theme.textSecondary)
+            Pressable({
+              onTap: () => {
+                this.openTag = !this.openTag
+              },
+              haptic: true
+            }) {
+              Row() {
+                Text(this.sectionLabel('标签', this.tags.length, this.tagIds.length))
+                  .fontSize(14).fontWeight(FontWeight.Bold)
+                  .fontColor(this.theme.textPrimary).layoutWeight(1)
+                Text(this.openTag ? L10n.translate('收起') : L10n.translate('展开'))
+                  .fontSize(12).fontColor(this.theme.textSecondary)
+              }
+              .width('100%').padding({ top: 12, bottom: 6 })
             }
-            .width('100%').padding({ top: 12, bottom: 6 })
-            .onClick(() => {
-              this.openTag = !this.openTag
-            })
             if (this.openTag) {
               this.nameChipsFor('tag')
             }
@@ -839,6 +877,7 @@ struct SceneFilterPage {
           .backgroundColor(this.theme.chipBg)
           .borderRadius(22)
           .onClick(() => {
+            tapFeedback()
             this.reset()
           })
         Blank().width(GAP_M)
@@ -850,6 +889,7 @@ struct SceneFilterPage {
           .backgroundColor(this.theme.brandColor)
           .borderRadius(22)
           .onClick(() => {
+            tapFeedback()
             this.apply()
           })
       }

@@ -14,6 +14,8 @@ import { RefreshBar } from '../components/RefreshBar'
 import { GlassStyle, GlassTheme, GLASS_THEME_LIGHT, GlassBackdrop, currentGlassTheme, currentBackdrop, buildMaterial } from '../common/GlassUtils'
 import { L10n } from '../settings/L10n'
 import { CacheRegistry } from '../common/CacheRegistry'
+import { Pressable } from '../components/Pressable'
+import { tapFeedback } from '../common/Haptics'
 
 interface ScrapeParams {
   sceneId?: string
@@ -746,6 +748,12 @@ struct ScrapePage {
             Column() {
               GlassCard({ style: GlassStyle.THIN, theme: this.theme }) {
                 Column() {
+                  Pressable({
+                    onTap: () => {
+                      this.showScrapers = !this.showScrapers
+                    },
+                    haptic: true
+                  }) {
                   Row() {
                     Text('刮削器')
                       .fontSize(12)
@@ -758,46 +766,50 @@ struct ScrapePage {
                       .layoutWeight(1)
                       .maxLines(1)
                       .textOverflow({ overflow: TextOverflow.Ellipsis })
-                    Text('安装')
-                      .fontSize(11)
-                      .fontColor(this.theme.brandColor)
-                      .backgroundColor(this.theme.chipBg)
-                      .borderRadius(RADIUS_CHIP)
-                      .padding({ left: 8, right: 8, top: 3, bottom: 3 })
-                      .margin({ right: 8 })
-                      .onClick(() => {
+                    Pressable({
+                      onTap: () => {
                         router.pushUrl({ url: 'pages/ScraperStorePage' })
-                      })
+                      }
+                    }) {
+                      Text('安装')
+                        .fontSize(11)
+                        .fontColor(this.theme.brandColor)
+                        .backgroundColor(this.theme.chipBg)
+                        .borderRadius(RADIUS_CHIP)
+                        .padding({ left: 8, right: 8, top: 3, bottom: 3 })
+                        .margin({ right: 8 })
+                    }
                     SymbolGlyph(this.showScrapers ? $r('sys.symbol.chevron_down') : $r('sys.symbol.chevron_right'))
                       .fontSize(10)
                       .fontColor([this.theme.textSecondary])
                   }
                   .width('100%')
                   .alignItems(VerticalAlign.Center)
-                  .onClick(() => {
-                    this.showScrapers = !this.showScrapers
-                  })
+                  }
 
                   if (this.showScrapers) {
                     // 不套内层 Scroll：页面本身可滚，内层再套一层会抢手势、只露出一截
                     Column() {
                       ForEach(this.scraperNames, (n: string, idx: number) => {
-                        Row() {
-                          Text(n)
-                            .fontSize(13)
-                            .fontColor(this.selectedScraper === idx ? this.theme.brandColor : this.theme.textPrimary)
-                            .layoutWeight(1)
-                            .maxLines(1)
-                            .textOverflow({ overflow: TextOverflow.Ellipsis })
-                          if (this.selectedScraper === idx) {
-                            Text('已选').fontSize(11).fontColor(this.theme.brandColor)
+                        Pressable({
+                          onTap: () => {
+                            this.selectedScraper = idx
                           }
+                        }) {
+                          Row() {
+                            Text(n)
+                              .fontSize(13)
+                              .fontColor(this.selectedScraper === idx ? this.theme.brandColor : this.theme.textPrimary)
+                              .layoutWeight(1)
+                              .maxLines(1)
+                              .textOverflow({ overflow: TextOverflow.Ellipsis })
+                            if (this.selectedScraper === idx) {
+                              Text('已选').fontSize(11).fontColor(this.theme.brandColor)
+                            }
+                          }
+                          .width('100%')
+                          .padding({ top: 7, bottom: 7 })
                         }
-                        .width('100%')
-                        .padding({ top: 7, bottom: 7 })
-                        .onClick(() => {
-                          this.selectedScraper = idx
-                        })
                       }, (n: string) => n)
                     }
                     .width('100%')
@@ -822,14 +834,8 @@ struct ScrapePage {
                     .width('100%')
                   Flex({ wrap: FlexWrap.Wrap }) {
                     ForEach(this.urlHints, (u: string) => {
-                      Text(u)
-                        .fontSize(10)
-                        .fontColor(this.theme.brandColor)
-                        .backgroundColor(this.theme.chipBg)
-                        .borderRadius(RADIUS_CHIP)
-                        .padding({ left: 8, right: 8, top: 3, bottom: 3 })
-                        .margin({ right: 6, top: 6 })
-                        .onClick(() => {
+                      Pressable({
+                        onTap: () => {
                           // Fantia 有专用页（只收数字 ID，且写回规则独立），直接跳过去
                           if (u.startsWith('fantia.jp')) {
                             router.pushUrl({
@@ -842,7 +848,17 @@ struct ScrapePage {
                           this.urlText = 'https://' + u + '/'
                           this.statusError = false
                           this.status = '已填入前缀，补上作品 ID 后点「开始刮削」'
-                        })
+                        },
+                        haptic: true
+                      }) {
+                        Text(u)
+                          .fontSize(10)
+                          .fontColor(this.theme.brandColor)
+                          .backgroundColor(this.theme.chipBg)
+                          .borderRadius(RADIUS_CHIP)
+                          .padding({ left: 8, right: 8, top: 3, bottom: 3 })
+                          .margin({ right: 6, top: 6 })
+                      }
                     }, (u: string, i: number) => u + i.toString())
                   }
                   .width('100%')
@@ -877,12 +893,16 @@ struct ScrapePage {
                       .fontColor(this.theme.textSecondary)
                       .layoutWeight(1)
                     if (this.sceneId.length > 0) {
-                      Text('重新读取标题')
-                        .fontSize(11)
-                        .fontColor(this.theme.brandColor)
-                        .onClick(() => {
+                      Pressable({
+                        onTap: () => {
                           this.loadFileName()
-                        })
+                        },
+                        haptic: true
+                      }) {
+                        Text('重新读取标题')
+                          .fontSize(11)
+                          .fontColor(this.theme.brandColor)
+                      }
                     }
                   }
                   .width('100%')
@@ -939,6 +959,7 @@ struct ScrapePage {
               .borderRadius(RADIUS_CHIP)
               .margin({ top: 8 })
               .onClick(() => {
+                tapFeedback()
                 this.setMode(2)
               })
           }
@@ -1091,6 +1112,7 @@ struct ScrapePage {
               .margin({ top: 10 })
               .enabled(!this.busy)
               .onClick(() => {
+                tapFeedback()
                 this.applyResult()
               })
           }
@@ -1117,6 +1139,7 @@ struct ScrapePage {
               .borderRadius(12)
               .enabled(!this.busy)
               .onClick(() => {
+                tapFeedback()
                 this.doScrape()
               })
             Button('返回')
@@ -1128,6 +1151,7 @@ struct ScrapePage {
               .borderRadius(12)
               .margin({ left: 8 })
               .onClick(() => {
+                tapFeedback()
                 router.back()
               })
           }
@@ -1143,6 +1167,7 @@ struct ScrapePage {
             .borderRadius(12)
             .enabled(!this.busy)
             .onClick(() => {
+              tapFeedback()
               this.doScrape()
             })
         }
@@ -1163,16 +1188,21 @@ struct ScrapePage {
 
   @Builder
   modeChip(m: number, label: string) {
-    Text(label)
-      .fontSize(14)
-      .fontColor(this.mode === m ? Color.White : this.theme.textSecondary)
-      .textAlign(TextAlign.Center)
-      .backgroundColor(this.mode === m ? this.theme.brandColor : this.theme.chipBg)
-      .borderRadius(8)
-      .padding({ top: 9, bottom: 9 })
-      .layoutWeight(1)
-      .onClick(() => {
+    Pressable({
+      onTap: () => {
         this.setMode(m)
-      })
+      },
+      haptic: true,
+      weight: 1
+    }) {
+      Text(label)
+        .fontSize(14)
+        .fontColor(this.mode === m ? Color.White : this.theme.textSecondary)
+        .textAlign(TextAlign.Center)
+        .backgroundColor(this.mode === m ? this.theme.brandColor : this.theme.chipBg)
+        .borderRadius(8)
+        .padding({ top: 9, bottom: 9 })
+        .width('100%')
+    }
   }
 }

@@ -7,6 +7,7 @@
 import { GlassTheme, currentGlassTheme } from '../common/GlassUtils'
 import { SortOption, buildSortMenu } from '../common/Sorts'
 import { RADIUS_CHIP, GAP_M, GAP_S } from '../common/Responsive'
+import { Pressable } from './Pressable'
 
 @Component
 export struct SortBar {
@@ -41,33 +42,39 @@ export struct SortBar {
 
   build() {
     Row() {
-      // 排序字段
-      Row() {
-        Text(this.currentLabel())
-          .fontSize(12)
-          .fontColor(this.theme.textPrimary)
-        SymbolGlyph($r('sys.symbol.chevron_down'))
-          .fontSize(10)
-          .fontColor([this.theme.textSecondary])
-      }
-      .padding({ left: GAP_M, right: GAP_S, top: 7, bottom: 7 })
-      .backgroundColor(this.theme.chipBg)
-      .borderRadius(RADIUS_CHIP)
-      .margin({ right: 6 })
-      .bindMenu(buildSortMenu(this.options, this.index, this.theme, (idx: number) => {
-        this.onIndexChange(idx)
-      }))
-
-      // 排序方向
-      Text(this.currentDir() === 'DESC' ? '↓ 降序' : '↑ 升序')
-        .fontSize(12)
-        .fontColor(this.theme.brandColor)
-        .padding({ left: GAP_M, right: GAP_M, top: 7, bottom: 7 })
+      // 排序字段（bindMenu 留在内层，Pressable 只负责按压态与震动）
+      Pressable({ haptic: true }) {
+        Row() {
+          Text(this.currentLabel())
+            .fontSize(12)
+            .fontColor(this.theme.textPrimary)
+          SymbolGlyph($r('sys.symbol.chevron_down'))
+            .fontSize(10)
+            .fontColor([this.theme.textSecondary])
+        }
+        .padding({ left: GAP_M, right: GAP_S, top: 7, bottom: 7 })
         .backgroundColor(this.theme.chipBg)
         .borderRadius(RADIUS_CHIP)
-        .onClick(() => {
+        .margin({ right: 6 })
+        .bindMenu(buildSortMenu(this.options, this.index, this.theme, (idx: number) => {
+          this.onIndexChange(idx)
+        }))
+      }
+
+      // 排序方向
+      Pressable({
+        onTap: () => {
           this.onDirChange(this.currentDir() === 'DESC' ? 'ASC' : 'DESC')
-        })
+        },
+        haptic: true
+      }) {
+        Text(this.currentDir() === 'DESC' ? '↓ 降序' : '↑ 升序')
+          .fontSize(12)
+          .fontColor(this.theme.brandColor)
+          .padding({ left: GAP_M, right: GAP_M, top: 7, bottom: 7 })
+          .backgroundColor(this.theme.chipBg)
+          .borderRadius(RADIUS_CHIP)
+      }
     }
   }
 }

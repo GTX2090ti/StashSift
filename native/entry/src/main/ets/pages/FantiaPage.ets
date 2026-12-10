@@ -21,6 +21,8 @@ import { ScrapedSceneDto, SceneDto } from '../models/Models'
 import { GlassCard } from '../components/GlassCard'
 import { GlassNavBar } from '../components/GlassNavBar'
 import { GlassStyle, GlassTheme, GlassBackdrop, currentGlassTheme, currentBackdrop } from '../common/GlassUtils'
+import { Pressable } from '../components/Pressable'
+import { tapFeedback } from '../common/Haptics'
 
 interface FantiaParams {
   sceneId?: string
@@ -392,18 +394,23 @@ struct FantiaPage {
 
   @Builder
   kindChip(k: number, label: string) {
-    Text(label)
-      .fontSize(14)
-      .fontColor(this.kind === k ? Color.White : this.theme.textSecondary)
-      .textAlign(TextAlign.Center)
-      .backgroundColor(this.kind === k ? this.theme.brandColor : this.theme.chipBg)
-      .borderRadius(8)
-      .padding({ top: 9, bottom: 9 })
-      .layoutWeight(1)
-      .onClick(() => {
+    Pressable({
+      onTap: () => {
         this.kind = k
         this.status = ''
-      })
+      },
+      haptic: true,
+      weight: 1
+    }) {
+      Text(label)
+        .fontSize(14)
+        .fontColor(this.kind === k ? Color.White : this.theme.textSecondary)
+        .textAlign(TextAlign.Center)
+        .backgroundColor(this.kind === k ? this.theme.brandColor : this.theme.chipBg)
+        .borderRadius(8)
+        .padding({ top: 9, bottom: 9 })
+        .width('100%')
+    }
   }
 
   build() {
@@ -566,6 +573,7 @@ struct FantiaPage {
                 .margin({ top: 10 })
                 .enabled(!this.busy && this.sceneId.length > 0)
                 .onClick(() => {
+                  tapFeedback()
                   this.applyResult()
                 })
             }
@@ -601,6 +609,7 @@ struct FantiaPage {
               .borderRadius(12)
               .enabled(!this.busy)
               .onClick(() => {
+                tapFeedback()
                 this.doScrape()
               })
             Button('返回')
@@ -612,6 +621,7 @@ struct FantiaPage {
               .borderRadius(12)
               .margin({ left: 8 })
               .onClick(() => {
+                tapFeedback()
                 router.back()
               })
           }
@@ -627,6 +637,7 @@ struct FantiaPage {
             .borderRadius(12)
             .enabled(!this.busy)
             .onClick(() => {
+              tapFeedback()
               this.doScrape()
             })
         }

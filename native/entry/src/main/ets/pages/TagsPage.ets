@@ -19,6 +19,7 @@ import { SortOption, TAG_SORTS, buildSortMenu } from '../common/Sorts'
 import { RADIUS_CHIP, PAD_PAGE, GAP_S } from '../common/Responsive'
 import { bumpScenes, scenesVersion } from '../common/DataVersion'
 import { PickItem, PickCache } from '../common/OptionCache'
+import { Pressable } from '../components/Pressable'
 
 @Entry
 @Component
@@ -238,12 +239,16 @@ struct TagsPage {
       Row() {
         Text('新建标签').fontSize(12).fontWeight(FontWeight.Bold)
           .fontColor(this.theme.brandColor).layoutWeight(1)
-        Text('关闭')
-          .fontSize(11).fontColor(this.theme.textSecondary)
-          .onClick(() => {
+        Pressable({
+          onTap: () => {
             this.newMode = false
             this.newName = ''
-          })
+          },
+          haptic: true
+        }) {
+          Text('关闭')
+            .fontSize(11).fontColor(this.theme.textSecondary)
+        }
       }
       .width('100%')
 
@@ -259,16 +264,20 @@ struct TagsPage {
           .onSubmit(() => {
             this.createTagNow()
           })
-        Text(this.newBusy ? '创建中…' : '创建')
-          .fontSize(11)
-          .fontColor(this.canCreate() ? Color.White : this.theme.textSecondary)
-          .backgroundColor(this.canCreate() ? this.theme.brandColor : this.theme.cardBg)
-          .borderRadius(RADIUS_CHIP)
-          .padding({ left: 14, right: 14, top: 8, bottom: 8 })
-          .margin({ left: GAP_S })
-          .onClick(() => {
+        Pressable({
+          onTap: () => {
             this.createTagNow()
-          })
+          },
+          haptic: true
+        }) {
+          Text(this.newBusy ? '创建中…' : '创建')
+            .fontSize(11)
+            .fontColor(this.canCreate() ? Color.White : this.theme.textSecondary)
+            .backgroundColor(this.canCreate() ? this.theme.brandColor : this.theme.cardBg)
+            .borderRadius(RADIUS_CHIP)
+            .padding({ left: 14, right: 14, top: 8, bottom: 8 })
+            .margin({ left: GAP_S })
+        }
       }
       .width('100%').margin({ top: GAP_S })
 
@@ -394,18 +403,22 @@ struct TagsPage {
             .onSubmit(() => {
               this.reloadWithSort()
             })
-          SymbolGlyph($r('sys.symbol.xmark'))
-            .fontSize(14)
-            .fontColor([this.theme.textSecondary])
-            .padding(6)
-            .onClick(() => {
+          Pressable({
+            onTap: () => {
               const hadKeyword: boolean = this.keyword.trim().length > 0
               this.searchMode = false
               this.keyword = ''
               if (hadKeyword) {
                 this.reloadWithSort()
               }
-            })
+            },
+            haptic: true
+          }) {
+            SymbolGlyph($r('sys.symbol.xmark'))
+              .fontSize(14)
+              .fontColor([this.theme.textSecondary])
+              .padding(6)
+          }
         } else {
           SortBar({
             options: TAG_SORTS,
@@ -425,16 +438,20 @@ struct TagsPage {
           Blank()
         }
         // 新建标签入口（文字按钮，避免用不确定的图标）
-        Text(this.newMode ? '收起' : '新建')
-          .fontSize(12)
-          .fontColor(this.newMode ? this.theme.textSecondary : this.theme.brandColor)
-          .backgroundColor(this.theme.chipBg)
-          .borderRadius(RADIUS_CHIP)
-          .padding({ left: 12, right: 12, top: 6, bottom: 6 })
-          .margin({ left: GAP_S })
-          .onClick(() => {
+        Pressable({
+          onTap: () => {
             this.toggleNew()
-          })
+          },
+          haptic: true
+        }) {
+          Text(this.newMode ? '收起' : '新建')
+            .fontSize(12)
+            .fontColor(this.newMode ? this.theme.textSecondary : this.theme.brandColor)
+            .backgroundColor(this.theme.chipBg)
+            .borderRadius(RADIUS_CHIP)
+            .padding({ left: 12, right: 12, top: 6, bottom: 6 })
+            .margin({ left: GAP_S })
+        }
       }
       .width('100%')
       .alignItems(VerticalAlign.Center)
@@ -452,29 +469,34 @@ struct TagsPage {
       List({ space: 8, scroller: this.scroller }) {
         ForEach(this.items, (item: Tag) => {
           ListItem() {
-            GlassCard({ style: GlassStyle.ULTRA_THIN, title: item.name, theme: this.theme }) {
-              Row() {
-                Text(item.scene_count.toString() + ' 部短片')
-                  .fontSize(12)
-                  .fontColor(this.theme.textSecondary)
-                  .layoutWeight(1)
-                if (item.favorite) {
-                  SymbolGlyph($r('sys.symbol.star_fill'))
-                    .fontSize(13)
-                    .fontColor(['#FFFFB700'])
-                    .margin({ right: 6 })
+            Pressable({
+              onTap: () => {
+                router.pushUrl({ url: 'pages/TagDetailPage', params: { 'id': item.id } })
+              },
+              pressScale: 0.96,
+              pressOpacity: 0.8
+            }) {
+              GlassCard({ style: GlassStyle.ULTRA_THIN, title: item.name, theme: this.theme }) {
+                Row() {
+                  Text(item.scene_count.toString() + ' 部短片')
+                    .fontSize(12)
+                    .fontColor(this.theme.textSecondary)
+                    .layoutWeight(1)
+                  if (item.favorite) {
+                    SymbolGlyph($r('sys.symbol.star_fill'))
+                      .fontSize(13)
+                      .fontColor(['#FFFFB700'])
+                      .margin({ right: 6 })
+                  }
+                  SymbolGlyph($r('sys.symbol.chevron_right'))
+                    .fontSize(10)
+                    .fontColor([this.theme.textSecondary])
                 }
-                SymbolGlyph($r('sys.symbol.chevron_right'))
-                  .fontSize(10)
-                  .fontColor([this.theme.textSecondary])
+                .width('100%')
+                .alignItems(VerticalAlign.Center)
               }
-              .width('100%')
-              .alignItems(VerticalAlign.Center)
             }
           }
-          .onClick(() => {
-            router.pushUrl({ url: 'pages/TagDetailPage', params: { 'id': item.id } })
-          })
         }, (item: Tag) => item.id)
 
         if (this.loading) {
