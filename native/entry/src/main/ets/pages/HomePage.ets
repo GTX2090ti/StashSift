@@ -15,9 +15,12 @@ import {
 } from '../common/GlassUtils'
 import { L10n } from '../settings/L10n'
 import { layoutFor, itemWidthPercent } from '../common/Responsive'
+import { CacheRegistry } from '../common/CacheRegistry'
 
 /** 主页缓存：进页面先显示上次的轮播 / 最近添加，再后台刷新 */
 class HomeCache {
+  /** 数据新鲜期：5 分钟内且已有数据就不重新拉取（与列表页缓存一致） */
+  static readonly TTL_MS: number = 5 * 60 * 1000
   static heroList: Scene[] = []
   static recent: Scene[] = []
   static hero: Scene = new Scene('', '')
@@ -29,7 +32,29 @@ class HomeCache {
     HomeCache.hero = hero
     HomeCache.stamp = Date.now()
   }
+
+  static clear(): void {
+    HomeCache.heroList = []
+    HomeCache.recent = []
+    HomeCache.hero = new Scene('', '')
+    HomeCache.stamp = 0
+  }
+
+  /** 缓存可用且新鲜：切 tab 回来直接显示，一个请求都不发 */
+  static isFresh(): boolean {
+    if (HomeCache.stamp <= 0) {
+      return false
+    }
+    if (HomeCache.heroList.length === 0 && HomeCache.recent.length === 0) {
+      return false
+    }
+    return Date.now() - HomeCache.stamp < HomeCache.TTL_MS
+  }
 }
+
+CacheRegistry.register((): void => {
+  HomeCache.clear()
+})
 
 @Entry
 @Component
@@ -79,12 +104,25 @@ struct HomePage {
       this.recent = HomeCache.recent.slice()
     }
     this.loading = !this.hasOldData()
-    this.load()
+    // 缓存新鲜就不发请求（切 tab 回来秒开）；过期才后台静默刷新
+    if (!HomeCache.isFresh()) {
+      this.load()
+    }
   }
 
   /** 手里是否已有可显示的内容（决定首屏要不要整页加载） */
   private hasOldData(): boolean {
     return this.heroList.length > 0 || this.recent.length > 0
+  }
+
+  /**
+   * 返回本页时：缓存被档案切换 / 改服务器配置清掉，或已过期，就后台静默刷新。
+   * 首屏那次 onPageShow 与 aboutToAppear 的加载重叠，用 loading / refreshing 防重。
+   */
+  onPageShow(): void {
+    if (!this.loading && !this.refreshing && !HomeCache.isFresh()) {
+      this.load()
+    }
   }
 
   /** 用屏幕宽度算胶囊宽度，避免百分比嵌套解析问题 */

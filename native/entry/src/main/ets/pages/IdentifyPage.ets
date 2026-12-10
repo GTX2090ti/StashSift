@@ -15,6 +15,7 @@ import { GlassNavBar } from '../components/GlassNavBar'
 import { RefreshBar } from '../components/RefreshBar'
 import { GlassStyle, GlassTheme, GlassBackdrop, GLASS_THEME_LIGHT, currentGlassTheme, currentBackdrop } from '../common/GlassUtils'
 import { PAD_PAGE, GAP_XS, GAP_S, GAP_M, RADIUS_CARD, RADIUS_CHIP } from '../common/Responsive'
+import { CacheRegistry } from '../common/CacheRegistry'
 
 /** DTO 里可空字符串统一转安全文本 */
 function safeText(v: string | undefined): string {
@@ -50,7 +51,18 @@ class IdentifyCache {
     IdentifyCache.libraryPaths = folders.slice()
     IdentifyCache.stamp = Date.now()
   }
+
+  static clear(): void {
+    IdentifyCache.scraperOptions = []
+    IdentifyCache.boxOptions = []
+    IdentifyCache.libraryPaths = []
+    IdentifyCache.stamp = 0
+  }
 }
+
+CacheRegistry.register((): void => {
+  IdentifyCache.clear()
+})
 
 /** 来源行：勾选图标 + 名称 + 说明 + 优先级序号 */
 @Component

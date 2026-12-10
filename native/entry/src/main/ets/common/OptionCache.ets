@@ -6,6 +6,7 @@
  */
 import { StashApi } from '../api/StashApi'
 import { StudioDto } from '../models/Models'
+import { CacheRegistry } from './CacheRegistry'
 
 /** 选项条目 */
 export class PickItem {
@@ -50,6 +51,13 @@ export class PickCache {
     return PickCache.tags
   }
 }
+
+// 切换服务器档案 / 改服务器配置时随 CacheRegistry 一起作废。
+// 走注册表而不是让 AppSettings 直接 import 本文件：
+// OptionCache → StashApi → AppSettings，直接引用会形成循环依赖。
+CacheRegistry.register((): void => {
+  PickCache.clear()
+})
 
 /** 加载（优先缓存）某一类选项 */
 export async function loadOptions(api: StashApi, mode: string): Promise<PickItem[]> {

@@ -9,6 +9,7 @@ import { GlassNavBar } from '../components/GlassNavBar'
 import { RefreshBar } from '../components/RefreshBar'
 import { GlassStyle, GlassTheme, GLASS_THEME_LIGHT, GlassBackdrop, currentGlassTheme, currentBackdrop, buildMaterial } from '../common/GlassUtils'
 import { L10n } from '../settings/L10n'
+import { CacheRegistry } from '../common/CacheRegistry'
 
 class StatRow {
   label: string = ''
@@ -29,7 +30,16 @@ class StatsCache {
     StatsCache.rows = list.slice()
     StatsCache.stamp = Date.now()
   }
+
+  static clear(): void {
+    StatsCache.rows = []
+    StatsCache.stamp = 0
+  }
 }
+
+CacheRegistry.register((): void => {
+  StatsCache.clear()
+})
 
 @Entry
 @Component

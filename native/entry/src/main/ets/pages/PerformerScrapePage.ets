@@ -20,6 +20,7 @@ import { GlassNavBar } from '../components/GlassNavBar'
 import { RefreshBar } from '../components/RefreshBar'
 import { GlassStyle, GlassTheme, GlassBackdrop, currentGlassTheme, currentBackdrop } from '../common/GlassUtils'
 import { L10n } from '../settings/L10n'
+import { CacheRegistry } from '../common/CacheRegistry'
 import {
   countryText, hairColorText, eyeColorText, breastTypeText, ethnicityText
 } from '../common/PerformerMetadata'
@@ -51,7 +52,19 @@ class PerformerScrapeCache {
     PerformerScrapeCache.boxEndpoints = endpoints.slice()
     PerformerScrapeCache.stamp = Date.now()
   }
+
+  static clear(): void {
+    PerformerScrapeCache.scraperNames = []
+    PerformerScrapeCache.scraperIds = []
+    PerformerScrapeCache.boxNames = []
+    PerformerScrapeCache.boxEndpoints = []
+    PerformerScrapeCache.stamp = 0
+  }
 }
+
+CacheRegistry.register((): void => {
+  PerformerScrapeCache.clear()
+})
 
 @Entry
 @Component

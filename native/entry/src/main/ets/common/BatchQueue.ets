@@ -6,6 +6,7 @@
  */
 import { StashApi } from '../api/StashApi'
 import { AppSettings } from '../settings/AppSettings'
+import { bumpScenes } from './DataVersion'
 
 export class BatchJob {
   id: string = ''
@@ -102,6 +103,11 @@ export class BatchQueue {
       job.message = '全部完成'
     }
     this.publish()
+    // 批次结束（含中途取消）时统一广播一次数据版本，让监听 sceneVersion 的
+    // 列表页 / 收藏页静默刷新。不在每条任务后 bump，避免几十条任务触发刷新风暴。
+    if (job.done > 0) {
+      bumpScenes()
+    }
   }
 
   /** 取消（剩下的不再执行） */
