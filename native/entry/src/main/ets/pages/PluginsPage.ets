@@ -9,6 +9,7 @@ import { RefreshBar } from '../components/RefreshBar'
 import { GlassStyle, GlassTheme, GlassBackdrop, currentGlassTheme, currentBackdrop } from '../common/GlassUtils'
 import { RADIUS_CARD, RADIUS_CHIP, PAD_PAGE, GAP_M, GAP_S } from '../common/Responsive'
 import { L10n } from '../settings/L10n'
+import { Pressable } from '../components/Pressable'
 import { CacheRegistry } from '../common/CacheRegistry'
 
 /** 插件页缓存：进页面先显示上次的插件 / 任务列表，再后台刷新 */
@@ -168,13 +169,17 @@ struct PluginsPage {
       }
       .layoutWeight(1).alignItems(HorizontalAlign.Start)
 
-      Text('运行')
-        .fontSize(12).fontColor(Color.White)
-        .backgroundColor(this.theme.brandColor).borderRadius(RADIUS_CHIP)
-        .padding({ left: 12, right: 12, top: 6, bottom: 6 })
-        .onClick(() => {
+      Pressable({
+        onTap: () => {
           this.run(t)
-        })
+        },
+        haptic: true
+      }) {
+        Text('运行')
+          .fontSize(12).fontColor(Color.White)
+          .backgroundColor(this.theme.brandColor).borderRadius(RADIUS_CHIP)
+          .padding({ left: 12, right: 12, top: 6, bottom: 6 })
+      }
     }
     .width('100%').padding(GAP_M)
     .backgroundColor(this.theme.cardBg).borderRadius(RADIUS_CARD)

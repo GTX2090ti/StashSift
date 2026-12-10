@@ -19,6 +19,7 @@ import { L10n } from '../settings/L10n'
 import { SortBar } from '../components/SortBar'
 import { SortOption, GROUP_SORTS } from '../common/Sorts'
 import { RADIUS_CHIP, RADIUS_CARD, PAD_PAGE, GAP_M, GAP_S, GAP_XS } from '../common/Responsive'
+import { Pressable } from '../components/Pressable'
 
 @Entry
 @Component
@@ -281,25 +282,37 @@ struct GroupsPage {
         })
 
       Row() {
-        Text('取消')
-          .fontSize(12).fontColor(this.theme.textPrimary)
-          .textAlign(TextAlign.Center).layoutWeight(1)
-          .backgroundColor(this.theme.chipBg).borderRadius(RADIUS_CHIP)
-          .padding({ top: 9, bottom: 9 })
-          .margin({ right: 4 })
-          .onClick(() => {
+        Pressable({
+          onTap: () => {
             this.newMode = false
             this.newName = ''
-          })
-        Text(this.newBusy ? '创建中…' : '创建')
-          .fontSize(12).fontColor(Color.White)
-          .textAlign(TextAlign.Center).layoutWeight(1)
-          .backgroundColor(this.theme.brandColor).borderRadius(RADIUS_CHIP)
-          .padding({ top: 9, bottom: 9 })
-          .margin({ left: 4 })
-          .onClick(() => {
+          },
+          haptic: true,
+          weight: 1,
+          marginRight: 4
+        }) {
+          Text('取消')
+            .fontSize(12).fontColor(this.theme.textPrimary)
+            .textAlign(TextAlign.Center)
+            .backgroundColor(this.theme.chipBg).borderRadius(RADIUS_CHIP)
+            .padding({ top: 9, bottom: 9 })
+            .width('100%')
+        }
+        Pressable({
+          onTap: () => {
             this.createNew()
-          })
+          },
+          haptic: true,
+          weight: 1,
+          marginLeft: 4
+        }) {
+          Text(this.newBusy ? '创建中…' : '创建')
+            .fontSize(12).fontColor(Color.White)
+            .textAlign(TextAlign.Center)
+            .backgroundColor(this.theme.brandColor).borderRadius(RADIUS_CHIP)
+            .padding({ top: 9, bottom: 9 })
+            .width('100%')
+        }
       }
       .width('100%').margin({ top: GAP_M })
     }
@@ -422,18 +435,22 @@ struct GroupsPage {
             .onSubmit(() => {
               this.reloadWithSort()
             })
-          SymbolGlyph($r('sys.symbol.xmark'))
-            .fontSize(14)
-            .fontColor([this.theme.textSecondary])
-            .padding(6)
-            .onClick(() => {
+          Pressable({
+            onTap: () => {
               const hadKeyword: boolean = this.keyword.trim().length > 0
               this.searchMode = false
               this.keyword = ''
               if (hadKeyword) {
                 this.reloadWithSort()
               }
-            })
+            },
+            haptic: true
+          }) {
+            SymbolGlyph($r('sys.symbol.xmark'))
+              .fontSize(14)
+              .fontColor([this.theme.textSecondary])
+              .padding(6)
+          }
         } else {
           SortBar({
             options: GROUP_SORTS,
@@ -452,16 +469,20 @@ struct GroupsPage {
           })
           Blank()
         }
-        Text('＋ 新建')
-          .fontSize(12)
-          .fontColor(this.theme.brandColor)
-          .backgroundColor(this.theme.chipBg)
-          .borderRadius(RADIUS_CHIP)
-          .padding({ left: 12, right: 12, top: 6, bottom: 6 })
-          .margin({ left: GAP_S })
-          .onClick(() => {
+        Pressable({
+          onTap: () => {
             this.openNew()
-          })
+          },
+          haptic: true
+        }) {
+          Text('＋ 新建')
+            .fontSize(12)
+            .fontColor(this.theme.brandColor)
+            .backgroundColor(this.theme.chipBg)
+            .borderRadius(RADIUS_CHIP)
+            .padding({ left: 12, right: 12, top: 6, bottom: 6 })
+            .margin({ left: GAP_S })
+        }
       }
       .width('100%')
       .alignItems(VerticalAlign.Center)
@@ -475,48 +496,53 @@ struct GroupsPage {
       List({ space: 8, scroller: this.scroller }) {
         ForEach(this.items, (item: GroupDto, idx: number) => {
           ListItem() {
-            GlassCard({ style: GlassStyle.ULTRA_THIN, theme: this.theme }) {
-              Row() {
-                Column() {
-                  AuthImage({ rawPath: this.coverOf(item) })
+            Pressable({
+              onTap: () => {
+                const id: string = item.id === undefined ? '' : item.id
+                if (id.length > 0) {
+                  router.pushUrl({ url: 'pages/GroupDetailPage', params: { 'id': id } })
                 }
-                .width(60).height(80).clip(true).borderRadius(RADIUS_CHIP)
-                .backgroundColor(this.theme.chipBg)
-
-                Column() {
-                  Text(this.nameOf(item))
-                    .fontSize(15).fontWeight(FontWeight.Medium)
-                    .fontColor(this.theme.textPrimary)
-                    .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
-                    .width('100%')
-                  Text(this.metaOf(item))
-                    .fontSize(11).fontColor(this.theme.textSecondary)
-                    .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-                    .width('100%').margin({ top: GAP_XS })
-                  if (item.rating100 !== undefined && item.rating100 > 0) {
-                    Row() {
-                      SymbolGlyph($r('sys.symbol.star_fill'))
-                        .fontSize(11)
-                        .fontColor([this.theme.brandColor])
-                      Text((item.rating100 / 20).toFixed(1))
-                        .fontSize(11).fontColor(this.theme.textSecondary)
-                        .margin({ left: 3 })
-                    }
-                    .margin({ top: GAP_XS })
+              },
+              pressScale: 0.96,
+              pressOpacity: 0.8
+            }) {
+              GlassCard({ style: GlassStyle.ULTRA_THIN, theme: this.theme }) {
+                Row() {
+                  Column() {
+                    AuthImage({ rawPath: this.coverOf(item) })
                   }
+                  .width(60).height(80).clip(true).borderRadius(RADIUS_CHIP)
+                  .backgroundColor(this.theme.chipBg)
+
+                  Column() {
+                    Text(this.nameOf(item))
+                      .fontSize(15).fontWeight(FontWeight.Medium)
+                      .fontColor(this.theme.textPrimary)
+                      .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
+                      .width('100%')
+                    Text(this.metaOf(item))
+                      .fontSize(11).fontColor(this.theme.textSecondary)
+                      .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+                      .width('100%').margin({ top: GAP_XS })
+                    if (item.rating100 !== undefined && item.rating100 > 0) {
+                      Row() {
+                        SymbolGlyph($r('sys.symbol.star_fill'))
+                          .fontSize(11)
+                          .fontColor([this.theme.brandColor])
+                        Text((item.rating100 / 20).toFixed(1))
+                          .fontSize(11).fontColor(this.theme.textSecondary)
+                          .margin({ left: 3 })
+                      }
+                      .margin({ top: GAP_XS })
+                    }
+                  }
+                  .layoutWeight(1).alignItems(HorizontalAlign.Start)
+                  .margin({ left: GAP_M })
                 }
-                .layoutWeight(1).alignItems(HorizontalAlign.Start)
-                .margin({ left: GAP_M })
+                .width('100%').alignItems(VerticalAlign.Center)
               }
-              .width('100%').alignItems(VerticalAlign.Center)
             }
           }
-          .onClick(() => {
-            const id: string = item.id === undefined ? '' : item.id
-            if (id.length > 0) {
-              router.pushUrl({ url: 'pages/GroupDetailPage', params: { 'id': id } })
-            }
-          })
         }, (item: GroupDto, idx: number) => (item.id === undefined ? 'g' + idx.toString() : item.id))
 
         if (this.loading) {

@@ -17,6 +17,8 @@ import { L10n } from '../settings/L10n'
 import { FavoritesCache } from '../common/FavoritesCache'
 import { SortBar } from '../components/SortBar'
 import { SortOption, SCENE_FAV_SORTS, PERFORMER_SORTS, STUDIO_SORTS } from '../common/Sorts'
+import { tapFeedback } from '../common/Haptics'
+import { Pressable } from '../components/Pressable'
 import {
   layoutFor, columnsTemplate, RADIUS_XS, RADIUS_S, RADIUS_CHIP, RADIUS_CARD,
   PAD_PAGE, GAP_S, GAP_M
@@ -656,6 +658,13 @@ struct FavoritesPage {
 
   @Builder
   sceneCard(s: Scene) {
+    Pressable({
+      onTap: () => {
+        router.pushUrl({ url: 'pages/SceneDetailPage', params: { 'id': s.id } })
+      },
+      pressScale: 0.96,
+      pressOpacity: 0.8
+    }) {
     Column() {
       // 封面（16:9）
       Stack({ alignContent: Alignment.TopStart }) {
@@ -760,13 +769,20 @@ struct FavoritesPage {
     .shadow({ radius: 14, color: this.theme.cardShadow })
     .backgroundEffect({ radius: 24, saturation: 1.35 })
     .clip(true)
-    .onClick(() => {
-      router.pushUrl({ url: 'pages/SceneDetailPage', params: { 'id': s.id } })
-    })
+    }
   }
 
   @Builder
   performerCard(p: PerformerDto) {
+    Pressable({
+      onTap: () => {
+        if (p.id !== undefined) {
+          router.pushUrl({ url: 'pages/PerformerDetailPage', params: { 'id': p.id } })
+        }
+      },
+      pressScale: 0.96,
+      pressOpacity: 0.8
+    }) {
     Column() {
       Stack({ alignContent: Alignment.TopEnd }) {
         Column() {
@@ -826,15 +842,20 @@ struct FavoritesPage {
     .shadow({ radius: 14, color: this.theme.cardShadow })
     .backgroundEffect({ radius: 24, saturation: 1.35 })
     .clip(true)
-    .onClick(() => {
-      if (p.id !== undefined) {
-        router.pushUrl({ url: 'pages/PerformerDetailPage', params: { 'id': p.id } })
-      }
-    })
+    }
   }
 
   @Builder
   studioCard(s: StudioDto) {
+    Pressable({
+      onTap: () => {
+        if (s.id !== undefined) {
+          router.pushUrl({ url: 'pages/StudioDetailPage', params: { 'id': s.id } })
+        }
+      },
+      pressScale: 0.96,
+      pressOpacity: 0.8
+    }) {
     Column() {
       Stack({ alignContent: Alignment.TopStart }) {
         Column() {
@@ -894,24 +915,24 @@ struct FavoritesPage {
     .shadow({ radius: 14, color: this.theme.cardShadow })
     .backgroundEffect({ radius: 24, saturation: 1.35 })
     .clip(true)
-    .onClick(() => {
-      if (s.id !== undefined) {
-        router.pushUrl({ url: 'pages/StudioDetailPage', params: { 'id': s.id } })
-      }
-    })
+    }
   }
   @Builder
   tabChip(idx: number, label: string) {
-    Text(label)
-      .fontSize(14)
-      .fontColor(this.tab === idx ? Color.White : this.theme.textSecondary)
-      .backgroundColor(this.tab === idx ? this.theme.brandColor : this.theme.chipBg)
-      .borderRadius(RADIUS_CHIP)
-      .padding({ left: GAP_M, right: GAP_M, top: 7, bottom: 7 })
-      .onClick(() => {
+    Pressable({
+      onTap: () => {
         // 新鲜就用缓存直接显示；不新鲜才对这一页签发请求（不再每次切页签都重拉）
         this.onTabSelected(idx)
-      })
+      },
+      haptic: true
+    }) {
+      Text(label)
+        .fontSize(14)
+        .fontColor(this.tab === idx ? Color.White : this.theme.textSecondary)
+        .backgroundColor(this.tab === idx ? this.theme.brandColor : this.theme.chipBg)
+        .borderRadius(RADIUS_CHIP)
+        .padding({ left: GAP_M, right: GAP_M, top: 7, bottom: 7 })
+    }
   }
 
   @Builder
@@ -1030,6 +1051,7 @@ struct FavoritesPage {
               .borderRadius(RADIUS_CHIP)
               .margin({ top: 12 })
               .onClick(() => {
+                tapFeedback()
                 this.reload()
               })
           }
@@ -1165,6 +1187,7 @@ struct FavoritesPage {
               .borderRadius(RADIUS_CHIP)
               .margin({ top: 12 })
               .onClick(() => {
+                tapFeedback()
                 this.refreshReason = 'retry'
                 this.refreshCurrent(true)
               })

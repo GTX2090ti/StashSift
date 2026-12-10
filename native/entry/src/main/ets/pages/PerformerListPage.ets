@@ -20,6 +20,7 @@ import { SortBar } from '../components/SortBar'
 import { SortOption, PERFORMER_SORTS } from '../common/Sorts'
 import { scenesVersion } from '../common/DataVersion'
 import { countryText } from '../common/PerformerMetadata'
+import { Pressable } from '../components/Pressable'
 
 interface PerformerSort {
   label: string
@@ -291,6 +292,13 @@ struct PerformerListPage {
 
   @Builder
   avatarCard(p: Performer) {
+    Pressable({
+      onTap: () => {
+        this.openDetail(p.id)
+      },
+      pressScale: 0.96,
+      pressOpacity: 0.8
+    }) {
     Column() {
       Stack({ alignContent: Alignment.TopEnd }) {
         Column() {
@@ -352,9 +360,7 @@ struct PerformerListPage {
     .border({ width: 1, color: this.theme.cardBorder })
     .backgroundEffect({ radius: 20, saturation: 1.35 })
     .clip(true)
-    .onClick(() => {
-      this.openDetail(p.id)
-    })
+    }
   }
 
   @Builder
@@ -379,18 +385,22 @@ struct PerformerListPage {
           .onSubmit(() => {
             this.reload()
           })
-        SymbolGlyph($r('sys.symbol.xmark'))
-          .fontSize(14)
-          .fontColor([this.theme.textSecondary])
-          .padding(6)
-          .onClick(() => {
+        Pressable({
+          onTap: () => {
             const hadKeyword: boolean = this.keyword.trim().length > 0
             this.searchMode = false
             this.keyword = ''
             if (hadKeyword) {
               this.reload()
             }
-          })
+          },
+          haptic: true
+        }) {
+          SymbolGlyph($r('sys.symbol.xmark'))
+            .fontSize(14)
+            .fontColor([this.theme.textSecondary])
+            .padding(6)
+        }
       } else {
         // 排序条（与资料库其他列表同一套组件）
         SortBar({

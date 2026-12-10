@@ -16,6 +16,7 @@ import { RADIUS_CHIP, PAD_PAGE, GAP_S } from '../common/Responsive'
 import { SortBar } from '../components/SortBar'
 import { SortOption, STUDIO_SORTS, buildSortMenu } from '../common/Sorts'
 import { PickCache } from '../common/OptionCache'
+import { Pressable } from '../components/Pressable'
 
 @Entry
 @Component
@@ -332,18 +333,22 @@ struct StudioListPage {
             .onSubmit(() => {
               this.reloadWithSort()
             })
-          SymbolGlyph($r('sys.symbol.xmark'))
-            .fontSize(14)
-            .fontColor([this.theme.textSecondary])
-            .padding(6)
-            .onClick(() => {
+          Pressable({
+            onTap: () => {
               const hadKeyword: boolean = this.keyword.trim().length > 0
               this.searchMode = false
               this.keyword = ''
               if (hadKeyword) {
                 this.reloadWithSort()
               }
-            })
+            },
+            haptic: true
+          }) {
+            SymbolGlyph($r('sys.symbol.xmark'))
+              .fontSize(14)
+              .fontColor([this.theme.textSecondary])
+              .padding(6)
+          }
         } else {
           SortBar({
             options: STUDIO_SORTS,
@@ -363,19 +368,23 @@ struct StudioListPage {
           Blank()
         }
         // 新建入口：搜索态也保留，避免入口被隐藏
-        Text(this.showNew ? '收起' : '新建')
-          .fontSize(12)
-          .fontColor(this.showNew ? this.theme.textSecondary : this.theme.brandColor)
-          .backgroundColor(this.theme.chipBg)
-          .borderRadius(RADIUS_CHIP)
-          .padding({ left: 12, right: 12, top: 6, bottom: 6 })
-          .margin({ left: GAP_S })
-          .onClick(() => {
+        Pressable({
+          onTap: () => {
             this.showNew = !this.showNew
             if (!this.showNew) {
               this.newName = ''
             }
-          })
+          },
+          haptic: true
+        }) {
+          Text(this.showNew ? '收起' : '新建')
+            .fontSize(12)
+            .fontColor(this.showNew ? this.theme.textSecondary : this.theme.brandColor)
+            .backgroundColor(this.theme.chipBg)
+            .borderRadius(RADIUS_CHIP)
+            .padding({ left: 12, right: 12, top: 6, bottom: 6 })
+            .margin({ left: GAP_S })
+        }
       }
       .width('100%')
       .alignItems(VerticalAlign.Center)
@@ -384,52 +393,57 @@ struct StudioListPage {
       List({ space: 10, scroller: this.scroller }) {
         ForEach(this.items, (item: Studio) => {
           ListItem() {
-            GlassCard({ style: GlassStyle.THIN, title: item.name, desc: item.details, theme: this.theme }) {
-              Row() {
-                // 短片数（DTO 已有字段，不额外查询）
+            Pressable({
+              onTap: () => {
+                this.openDetail(item.id)
+              },
+              pressScale: 0.96,
+              pressOpacity: 0.8
+            }) {
+              GlassCard({ style: GlassStyle.THIN, title: item.name, desc: item.details, theme: this.theme }) {
                 Row() {
-                  SymbolGlyph($r('sys.symbol.film'))
-                    .fontSize(11)
-                    .fontColor([this.theme.textSecondary])
-                  Text(item.scene_count.toString())
-                    .margin({ left: 3 })
-                    .fontSize(12)
-                    .fontColor(this.theme.textSecondary)
+                  // 短片数（DTO 已有字段，不额外查询）
+                  Row() {
+                    SymbolGlyph($r('sys.symbol.film'))
+                      .fontSize(11)
+                      .fontColor([this.theme.textSecondary])
+                    Text(item.scene_count.toString())
+                      .margin({ left: 3 })
+                      .fontSize(12)
+                      .fontColor(this.theme.textSecondary)
+                  }
+                  .alignItems(VerticalAlign.Center)
+
+                  // 收藏标记
+                  if (item.favorite) {
+                    SymbolGlyph($r('sys.symbol.star_fill'))
+                      .fontSize(11)
+                      .fontColor(['#FFFFB700'])
+                      .margin({ left: 10 })
+                  }
+
+                  Blank()
+
+                  // 评分（未评分不显示 0.0）
+                  if (item.rating100 > 0) {
+                    SymbolGlyph($r('sys.symbol.star_fill'))
+                      .fontSize(11)
+                      .fontColor(['#FFFFB700'])
+                    Text((item.rating100 / 20).toFixed(1))
+                      .margin({ left: 2 })
+                      .fontSize(12)
+                      .fontColor('#FFFFB700')
+                  } else {
+                    Text('—')
+                      .fontSize(12)
+                      .fontColor(this.theme.textSecondary)
+                  }
                 }
+                .width('100%')
                 .alignItems(VerticalAlign.Center)
-
-                // 收藏标记
-                if (item.favorite) {
-                  SymbolGlyph($r('sys.symbol.star_fill'))
-                    .fontSize(11)
-                    .fontColor(['#FFFFB700'])
-                    .margin({ left: 10 })
-                }
-
-                Blank()
-
-                // 评分（未评分不显示 0.0）
-                if (item.rating100 > 0) {
-                  SymbolGlyph($r('sys.symbol.star_fill'))
-                    .fontSize(11)
-                    .fontColor(['#FFFFB700'])
-                  Text((item.rating100 / 20).toFixed(1))
-                    .margin({ left: 2 })
-                    .fontSize(12)
-                    .fontColor('#FFFFB700')
-                } else {
-                  Text('—')
-                    .fontSize(12)
-                    .fontColor(this.theme.textSecondary)
-                }
               }
-              .width('100%')
-              .alignItems(VerticalAlign.Center)
             }
           }
-          .onClick(() => {
-            this.openDetail(item.id)
-          })
         }, (item: Studio) => item.id)
 
         if (this.loading) {
@@ -465,10 +479,14 @@ struct StudioListPage {
           Row() {
             Text('新建工作室').fontSize(13).fontWeight(FontWeight.Bold)
               .fontColor(this.theme.brandColor).layoutWeight(1)
-            Text('关闭').fontSize(11).fontColor(this.theme.textSecondary)
-              .onClick(() => {
+            Pressable({
+              onTap: () => {
                 this.showNew = false
-              })
+              },
+              haptic: true
+            }) {
+              Text('关闭').fontSize(11).fontColor(this.theme.textSecondary)
+            }
           }
           .width('100%')
 
@@ -481,14 +499,18 @@ struct StudioListPage {
               .onChange((v: string) => {
                 this.newName = v
               })
-            Text(this.busy ? '创建中…' : '创建')
-              .fontSize(12).fontColor(Color.White)
-              .backgroundColor(this.theme.brandColor).borderRadius(RADIUS_CHIP)
-              .padding({ left: 16, right: 16, top: 9, bottom: 9 })
-              .margin({ left: GAP_S })
-              .onClick(() => {
+            Pressable({
+              onTap: () => {
                 this.createStudio()
-              })
+              },
+              haptic: true
+            }) {
+              Text(this.busy ? '创建中…' : '创建')
+                .fontSize(12).fontColor(Color.White)
+                .backgroundColor(this.theme.brandColor).borderRadius(RADIUS_CHIP)
+                .padding({ left: 16, right: 16, top: 9, bottom: 9 })
+                .margin({ left: GAP_S })
+            }
           }
           .width('100%').margin({ top: GAP_S })
         }

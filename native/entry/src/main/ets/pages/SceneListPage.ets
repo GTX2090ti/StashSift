@@ -19,6 +19,8 @@ import { ScrollMemory } from '../common/ScrollMemory'
 import { ListCache } from '../common/ListCache'
 import { RefreshBar } from '../components/RefreshBar'
 import { PickItem, loadOptions } from '../common/OptionCache'
+import { tapFeedback } from '../common/Haptics'
+import { Pressable } from '../components/Pressable'
 
 class SortOption {
   label: string = ''
@@ -369,6 +371,17 @@ private sortMenu(): MenuElement[] {
 
   @Builder
   sceneCard(s: Scene) {
+    Pressable({
+      onTap: () => {
+        if (this.selectMode) {
+          this.toggleSelect(s.id)
+        } else {
+          router.pushUrl({ url: 'pages/SceneDetailPage', params: { 'id': s.id } })
+        }
+      },
+      pressScale: 0.96,
+      pressOpacity: 0.8
+    }) {
     Column() {
       // 封面区（16:9）
       Stack({ alignContent: Alignment.TopStart }) {
@@ -486,13 +499,6 @@ private sortMenu(): MenuElement[] {
     .shadow({ radius: 14, color: this.theme.cardShadow })
     .backgroundEffect({ radius: 24, saturation: 1.35 })
     .clip(true)
-    .onClick(() => {
-      if (this.selectMode) {
-        this.toggleSelect(s.id)
-      } else {
-        router.pushUrl({ url: 'pages/SceneDetailPage', params: { 'id': s.id } })
-      }
-    })
     .gesture(
       // 长按卡片：进入多选并选中这一张（搜索结果里同样可用）
       LongPressGesture({ repeat: false, duration: 400 })
@@ -505,6 +511,7 @@ private sortMenu(): MenuElement[] {
           }
         })
     )
+    }
   }
 
   /* ---------------- 批量面板 ---------------- */
@@ -1023,14 +1030,18 @@ private sortMenu(): MenuElement[] {
                 this.reload()
               })
             if (this.keyword.length > 0) {
-              SymbolGlyph($r('sys.symbol.xmark'))
-                .fontSize(14)
-                .fontColor([this.theme.textSecondary])
-                .margin({ left: 6 })
-                .onClick(() => {
+              Pressable({
+                onTap: () => {
                   this.keyword = ''
                   this.reload()
-                })
+                },
+                haptic: true
+              }) {
+                SymbolGlyph($r('sys.symbol.xmark'))
+                  .fontSize(14)
+                  .fontColor([this.theme.textSecondary])
+                  .margin({ left: 6 })
+              }
             }
           }
           .width('100%')
@@ -1043,63 +1054,77 @@ private sortMenu(): MenuElement[] {
         } else {
           Flex({ wrap: FlexWrap.Wrap, alignItems: ItemAlign.Center }) {
             // 按钮一：排序字段（点击弹菜单）
-            Row() {
-              Text(this.sorts[this.sortIndex].label)
-                .fontSize(12)
-                .fontColor(this.theme.textPrimary)
-              SymbolGlyph($r('sys.symbol.chevron_down'))
-                .fontSize(10)
-                .fontColor([this.theme.textSecondary])
+            Pressable({ haptic: true }) {
+              Row() {
+                Text(this.sorts[this.sortIndex].label)
+                  .fontSize(12)
+                  .fontColor(this.theme.textPrimary)
+                SymbolGlyph($r('sys.symbol.chevron_down'))
+                  .fontSize(10)
+                  .fontColor([this.theme.textSecondary])
+              }
+              .flexShrink(0)
+              .margin({ right: 6 })
+              .padding({ left: GAP_M, right: GAP_S, top: 7, bottom: 7 })
+              .backgroundColor(this.theme.chipBg)
+              .borderRadius(RADIUS_CHIP)
+              .bindMenu(this.sortMenu())
             }
-            .flexShrink(0)
-            .margin({ right: 6 })
-            .padding({ left: GAP_M, right: GAP_S, top: 7, bottom: 7 })
-            .backgroundColor(this.theme.chipBg)
-            .borderRadius(RADIUS_CHIP)
-            .bindMenu(this.sortMenu())
 
             // 按钮二：切换顺序（↓ 降序 / ↑ 升序）
-            Row() {
-              Text(this.sortDir === 'DESC' ? '↓ 降序' : '↑ 升序')
-                .fontSize(12)
-                .fontColor(this.theme.brandColor)
+            Pressable({
+              onTap: () => {
+                this.sortDir = this.sortDir === 'DESC' ? 'ASC' : 'DESC'
+                this.reload()
+              },
+              haptic: true
+            }) {
+              Row() {
+                Text(this.sortDir === 'DESC' ? '↓ 降序' : '↑ 升序')
+                  .fontSize(12)
+                  .fontColor(this.theme.brandColor)
+              }
+              .flexShrink(0)
+              .margin({ right: 6 })
+              .padding({ left: GAP_M, right: GAP_M, top: 7, bottom: 7 })
+              .backgroundColor(this.theme.chipBg)
+              .borderRadius(RADIUS_CHIP)
             }
-            .flexShrink(0)
-            .margin({ right: 6 })
-            .padding({ left: GAP_M, right: GAP_M, top: 7, bottom: 7 })
-            .backgroundColor(this.theme.chipBg)
-            .borderRadius(RADIUS_CHIP)
-            .onClick(() => {
-              this.sortDir = this.sortDir === 'DESC' ? 'ASC' : 'DESC'
-              this.reload()
-            })
 
             // 按钮三：筛选
-            Text(SceneFilterState.instance.isEmpty()
-              ? '筛选'
-              : ('筛选 · ' + SceneFilterState.instance.activeCount().toString()))
-              .fontSize(12)
-              .fontColor(SceneFilterState.instance.isEmpty() ? this.theme.textSecondary : Color.White)
-              .backgroundColor(SceneFilterState.instance.isEmpty()
-                ? this.theme.chipBg : this.theme.brandColor)
-              .borderRadius(RADIUS_CHIP)
-              .padding({ left: GAP_M, right: GAP_M, top: 7, bottom: 7 })
-              .margin({ right: 6 })
-              .onClick(() => {
+            Pressable({
+              onTap: () => {
                 router.pushUrl({ url: 'pages/SceneFilterPage' })
-              })
+              },
+              haptic: true
+            }) {
+              Text(SceneFilterState.instance.isEmpty()
+                ? '筛选'
+                : ('筛选 · ' + SceneFilterState.instance.activeCount().toString()))
+                .fontSize(12)
+                .fontColor(SceneFilterState.instance.isEmpty() ? this.theme.textSecondary : Color.White)
+                .backgroundColor(SceneFilterState.instance.isEmpty()
+                  ? this.theme.chipBg : this.theme.brandColor)
+                .borderRadius(RADIUS_CHIP)
+                .padding({ left: GAP_M, right: GAP_M, top: 7, bottom: 7 })
+                .margin({ right: 6 })
+            }
 
             // 按钮四：多选
-            Text(this.selectMode ? ('已选 ' + this.selected.length.toString()) : '多选')
-              .fontSize(12)
-              .fontColor(this.selectMode ? Color.White : this.theme.textSecondary)
-              .backgroundColor(this.selectMode ? this.theme.brandColor : this.theme.chipBg)
-              .borderRadius(RADIUS_CHIP)
-              .padding({ left: GAP_M, right: GAP_M, top: 7, bottom: 7 })
-              .onClick(() => {
+            Pressable({
+              onTap: () => {
                 this.selectMode = !this.selectMode
                 this.selected = []
-              })
+              },
+              haptic: true
+            }) {
+              Text(this.selectMode ? ('已选 ' + this.selected.length.toString()) : '多选')
+                .fontSize(12)
+                .fontColor(this.selectMode ? Color.White : this.theme.textSecondary)
+                .backgroundColor(this.selectMode ? this.theme.brandColor : this.theme.chipBg)
+                .borderRadius(RADIUS_CHIP)
+                .padding({ left: GAP_M, right: GAP_M, top: 7, bottom: 7 })
+            }
           }
           .width('100%')
           .padding({ left: PAD_PAGE, right: PAD_PAGE })
@@ -1120,6 +1145,7 @@ private sortMenu(): MenuElement[] {
               .borderRadius(RADIUS_CHIP)
               .margin({ top: 12 })
               .onClick(() => {
+                tapFeedback()
                 this.reload()
               })
           }
@@ -1261,16 +1287,17 @@ private sortMenu(): MenuElement[] {
 
   @Builder
   batchBtn(label: string, onTap: () => void) {
-    Text(label)
-      .fontSize(11)
-      .fontColor(this.theme.textPrimary)
-      .backgroundColor(this.theme.chipBg)
-      .borderRadius(RADIUS_CHIP)
-      .padding({ left: 10, right: 10, top: 5, bottom: 5 })
-      .margin({ right: 6 })
-      .height(28)
-      .textAlign(TextAlign.Center)
-      .onClick(onTap)
+    Pressable({ onTap: onTap, haptic: true }) {
+      Text(label)
+        .fontSize(11)
+        .fontColor(this.theme.textPrimary)
+        .backgroundColor(this.theme.chipBg)
+        .borderRadius(RADIUS_CHIP)
+        .padding({ left: 10, right: 10, top: 5, bottom: 5 })
+        .margin({ right: 6 })
+        .height(28)
+        .textAlign(TextAlign.Center)
+    }
   }
   @Builder
   panelSheet() {
@@ -1282,13 +1309,17 @@ private sortMenu(): MenuElement[] {
           .fontWeight(FontWeight.Medium)
           .fontColor(this.theme.textPrimary)
         Blank()
-        SymbolGlyph($r('sys.symbol.xmark'))
-          .fontSize(18)
-          .fontColor([this.theme.textPrimary])
-          .padding(6)
-          .onClick(() => {
+        Pressable({
+          onTap: () => {
             this.closePanel()
-          })
+          },
+          haptic: true
+        }) {
+          SymbolGlyph($r('sys.symbol.xmark'))
+            .fontSize(18)
+            .fontColor([this.theme.textPrimary])
+            .padding(6)
+        }
       }
       .width('100%')
       .padding({ left: PAD_PAGE, right: PAD_PAGE, top: 14, bottom: 8 })
@@ -1329,25 +1360,28 @@ private sortMenu(): MenuElement[] {
         List({ space: 4 }) {
           ForEach(this.filteredOpts(), (o: BatchOption) => {
             ListItem() {
-              Row() {
-                Text(o.name)
-                  .fontSize(13)
-                  .fontColor(this.theme.textPrimary)
-                  .layoutWeight(1)
-                  .maxLines(2)
-                  .textOverflow({ overflow: TextOverflow.Ellipsis })
-                SymbolGlyph(this.isOptPicked(o.id)
-                  ? $r('sys.symbol.checkmark_circle_fill')
-                  : $r('sys.symbol.circle'))
-                  .fontSize(18)
-                  .fontColor([this.isOptPicked(o.id) ? this.theme.brandColor : this.theme.textSecondary])
+              Pressable({
+                onTap: () => {
+                  this.toggleOpt(o.id)
+                }
+              }) {
+                Row() {
+                  Text(o.name)
+                    .fontSize(13)
+                    .fontColor(this.theme.textPrimary)
+                    .layoutWeight(1)
+                    .maxLines(2)
+                    .textOverflow({ overflow: TextOverflow.Ellipsis })
+                  SymbolGlyph(this.isOptPicked(o.id)
+                    ? $r('sys.symbol.checkmark_circle_fill')
+                    : $r('sys.symbol.circle'))
+                    .fontSize(18)
+                    .fontColor([this.isOptPicked(o.id) ? this.theme.brandColor : this.theme.textSecondary])
+                }
+                .width('100%')
+                .padding({ left: GAP_M, right: GAP_M, top: 10, bottom: 10 })
               }
-              .width('100%')
-              .padding({ left: GAP_M, right: GAP_M, top: 10, bottom: 10 })
             }
-            .onClick(() => {
-              this.toggleOpt(o.id)
-            })
           }, (o: BatchOption) => o.id)
         }
         .layoutWeight(1)
@@ -1369,6 +1403,7 @@ private sortMenu(): MenuElement[] {
           .fontColor(this.theme.textPrimary)
           .borderRadius(RADIUS_CHIP)
           .onClick(() => {
+            tapFeedback()
             this.closePanel()
           })
         Button(this.panel === 'merge' ? '合并' : '应用')
@@ -1380,6 +1415,7 @@ private sortMenu(): MenuElement[] {
           .margin({ left: 8 })
           .enabled(this.optPicked.length > 0)
           .onClick(() => {
+            tapFeedback()
             this.applyBatch()
           })
       }

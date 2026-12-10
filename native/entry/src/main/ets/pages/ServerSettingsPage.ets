@@ -12,6 +12,7 @@ import { GlassNavBar } from '../components/GlassNavBar'
 import { GlassCard } from '../components/GlassCard'
 import { GlassStyle, GlassTheme, GlassBackdrop, currentGlassTheme, currentBackdrop } from '../common/GlassUtils'
 import { PAD_PAGE, GAP_M, GAP_S, RADIUS_CHIP } from '../common/Responsive'
+import { tapFeedback } from '../common/Haptics'
 
 @Entry
 @Component
@@ -223,6 +224,7 @@ struct ServerSettingsPage {
               .fontSize(14).borderRadius(RADIUS_CHIP)
               .enabled(!this.testing)
               .onClick(() => {
+                tapFeedback()
                 this.doTest()
               })
             Blank().width(10)
@@ -233,6 +235,7 @@ struct ServerSettingsPage {
               .fontSize(14).borderRadius(RADIUS_CHIP)
               .enabled(!this.saving)
               .onClick(() => {
+                tapFeedback()
                 this.doSave()
               })
           }

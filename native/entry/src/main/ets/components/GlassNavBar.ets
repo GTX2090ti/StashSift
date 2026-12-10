@@ -7,6 +7,7 @@
  */
 import { GlassStyle, GlassTheme, GLASS_THEME_LIGHT } from '../common/GlassUtils'
 import { PAD_PAGE, NAV_PAD_V, NAV_TITLE, NAV_SUB, GAP_XS } from '../common/Responsive'
+import { Pressable } from './Pressable'
 
 @Component
 export struct GlassNavBar {
@@ -48,34 +49,42 @@ export struct GlassNavBar {
       .layoutWeight(1)
 
       if (this.taskCount > 0) {
-        Row() {
-          SymbolGlyph($r('sys.symbol.clock'))
-            .fontSize(17)
-            .fontColor([this.theme.brandColor])
-          Text(this.taskCount.toString())
-            .fontSize(10)
-            .fontColor(Color.White)
-            .backgroundColor(this.theme.brandColor)
-            .borderRadius(8)
-            .padding({ left: 4, right: 4, top: 1, bottom: 1 })
-            .margin({ left: 2 })
+        Pressable({
+          onTap: () => {
+            this.onTaskTap()
+          },
+          haptic: true
+        }) {
+          Row() {
+            SymbolGlyph($r('sys.symbol.clock'))
+              .fontSize(17)
+              .fontColor([this.theme.brandColor])
+            Text(this.taskCount.toString())
+              .fontSize(10)
+              .fontColor(Color.White)
+              .backgroundColor(this.theme.brandColor)
+              .borderRadius(8)
+              .padding({ left: 4, right: 4, top: 1, bottom: 1 })
+              .margin({ left: 2 })
+          }
+          .padding({ left: 8, right: 8, top: 6, bottom: 6 })
         }
-        .padding({ left: 8, right: 8, top: 6, bottom: 6 })
-        .onClick(() => {
-          this.onTaskTap()
-        })
       }
       if (this.showSearch) {
         // 一下展开、再一下收起
-        SymbolGlyph(this.searchActive
-          ? $r('sys.symbol.xmark')
-          : $r('sys.symbol.magnifyingglass'))
-          .fontSize(19)
-          .fontColor([this.theme.textPrimary])
-          .padding({ left: 10, right: 0, top: 6, bottom: 6 })
-          .onClick(() => {
+        Pressable({
+          onTap: () => {
             this.onSearchTap()
-          })
+          },
+          haptic: true
+        }) {
+          SymbolGlyph(this.searchActive
+            ? $r('sys.symbol.xmark')
+            : $r('sys.symbol.magnifyingglass'))
+            .fontSize(19)
+            .fontColor([this.theme.textPrimary])
+            .padding({ left: 10, right: 0, top: 6, bottom: 6 })
+        }
       }
     }
     .width('100%')

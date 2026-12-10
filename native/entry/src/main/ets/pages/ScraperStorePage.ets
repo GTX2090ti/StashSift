@@ -22,6 +22,8 @@ import { GlassNavBar } from '../components/GlassNavBar'
 import { RefreshBar } from '../components/RefreshBar'
 import { GlassStyle, GlassTheme, GlassBackdrop, currentGlassTheme, currentBackdrop } from '../common/GlassUtils'
 import { L10n } from '../settings/L10n'
+import { Pressable } from '../components/Pressable'
+import { tapFeedback } from '../common/Haptics'
 import { CacheRegistry } from '../common/CacheRegistry'
 
 /** 社区刮削器索引（Stash 官方默认源） */
@@ -407,18 +409,23 @@ struct ScraperStorePage {
 
   @Builder
   tabChip(t: number, label: string) {
-    Text(label)
-      .fontSize(14)
-      .fontColor(this.tab === t ? Color.White : this.theme.textSecondary)
-      .textAlign(TextAlign.Center)
-      .backgroundColor(this.tab === t ? this.theme.brandColor : this.theme.chipBg)
-      .borderRadius(8)
-      .padding({ top: 9, bottom: 9 })
-      .layoutWeight(1)
-      .onClick(() => {
+    Pressable({
+      onTap: () => {
         this.tab = t
         this.query = ''
-      })
+      },
+      haptic: true,
+      weight: 1
+    }) {
+      Text(label)
+        .fontSize(14)
+        .fontColor(this.tab === t ? Color.White : this.theme.textSecondary)
+        .textAlign(TextAlign.Center)
+        .backgroundColor(this.tab === t ? this.theme.brandColor : this.theme.chipBg)
+        .borderRadius(8)
+        .padding({ top: 9, bottom: 9 })
+        .width('100%')
+    }
   }
 
   @Builder
@@ -454,25 +461,33 @@ struct ScraperStorePage {
 
       if (this.tab === 1) {
         Row() {
-          Text(L10n.translate('更新'))
-            .fontSize(11)
-            .fontColor(this.theme.brandColor)
-            .backgroundColor(this.theme.chipBg)
-            .borderRadius(RADIUS_CHIP)
-            .padding({ left: 10, right: 10, top: 5, bottom: 5 })
-            .onClick(() => {
+          Pressable({
+            onTap: () => {
               this.doUpdate(p)
-            })
-          Text(L10n.translate('卸载'))
-            .fontSize(11)
-            .fontColor('#FFE84026')
-            .backgroundColor(this.theme.chipBg)
-            .borderRadius(RADIUS_CHIP)
-            .padding({ left: 10, right: 10, top: 5, bottom: 5 })
-            .margin({ left: 6 })
-            .onClick(() => {
+            },
+            haptic: true
+          }) {
+            Text(L10n.translate('更新'))
+              .fontSize(11)
+              .fontColor(this.theme.brandColor)
+              .backgroundColor(this.theme.chipBg)
+              .borderRadius(RADIUS_CHIP)
+              .padding({ left: 10, right: 10, top: 5, bottom: 5 })
+          }
+          Pressable({
+            onTap: () => {
               this.confirmUninstall(p)
-            })
+            },
+            haptic: true
+          }) {
+            Text(L10n.translate('卸载'))
+              .fontSize(11)
+              .fontColor('#FFE84026')
+              .backgroundColor(this.theme.chipBg)
+              .borderRadius(RADIUS_CHIP)
+              .padding({ left: 10, right: 10, top: 5, bottom: 5 })
+              .margin({ left: 6 })
+          }
         }
         .margin({ left: 8 })
       } else if (this.installedVersion(this.idOf(p)).length > 0) {
@@ -484,16 +499,20 @@ struct ScraperStorePage {
           .padding({ left: 10, right: 10, top: 5, bottom: 5 })
           .margin({ left: 8 })
       } else {
-        Text(this.busy ? '…' : L10n.translate('安装'))
-          .fontSize(11)
-          .fontColor(Color.White)
-          .backgroundColor(this.busy ? this.theme.textSecondary : this.theme.brandColor)
-          .borderRadius(RADIUS_CHIP)
-          .padding({ left: 12, right: 12, top: 5, bottom: 5 })
-          .margin({ left: 8 })
-          .onClick(() => {
+        Pressable({
+          onTap: () => {
             this.doInstall(p)
-          })
+          },
+          haptic: true
+        }) {
+          Text(this.busy ? '…' : L10n.translate('安装'))
+            .fontSize(11)
+            .fontColor(Color.White)
+            .backgroundColor(this.busy ? this.theme.textSecondary : this.theme.brandColor)
+            .borderRadius(RADIUS_CHIP)
+            .padding({ left: 12, right: 12, top: 5, bottom: 5 })
+            .margin({ left: 8 })
+        }
       }
     }
     .width('100%')
@@ -544,13 +563,17 @@ struct ScraperStorePage {
                 .fontColor(this.theme.textSecondary)
                 .layoutWeight(1)
                 .maxLines(2)
-              Text('重置')
-                .fontSize(11)
-                .fontColor(this.theme.brandColor)
-                .margin({ left: 8 })
-                .onClick(() => {
+              Pressable({
+                onTap: () => {
                   this.source = DEFAULT_SOURCE
-                })
+                },
+                haptic: true
+              }) {
+                Text('重置')
+                  .fontSize(11)
+                  .fontColor(this.theme.brandColor)
+                  .margin({ left: 8 })
+              }
             }
             .width('100%')
             .alignItems(VerticalAlign.Center)
@@ -618,6 +641,7 @@ struct ScraperStorePage {
           .borderRadius(12)
           .enabled(!(this.loading || this.refreshing))
           .onClick(() => {
+            tapFeedback()
             this.loadAll()
           })
         Button(L10n.translate('返回'))
@@ -629,6 +653,7 @@ struct ScraperStorePage {
           .borderRadius(12)
           .margin({ left: 8 })
           .onClick(() => {
+            tapFeedback()
             router.back()
           })
       }

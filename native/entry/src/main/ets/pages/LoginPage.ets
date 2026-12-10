@@ -8,6 +8,8 @@ import { Profile } from '../models/Models'
 import { L10n } from '../settings/L10n'
 import { GlassNavBar } from '../components/GlassNavBar'
 import { GlassStyle, GlassTheme, GLASS_THEME_LIGHT, GlassBackdrop, currentGlassTheme, currentBackdrop, buildMaterial } from '../common/GlassUtils'
+import { tapFeedback } from '../common/Haptics'
+import { Pressable } from '../components/Pressable'
 
 @Entry
 @Component
@@ -179,6 +181,7 @@ struct LoginPage {
               .borderRadius(8)
               .enabled(!this.testing)
               .onClick(() => {
+                tapFeedback()
                 this.doTest()
               })
             Blank().width(10)
@@ -191,6 +194,7 @@ struct LoginPage {
               .borderRadius(8)
               .enabled(!this.saving)
               .onClick(() => {
+                tapFeedback()
                 this.doSave()
               })
           }
@@ -213,33 +217,38 @@ struct LoginPage {
               .width('100%')
               .margin({ top: 20, bottom: 8 })
             ForEach(this.profileNames, (name: string, idx: number) => {
-              Row() {
-                Column() {
-                  Text(name)
-                    .fontSize(14)
-                    .fontColor(this.theme.textPrimary)
-                  Text(this.profileDesc[idx])
-                    .fontSize(12)
-                    .fontColor(this.theme.textSecondary)
+              Pressable({
+                onTap: () => {
+                  // 用被点击的档案，而不是当前生效档案
+                  if (idx >= 0 && idx < AppSettings.instance.profiles.length) {
+                    const p: Profile = AppSettings.instance.profiles[idx]
+                    this.nameText = p.name
+                    this.lanText = p.lanUrl
+                    this.wanText = p.wanUrl
+                    this.keyText = p.apiKey
+                  }
+                },
+                pressScale: 0.96,
+                pressOpacity: 0.8
+              }) {
+                Row() {
+                  Column() {
+                    Text(name)
+                      .fontSize(14)
+                      .fontColor(this.theme.textPrimary)
+                    Text(this.profileDesc[idx])
+                      .fontSize(12)
+                      .fontColor(this.theme.textSecondary)
+                  }
+                  .alignItems(HorizontalAlign.Start)
+                  .layoutWeight(1)
                 }
-                .alignItems(HorizontalAlign.Start)
-                .layoutWeight(1)
+                .width('100%')
+                .padding(12)
+                .backgroundColor(name === AppSettings.instance.currentProfileName ? this.theme.chipBg : this.theme.cardBg)
+                .borderRadius(8)
+                .margin({ bottom: 6 })
               }
-              .width('100%')
-              .padding(12)
-              .backgroundColor(name === AppSettings.instance.currentProfileName ? this.theme.chipBg : this.theme.cardBg)
-              .borderRadius(8)
-              .margin({ bottom: 6 })
-              .onClick(() => {
-                // 用被点击的档案，而不是当前生效档案
-                if (idx >= 0 && idx < AppSettings.instance.profiles.length) {
-                  const p: Profile = AppSettings.instance.profiles[idx]
-                  this.nameText = p.name
-                  this.lanText = p.lanUrl
-                  this.wanText = p.wanUrl
-                  this.keyText = p.apiKey
-                }
-              })
             }, (name: string) => name)
           }
         }

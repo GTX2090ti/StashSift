@@ -15,6 +15,8 @@ import {
   currentGlassTheme, currentBackdrop
 } from '../common/GlassUtils'
 import { L10n } from '../settings/L10n'
+import { Pressable } from '../components/Pressable'
+import { tapFeedback } from '../common/Haptics'
 import { GAP_S, GAP_M, RADIUS_CHIP } from '../common/Responsive'
 
 class ProbeResult {
@@ -290,6 +292,7 @@ struct DiagnosticsPage {
                   .borderRadius(RADIUS_CHIP)
                   .enabled(!this.busy)
                   .onClick(() => {
+                    tapFeedback()
                     this.runProbe()
                   })
               }
@@ -353,17 +356,21 @@ struct DiagnosticsPage {
                   .fontSize(11)
                   .fontColor(this.theme.textSecondary)
                   .layoutWeight(1)
-                Text(L10n.translate('清除'))
-                  .fontSize(11)
-                  .fontColor(this.theme.brandColor)
-                  .backgroundColor(this.theme.chipBg)
-                  .borderRadius(RADIUS_CHIP)
-                  .padding({ left: 10, right: 10, top: 4, bottom: 4 })
-                  .onClick(() => {
+                Pressable({
+                  onTap: () => {
                     NetLog.instance.clear()
                     this.refreshStats()
                     promptAction.showToast({ message: L10n.translate('已清除'), duration: 1500 })
-                  })
+                  },
+                  haptic: true
+                }) {
+                  Text(L10n.translate('清除'))
+                    .fontSize(11)
+                    .fontColor(this.theme.brandColor)
+                    .backgroundColor(this.theme.chipBg)
+                    .borderRadius(RADIUS_CHIP)
+                    .padding({ left: 10, right: 10, top: 4, bottom: 4 })
+                }
               }
               .width('100%')
               .alignItems(VerticalAlign.Center)

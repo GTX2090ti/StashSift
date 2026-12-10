@@ -11,6 +11,7 @@ import { GlassNavBar } from '../components/GlassNavBar'
 import { GlassStyle, GlassTheme, GlassBackdrop, currentGlassTheme, currentBackdrop } from '../common/GlassUtils'
 import { L10n } from '../settings/L10n'
 import { PAD_PAGE } from '../common/Responsive'
+import { Pressable } from '../components/Pressable'
 
 @Entry
 @Component
@@ -36,34 +37,38 @@ struct ScrapeHubPage {
   /** 一行入口：图标 + 标题 + 说明 + 箭头 */
   @Builder
   entryRow(icon: Resource, title: string, desc: string, route: string) {
-    Row() {
-      SymbolGlyph(icon)
-        .fontSize(22)
-        .fontColor([this.theme.brandColor])
-        .margin({ right: 12 })
-      Column() {
-        Text(title)
-          .fontSize(14)
-          .fontColor(this.theme.textPrimary)
-          .width('100%')
-        Text(desc)
-          .fontSize(12)
-          .fontColor(this.theme.textSecondary)
-          .maxLines(2)
-          .margin({ top: 2 })
-          .width('100%')
+    Pressable({
+      onTap: () => {
+        router.pushUrl({ url: route })
+      },
+      haptic: true
+    }) {
+      Row() {
+        SymbolGlyph(icon)
+          .fontSize(22)
+          .fontColor([this.theme.brandColor])
+          .margin({ right: 12 })
+        Column() {
+          Text(title)
+            .fontSize(14)
+            .fontColor(this.theme.textPrimary)
+            .width('100%')
+          Text(desc)
+            .fontSize(12)
+            .fontColor(this.theme.textSecondary)
+            .maxLines(2)
+            .margin({ top: 2 })
+            .width('100%')
+        }
+        .alignItems(HorizontalAlign.Start)
+        .layoutWeight(1)
+        SymbolGlyph($r('sys.symbol.chevron_right'))
+          .fontSize(10)
+          .fontColor([this.theme.textSecondary])
       }
-      .alignItems(HorizontalAlign.Start)
-      .layoutWeight(1)
-      SymbolGlyph($r('sys.symbol.chevron_right'))
-        .fontSize(10)
-        .fontColor([this.theme.textSecondary])
+      .width('100%')
+      .padding({ top: 10, bottom: 10 })
     }
-    .width('100%')
-    .padding({ top: 10, bottom: 10 })
-    .onClick(() => {
-      router.pushUrl({ url: route })
-    })
   }
 
   build() {

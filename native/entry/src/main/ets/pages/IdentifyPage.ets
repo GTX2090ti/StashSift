@@ -16,6 +16,8 @@ import { RefreshBar } from '../components/RefreshBar'
 import { GlassStyle, GlassTheme, GlassBackdrop, GLASS_THEME_LIGHT, currentGlassTheme, currentBackdrop } from '../common/GlassUtils'
 import { PAD_PAGE, GAP_XS, GAP_S, GAP_M, RADIUS_CARD, RADIUS_CHIP } from '../common/Responsive'
 import { CacheRegistry } from '../common/CacheRegistry'
+import { Pressable } from '../components/Pressable'
+import { tapFeedback } from '../common/Haptics'
 
 /** DTO 里可空字符串统一转安全文本 */
 function safeText(v: string | undefined): string {
@@ -75,7 +77,12 @@ struct IdentifySourceRow {
   onTap: () => void = () => {}
 
   build() {
-    Row() {
+    Pressable({
+      onTap: () => {
+        this.onTap()
+      }
+    }) {
+      Row() {
       SymbolGlyph(this.selected
         ? $r('sys.symbol.checkmark_circle_fill')
         : $r('sys.symbol.circle'))
@@ -113,9 +120,7 @@ struct IdentifySourceRow {
     }
     .width('100%')
     .height(52)
-    .onClick(() => {
-      this.onTap()
-    })
+    }
   }
 }
 
@@ -456,67 +461,75 @@ struct IdentifyPage {
         theme: this.theme
       }) {
         Column() {
-          Row() {
-            SymbolGlyph(this.scopeAll
-              ? $r('sys.symbol.checkmark_circle_fill')
-              : $r('sys.symbol.circle'))
-              .fontSize(20)
-              .fontColor([this.scopeAll ? this.theme.brandColor : this.theme.textSecondary])
-            Column() {
-              Text('全部短片')
-                .fontSize(14)
-                .fontColor(this.theme.textPrimary)
-                .width('100%')
-              Text('识别媒体库里的所有短片')
-                .fontSize(11)
-                .fontColor(this.theme.textSecondary)
-                .width('100%')
-                .margin({ top: 2 })
+          Pressable({
+            onTap: () => {
+              this.scopeAll = true
+            },
+            haptic: true
+          }) {
+            Row() {
+              SymbolGlyph(this.scopeAll
+                ? $r('sys.symbol.checkmark_circle_fill')
+                : $r('sys.symbol.circle'))
+                .fontSize(20)
+                .fontColor([this.scopeAll ? this.theme.brandColor : this.theme.textSecondary])
+              Column() {
+                Text('全部短片')
+                  .fontSize(14)
+                  .fontColor(this.theme.textPrimary)
+                  .width('100%')
+                Text('识别媒体库里的所有短片')
+                  .fontSize(11)
+                  .fontColor(this.theme.textSecondary)
+                  .width('100%')
+                  .margin({ top: 2 })
+              }
+              .alignItems(HorizontalAlign.Start)
+              .layoutWeight(1)
+              .margin({ left: 10 })
             }
-            .alignItems(HorizontalAlign.Start)
-            .layoutWeight(1)
-            .margin({ left: 10 })
+            .width('100%')
+            .height(52)
           }
-          .width('100%')
-          .height(52)
-          .onClick(() => {
-            this.scopeAll = true
-          })
 
           Divider().color(this.theme.divider).margin({ left: 30 })
 
-          Row() {
-            SymbolGlyph(!this.scopeAll
-              ? $r('sys.symbol.checkmark_circle_fill')
-              : $r('sys.symbol.circle'))
-              .fontSize(20)
-              .fontColor([!this.scopeAll ? this.theme.brandColor : this.theme.textSecondary])
-            Column() {
-              Text('指定库文件夹')
-                .fontSize(14)
-                .fontColor(this.theme.textPrimary)
-                .width('100%')
-              Text(this.scopePaths.length > 0
-                ? ('已选 ' + this.scopePaths.length.toString() + ' 个文件夹')
-                : '只识别选中的目录')
-                .fontSize(11)
-                .fontColor(this.theme.textSecondary)
-                .width('100%')
-                .margin({ top: 2 })
+          Pressable({
+            onTap: () => {
+              if (this.scopePaths.length === 0) {
+                this.openPicker()
+              } else {
+                this.scopeAll = false
+              }
+            },
+            haptic: true
+          }) {
+            Row() {
+              SymbolGlyph(!this.scopeAll
+                ? $r('sys.symbol.checkmark_circle_fill')
+                : $r('sys.symbol.circle'))
+                .fontSize(20)
+                .fontColor([!this.scopeAll ? this.theme.brandColor : this.theme.textSecondary])
+              Column() {
+                Text('指定库文件夹')
+                  .fontSize(14)
+                  .fontColor(this.theme.textPrimary)
+                  .width('100%')
+                Text(this.scopePaths.length > 0
+                  ? ('已选 ' + this.scopePaths.length.toString() + ' 个文件夹')
+                  : '只识别选中的目录')
+                  .fontSize(11)
+                  .fontColor(this.theme.textSecondary)
+                  .width('100%')
+                  .margin({ top: 2 })
+              }
+              .alignItems(HorizontalAlign.Start)
+              .layoutWeight(1)
+              .margin({ left: 10 })
             }
-            .alignItems(HorizontalAlign.Start)
-            .layoutWeight(1)
-            .margin({ left: 10 })
+            .width('100%')
+            .height(52)
           }
-          .width('100%')
-          .height(52)
-          .onClick(() => {
-            if (this.scopePaths.length === 0) {
-              this.openPicker()
-            } else {
-              this.scopeAll = false
-            }
-          })
 
           if (!this.scopeAll) {
             Column() {
@@ -539,13 +552,17 @@ struct IdentifyPage {
                       .textOverflow({ overflow: TextOverflow.Ellipsis })
                       .layoutWeight(1)
                       .margin({ left: 6 })
-                    SymbolGlyph($r('sys.symbol.xmark'))
-                      .fontSize(11)
-                      .fontColor([this.theme.textSecondary])
-                      .padding(4)
-                      .onClick(() => {
+                    Pressable({
+                      onTap: () => {
                         this.removeScopePath(p)
-                      })
+                      },
+                      haptic: true
+                    }) {
+                      SymbolGlyph($r('sys.symbol.xmark'))
+                        .fontSize(11)
+                        .fontColor([this.theme.textSecondary])
+                        .padding(4)
+                    }
                   }
                   .width('100%')
                   .padding({ top: 4, bottom: 4 })
@@ -561,6 +578,7 @@ struct IdentifyPage {
                 .borderRadius(RADIUS_CHIP)
                 .margin({ top: GAP_S })
                 .onClick(() => {
+                  tapFeedback()
                   this.openPicker()
                 })
             }
@@ -589,20 +607,28 @@ struct IdentifyPage {
               .fontSize(12)
               .fontColor(this.theme.textSecondary)
             Blank()
-            Text('全选')
-              .fontSize(12)
-              .fontColor(this.theme.brandColor)
-              .padding(6)
-              .onClick(() => {
+            Pressable({
+              onTap: () => {
                 this.selectedKeys = this.allSourceKeys()
-              })
-            Text('清空')
-              .fontSize(12)
-              .fontColor(this.theme.textSecondary)
-              .padding(6)
-              .onClick(() => {
+              },
+              haptic: true
+            }) {
+              Text('全选')
+                .fontSize(12)
+                .fontColor(this.theme.brandColor)
+                .padding(6)
+            }
+            Pressable({
+              onTap: () => {
                 this.selectedKeys = []
-              })
+              },
+              haptic: true
+            }) {
+              Text('清空')
+                .fontSize(12)
+                .fontColor(this.theme.textSecondary)
+                .padding(6)
+            }
           }
           .width('100%')
 
@@ -736,6 +762,7 @@ struct IdentifyPage {
             .margin({ top: GAP_M })
             .enabled(!this.submitting)
             .onClick(() => {
+              tapFeedback()
               this.submit()
             })
 
@@ -780,6 +807,7 @@ struct IdentifyPage {
                 .backgroundColor(this.theme.chipBg)
                 .borderRadius(RADIUS_CHIP)
                 .onClick(() => {
+                  tapFeedback()
                   router.pushUrl({ url: 'pages/StashTasksPage' })
                 })
               Blank()
@@ -830,6 +858,7 @@ struct IdentifyPage {
             .borderRadius(RADIUS_CHIP)
             .margin({ top: GAP_S })
             .onClick(() => {
+              tapFeedback()
               this.load()
             })
         }
@@ -851,12 +880,16 @@ struct IdentifyPage {
             .fontWeight(FontWeight.Bold)
             .fontColor(this.theme.textPrimary)
             .layoutWeight(1)
-          Text('关闭')
-            .fontSize(12)
-            .fontColor(this.theme.textSecondary)
-            .onClick(() => {
+          Pressable({
+            onTap: () => {
               this.pickerOpen = false
-            })
+            },
+            haptic: true
+          }) {
+            Text('关闭')
+              .fontSize(12)
+              .fontColor(this.theme.textSecondary)
+          }
         }
         .width('100%')
 
@@ -874,19 +907,27 @@ struct IdentifyPage {
           })
 
         Row() {
-          Text('全选')
-            .fontSize(12)
-            .fontColor(this.theme.brandColor)
-            .onClick(() => {
+          Pressable({
+            onTap: () => {
               this.pickAll()
-            })
-          Text('清空')
-            .fontSize(12)
-            .fontColor(this.theme.brandColor)
-            .margin({ left: 16 })
-            .onClick(() => {
+            },
+            haptic: true
+          }) {
+            Text('全选')
+              .fontSize(12)
+              .fontColor(this.theme.brandColor)
+          }
+          Pressable({
+            onTap: () => {
               this.pickerSelected = []
-            })
+            },
+            haptic: true
+          }) {
+            Text('清空')
+              .fontSize(12)
+              .fontColor(this.theme.brandColor)
+              .margin({ left: 16 })
+          }
           Blank()
           Text('已选 ' + this.pickerSelected.length.toString() + ' 个')
             .fontSize(11)
@@ -901,25 +942,28 @@ struct IdentifyPage {
         List() {
           ForEach(this.filteredPaths(), (f: FolderOption) => {
             ListItem() {
-              Row() {
-                SymbolGlyph(this.pickerHas(f.path)
-                  ? $r('sys.symbol.checkmark_circle_fill')
-                  : $r('sys.symbol.circle'))
-                  .fontSize(19)
-                  .fontColor([this.pickerHas(f.path) ? this.theme.brandColor : this.theme.textSecondary])
-                Text(this.shortPath(f.path))
-                  .fontSize(11)
-                  .fontColor(this.pickerHas(f.path) ? this.theme.brandColor : this.theme.textPrimary)
-                  .layoutWeight(1)
-                  .maxLines(1)
-                  .textOverflow({ overflow: TextOverflow.Ellipsis })
-                  .margin({ left: 8 })
+              Pressable({
+                onTap: () => {
+                  this.togglePick(f.path)
+                }
+              }) {
+                Row() {
+                  SymbolGlyph(this.pickerHas(f.path)
+                    ? $r('sys.symbol.checkmark_circle_fill')
+                    : $r('sys.symbol.circle'))
+                    .fontSize(19)
+                    .fontColor([this.pickerHas(f.path) ? this.theme.brandColor : this.theme.textSecondary])
+                  Text(this.shortPath(f.path))
+                    .fontSize(11)
+                    .fontColor(this.pickerHas(f.path) ? this.theme.brandColor : this.theme.textPrimary)
+                    .layoutWeight(1)
+                    .maxLines(1)
+                    .textOverflow({ overflow: TextOverflow.Ellipsis })
+                    .margin({ left: 8 })
+                }
+                .width('100%')
+                .padding({ top: 8, bottom: 8 })
               }
-              .width('100%')
-              .padding({ top: 8, bottom: 8 })
-              .onClick(() => {
-                this.togglePick(f.path)
-              })
             }
           }, (f: FolderOption) => f.path)
         }
@@ -937,6 +981,7 @@ struct IdentifyPage {
           .borderRadius(12)
           .margin({ top: GAP_S })
           .onClick(() => {
+            tapFeedback()
             this.confirmPicker()
           })
       }
@@ -988,13 +1033,17 @@ struct IdentifyPage {
                     .layoutWeight(1)
                     .maxLines(2)
                     .textOverflow({ overflow: TextOverflow.Ellipsis })
-                  Text('重试')
-                    .fontSize(11)
-                    .fontColor(this.theme.brandColor)
-                    .padding(6)
-                    .onClick(() => {
+                  Pressable({
+                    onTap: () => {
                       this.load()
-                    })
+                    },
+                    haptic: true
+                  }) {
+                    Text('重试')
+                      .fontSize(11)
+                      .fontColor(this.theme.brandColor)
+                      .padding(6)
+                  }
                 }
                 .width('100%')
                 .padding({ left: 12, right: 4, top: 8, bottom: 8 })
