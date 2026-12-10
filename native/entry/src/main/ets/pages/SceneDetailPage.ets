@@ -19,6 +19,7 @@ import { RADIUS_CARD, RADIUS_CHIP, RADIUS_XS, PAD_PAGE, GAP_M, GAP_S } from '../
 import { L10n } from '../settings/L10n'
 import { PickItem, PickCache, loadOptions as loadOptionList } from '../common/OptionCache'
 import { openInBrowser } from '../common/Browser'
+import { tapFeedback } from '../common/Haptics'
 
 @Entry
 @Component
@@ -67,6 +68,8 @@ struct SceneDetailPage {
   /** 识别时是否允许新建工作室/演员/标签（默认关，避免造出重复演员） */
   @State identifyCreateMissing: boolean = false
   @State isFav: boolean = false
+  /** 收藏按钮按压态（缩放 + 变淡，松手回弹） */
+  @State favPressed: boolean = false
   /** 刮削方式下拉菜单：展开状态 */
   @State scrapeMenuOpen: boolean = false
   /** 选中的刮削方式（-1 = 无；0 名称/URL，1 Fantia，2 Stash-box），等菜单关闭后再执行 */
@@ -830,22 +833,35 @@ struct SceneDetailPage {
   }
   private async toggleFavorite(): Promise<void> {
     this.busy = true
+    const prev: boolean = this.isFav
+    const next: boolean = !prev
+    this.isFav = next            // 立即翻转，不等接口（乐观更新）
     try {
       // 对齐 SJP：收藏 = FAVORITE 标签（整理是另一个独立标记，不在这里动）
-      const next: boolean = !this.isFav
       const ok: boolean = await this.api().setSceneFavorite(this.sceneId, next)
-      if (ok) {
-        this.isFav = next
-        bumpScenes()
-        this.say(next ? '已收藏' : '已取消收藏')
-        await this.refreshQuiet()
-      } else {
-        this.say('操作失败')
+      if (!ok) {
+        this.isFav = prev        // 失败回滚
+        this.say('操作失败：服务端未返回结果')
+        return
       }
+      bumpScenes()
+      this.say(next ? '已收藏' : '已取消收藏')
+      await this.refreshQuiet()
+      // 服务端已确认成功：仍以本次结果为准，
+      // 避免 refreshQuiet → loadFavState() 用旧标签把状态打回「未收藏」
+      this.isFav = next
     } catch (e) {
+      this.isFav = prev          // 失败回滚
       this.say('操作失败：' + (e as Error).message)
+    } finally {
+      this.busy = false
     }
-    this.busy = false
+  }
+
+  /** 收藏按钮点击：先震动，再切收藏（乐观更新） */
+  private onFavTap(): void {
+    tapFeedback()
+    this.toggleFavorite()
   }
 
   private confirmMerge(destId: string, destTitle: string): void {
@@ -1001,6 +1017,33 @@ struct SceneDetailPage {
       .maxLines(1)
       .textOverflow({ overflow: TextOverflow.Ellipsis })
       .onClick(onTap)
+  }
+
+  /** 收藏按钮：样式与 actionBtn 一致，额外带按压反馈（缩放 + 变淡，松手回弹） */
+  @Builder
+  favActionBtn() {
+    Text(this.isFav ? '已收藏' : '收藏')
+      .fontSize(14)
+      .fontColor(this.isFav ? '#FFFFB700' : this.theme.textPrimary)
+      .textAlign(TextAlign.Center)
+      .backgroundColor(this.theme.chipBg)
+      .borderRadius(RADIUS_CHIP)
+      .padding({ left: 4, right: 4, top: 8, bottom: 8 })
+      .layoutWeight(1)
+      .maxLines(1)
+      .textOverflow({ overflow: TextOverflow.Ellipsis })
+      .scale({ x: this.favPressed ? 0.92 : 1, y: this.favPressed ? 0.92 : 1 })
+      .opacity(this.favPressed ? 0.72 : 1)
+      .onTouch((e: TouchEvent) => {
+        if (e.type === TouchType.Down) {
+          this.favPressed = true
+        } else if (e.type === TouchType.Up || e.type === TouchType.Cancel) {
+          this.favPressed = false
+        }
+      })
+      .onClick(() => {
+        this.onFavTap()
+      })
   }
 
   /**
@@ -2054,10 +2097,7 @@ struct SceneDetailPage {
                 this.actionBtn('清除刮削', '#FFE84026', () => {
                   this.confirmClearScrape()
                 })
-                this.actionBtn(this.isFav ? '已收藏' : '收藏',
-                  this.isFav ? '#FFFFB700' : this.theme.textPrimary, () => {
-                    this.toggleFavorite()
-                  })
+                this.favActionBtn()
                 this.actionBtn(this.scene.organized ? '已整理' : '整理',
                   this.scene.organized ? '#FF3FA45B' : this.theme.textPrimary, () => {
                     this.markOrganized()
