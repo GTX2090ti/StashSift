@@ -7,6 +7,7 @@ import { AppSettings } from '../settings/AppSettings'
 import { Scene, SceneDto, SceneFile } from '../models/Models'
 import { AuthImage } from '../components/AuthImage'
 import { GlassNavBar } from '../components/GlassNavBar'
+import { RefreshBar } from '../components/RefreshBar'
 import { GlassDock } from '../components/GlassDock'
 import {
   GlassStyle, GlassTheme, GLASS_THEME_LIGHT, GlassBackdrop,
@@ -14,6 +15,21 @@ import {
 } from '../common/GlassUtils'
 import { L10n } from '../settings/L10n'
 import { layoutFor, itemWidthPercent } from '../common/Responsive'
+
+/** 主页缓存：进页面先显示上次的轮播 / 最近添加，再后台刷新 */
+class HomeCache {
+  static heroList: Scene[] = []
+  static recent: Scene[] = []
+  static hero: Scene = new Scene('', '')
+  static stamp: number = 0
+
+  static put(heroList: Scene[], recent: Scene[], hero: Scene): void {
+    HomeCache.heroList = heroList.slice()
+    HomeCache.recent = recent.slice()
+    HomeCache.hero = hero
+    HomeCache.stamp = Date.now()
+  }
+}
 
 @Entry
 @Component
@@ -29,7 +45,10 @@ struct HomePage {
   @State hero: Scene = new Scene('', '')
   @State heroList: Scene[] = []
   @State heroIdx: number = 0
+  /** 首屏且没有旧数据时才整页加载 */
   @State loading: boolean = true
+  /** 后台静默刷新中（导航栏下方细进度条） */
+  @State refreshing: boolean = false
   @State errorText: string = ''
   private titles: string[] = ['主页', '短片', '收藏', '资料库', '设置']
   private icons: Resource[] = [
@@ -50,7 +69,22 @@ struct HomePage {
   aboutToAppear(): void {
     this.measureDockWidth()
     this.measureNavInset()
+    // 先把上次成功拉到的轮播 / 最近添加灌进来秒开，再后台静默刷新
+    if (HomeCache.heroList.length > 0) {
+      this.heroList = HomeCache.heroList.slice()
+      this.hero = HomeCache.hero
+      this.heroIdx = 0
+    }
+    if (HomeCache.recent.length > 0) {
+      this.recent = HomeCache.recent.slice()
+    }
+    this.loading = !this.hasOldData()
     this.load()
+  }
+
+  /** 手里是否已有可显示的内容（决定首屏要不要整页加载） */
+  private hasOldData(): boolean {
+    return this.heroList.length > 0 || this.recent.length > 0
   }
 
   /** 用屏幕宽度算胶囊宽度，避免百分比嵌套解析问题 */
@@ -81,7 +115,12 @@ struct HomePage {
   }
 
   private async load(): Promise<void> {
-    this.loading = true
+    const hadData: boolean = this.hasOldData()
+    if (hadData) {
+      this.refreshing = true
+    } else {
+      this.loading = true
+    }
     this.errorText = ''
     try {
       const api = new StashApi(AppSettings.instance.baseUrl, AppSettings.instance.apiKey)
@@ -91,16 +130,21 @@ struct HomePage {
         api.findScenesAdvanced(1, 24, '', 'created_at', 'DESC', false)
       ])
       const heroes: Scene[] = Scene.listFromDto(pair[0])
+      const recent: Scene[] = Scene.listFromDto(pair[1])
+      // 两个请求都成功再整体替换，失败时保留旧内容
       this.heroList = heroes
       if (heroes.length > 0) {
         this.hero = heroes[0]
         this.heroIdx = 0
       }
-      this.recent = Scene.listFromDto(pair[1])
+      this.recent = recent
+      HomeCache.put(heroes, recent, this.hero)
     } catch (e) {
       this.errorText = (e as Error).message
+    } finally {
+      this.loading = false
+      this.refreshing = false
     }
-    this.loading = false
   }
 
   private durText(d: number): string {
@@ -375,6 +419,9 @@ struct HomePage {
         style: GlassStyle.REGULAR
       })
 
+      // 后台静默刷新：有旧数据时只在导航栏下方显示一条细进度条，不整页 Loading
+      RefreshBar({ visible: this.refreshing, color: this.theme.brandColor })
+
       if (this.loading) {
         Column() {
           LoadingProgress().width(28).height(28)
@@ -382,7 +429,7 @@ struct HomePage {
         .layoutWeight(1)
         .width('100%')
         .justifyContent(FlexAlign.Center)
-      } else if (this.errorText.length > 0) {
+      } else if (this.errorText.length > 0 && !this.hasOldData()) {
         Column() {
           Text(this.errorText).fontSize(14).fontColor('#FFE84026')
           Button('重试')
@@ -402,6 +449,14 @@ struct HomePage {
       } else {
         Scroll() {
           Column() {
+            // 有旧内容时刷新失败：轮播与「最近添加」照常显示，只在顶部提示一句
+            if (this.errorText.length > 0) {
+              Text(this.errorText)
+                .fontSize(11)
+                .fontColor('#FFE84026')
+                .width('100%')
+                .margin({ bottom: 8 })
+            }
             if (this.hero.id.length > 0) {
               this.heroCard()
             }

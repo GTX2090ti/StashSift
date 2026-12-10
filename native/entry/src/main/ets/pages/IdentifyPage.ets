@@ -12,6 +12,7 @@ import { AppSettings } from '../settings/AppSettings'
 import { IdentifySource, FolderOption, ScraperDto, StashBoxSource } from '../models/Models'
 import { GlassCard } from '../components/GlassCard'
 import { GlassNavBar } from '../components/GlassNavBar'
+import { RefreshBar } from '../components/RefreshBar'
 import { GlassStyle, GlassTheme, GlassBackdrop, GLASS_THEME_LIGHT, currentGlassTheme, currentBackdrop } from '../common/GlassUtils'
 import { PAD_PAGE, GAP_XS, GAP_S, GAP_M, RADIUS_CARD, RADIUS_CHIP } from '../common/Responsive'
 
@@ -33,6 +34,21 @@ class SourceOption {
     this.key = key
     this.title = title
     this.desc = desc
+  }
+}
+
+/** 批量识别页缓存：进页面先显示上次的来源 / 文件夹，再后台刷新 */
+class IdentifyCache {
+  static scraperOptions: SourceOption[] = []
+  static boxOptions: SourceOption[] = []
+  static libraryPaths: FolderOption[] = []
+  static stamp: number = 0
+
+  static put(scrapers: SourceOption[], boxes: SourceOption[], folders: FolderOption[]): void {
+    IdentifyCache.scraperOptions = scrapers.slice()
+    IdentifyCache.boxOptions = boxes.slice()
+    IdentifyCache.libraryPaths = folders.slice()
+    IdentifyCache.stamp = Date.now()
   }
 }
 
@@ -137,6 +153,8 @@ struct IdentifyPage {
   @StorageProp('langVersion') langVersion: number = 0
 
   @State loading: boolean = true
+  /** 后台静默刷新中（导航栏下方细进度条） */
+  @State refreshing: boolean = false
   @State error: string = ''
 
   /** 识别范围：true = 全部短片；false = 指定库文件夹 */
@@ -177,7 +195,20 @@ struct IdentifyPage {
   }
 
   aboutToAppear(): void {
+    // 先把上次成功拉到的来源 / 文件夹灌进来秒开，再后台静默刷新
+    if (IdentifyCache.stamp > 0) {
+      this.scraperOptions = IdentifyCache.scraperOptions.slice()
+      this.boxOptions = IdentifyCache.boxOptions.slice()
+      this.libraryPaths = IdentifyCache.libraryPaths.slice()
+    }
+    this.loading = !this.hasOldData()
     this.load()
+  }
+
+  /** 手里是否已有可显示的内容（决定首屏要不要整页加载） */
+  private hasOldData(): boolean {
+    return this.scraperOptions.length > 0 || this.boxOptions.length > 0 ||
+      this.libraryPaths.length > 0
   }
 
   private api(): StashApi {
@@ -186,7 +217,12 @@ struct IdentifyPage {
 
   /** 读取刮削器、stash-box 与库文件夹；文件夹读取失败不阻塞页面 */
   private async load(): Promise<void> {
-    this.loading = true
+    const hadData: boolean = this.hasOldData()
+    if (hadData) {
+      this.refreshing = true
+    } else {
+      this.loading = true
+    }
     this.error = ''
     try {
       const scrapers: ScraperDto[] = await this.api().scrapers()
@@ -215,10 +251,14 @@ struct IdentifyPage {
       this.scraperOptions = sOpts
       this.boxOptions = bOpts
       this.libraryPaths = folders
+      IdentifyCache.put(sOpts, bOpts, folders)
     } catch (e) {
+      // 有旧内容时不清空三张卡，顶部横幅提示 + 后台重试
       this.error = (e as Error).message
+    } finally {
+      this.loading = false
+      this.refreshing = false
     }
-    this.loading = false
   }
 
   private hasSourceKey(key: string): boolean {
@@ -917,13 +957,39 @@ struct IdentifyPage {
           style: GlassStyle.REGULAR
         })
 
+        // 后台静默刷新：有旧数据时只在导航栏下方显示一条细进度条，不整页 Loading
+        RefreshBar({ visible: this.refreshing, color: this.theme.brandColor })
+
         Scroll() {
           Column() {
             if (this.loading) {
               this.loadingCard()
-            } else if (this.error.length > 0) {
+            } else if (this.error.length > 0 && !this.hasOldData()) {
               this.errorCard()
             } else {
+              // 有旧数据时刷新失败：三张卡照常显示，顶部给一句提示 + 后台重试
+              if (this.error.length > 0) {
+                Row() {
+                  Text('刷新失败：' + this.error)
+                    .fontSize(11)
+                    .fontColor('#FFE84026')
+                    .layoutWeight(1)
+                    .maxLines(2)
+                    .textOverflow({ overflow: TextOverflow.Ellipsis })
+                  Text('重试')
+                    .fontSize(11)
+                    .fontColor(this.theme.brandColor)
+                    .padding(6)
+                    .onClick(() => {
+                      this.load()
+                    })
+                }
+                .width('100%')
+                .padding({ left: 12, right: 4, top: 8, bottom: 8 })
+                .backgroundColor(this.theme.chipBg)
+                .borderRadius(RADIUS_CHIP)
+                .margin({ bottom: GAP_S })
+              }
               this.scopeCard()
               this.sourceCard()
               this.optionCard()

@@ -10,25 +10,48 @@ import { JobDto } from '../models/Models'
 import { GlassCard } from '../components/GlassCard'
 import { BatchQueue, BatchJob } from '../common/BatchQueue'
 import { GlassNavBar } from '../components/GlassNavBar'
+import { RefreshBar } from '../components/RefreshBar'
 import { GlassStyle, GlassTheme, GlassBackdrop, currentGlassTheme, currentBackdrop } from '../common/GlassUtils'
 import { RADIUS_CARD, RADIUS_CHIP, PAD_PAGE, GAP_M, GAP_S } from '../common/Responsive'
 import { L10n } from '../settings/L10n'
+
+/** 任务队列缓存：进页面先显示上次的任务列表，再后台刷新 / 轮询 */
+class StashTasksCache {
+  static jobs: JobDto[] = []
+  static stamp: number = 0
+
+  static put(list: JobDto[]): void {
+    StashTasksCache.jobs = list.slice()
+    StashTasksCache.stamp = Date.now()
+  }
+}
 
 @Entry
 @Component
 struct StashTasksPage {
   @State jobs: JobDto[] = []
+  /** 首屏且没有旧数据时才整页加载 */
   @State loading: boolean = true
+  /** 后台静默刷新中（导航栏下方细进度条；轮询时不显示） */
+  @State refreshing: boolean = false
   @State errorText: string = ''
   private timerId: number = -1
+  /** 同一时刻只允许一个加载在飞，避免轮询与首屏刷新并发重复请求 */
+  private inFlight: boolean = false
   @State theme: GlassTheme = currentGlassTheme()
   @State bd: GlassBackdrop = currentBackdrop()
   @StorageProp('langVersion') langVersion: number = 0
 
   aboutToAppear(): void {
-    this.load()
+    // 先把上次成功拉到的任务灌进来秒开，再后台静默刷新
+    if (StashTasksCache.jobs.length > 0) {
+      this.jobs = StashTasksCache.jobs.slice()
+    }
+    this.loading = this.jobs.length === 0
+    // 进入页面算一次手动刷新，显示细进度条；3 秒轮询不显示
+    this.load(true)
     this.timerId = setInterval(() => {
-      this.load()
+      this.load(false)
     }, 3000)
   }
 
@@ -85,21 +108,33 @@ struct StashTasksPage {
       return list
     }
   }
-  private async load(): Promise<void> {
+  private async load(showBar: boolean = false): Promise<void> {
+    if (this.inFlight) {
+      return
+    }
+    this.inFlight = true
+    const hadData: boolean = this.jobs.length > 0
+    if (hadData && showBar) {
+      this.refreshing = true
+    }
     try {
       const api = new StashApi(AppSettings.instance.baseUrl, AppSettings.instance.apiKey)
       const next: JobDto[] = this.sortJobs(await api.jobQueue())
       // 数据没变就不刷新，避免每 3 秒整表重绘（看起来像一直转圈）
       if (!this.sameJobs(this.jobs, next)) {
         this.jobs = next
+        StashTasksCache.put(next)
       }
       this.errorText = ''
     } catch (e) {
       const msg: string = (e as Error).message
       this.errorText = '加载失败：' + msg
       hilog.error(0x0000, 'StashSift-Tasks', 'load failed: %{public}s', msg)
+    } finally {
+      this.loading = false
+      this.refreshing = false
+      this.inFlight = false
     }
-    this.loading = false
   }
 
   @StorageProp('themeVersion') @Watch('onThemeChanged') themeVersion: number = 0
@@ -300,6 +335,9 @@ struct StashTasksPage {
         style: GlassStyle.REGULAR
       })
 
+      // 后台静默刷新：只有进入页面 / 手动刷新才显示细进度条，3 秒轮询不闪
+      RefreshBar({ visible: this.refreshing, color: this.theme.brandColor })
+
       // 本地批量任务（标签 / 演员 / 工作室 / 集合 / 合并）
       if (this.localJobs.length > 0) {
         Scroll() {
@@ -321,7 +359,7 @@ struct StashTasksPage {
           LoadingProgress().width(28).height(28)
         }
         .layoutWeight(1).width('100%').justifyContent(FlexAlign.Center)
-      } else if (this.errorText.length > 0) {
+      } else if (this.errorText.length > 0 && this.jobs.length === 0) {
         Column() {
           Text(this.errorText).fontSize(13).fontColor('#FFE84026')
           Text('下拉或稍后重试').fontSize(11).fontColor(this.theme.textSecondary).margin({ top: 6 })
@@ -358,6 +396,14 @@ struct StashTasksPage {
       } else {
         Scroll() {
           Column() {
+            // 有旧任务时轮询 / 刷新失败：列表照常显示，只在顶部提示一句
+            if (this.errorText.length > 0) {
+              Text(this.errorText)
+                .fontSize(11)
+                .fontColor('#FFE84026')
+                .width('100%')
+                .margin({ bottom: GAP_S })
+            }
             ForEach(this.jobs, (j: JobDto, idx: number) => {
               this.jobCard(j)
             }, (j: JobDto, idx: number) => (j.id === undefined ? idx.toString() : j.id))

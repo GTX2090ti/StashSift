@@ -6,6 +6,7 @@ import { AppSettings } from '../settings/AppSettings'
 import { StatsDto } from '../models/Models'
 import { GlassCard } from '../components/GlassCard'
 import { GlassNavBar } from '../components/GlassNavBar'
+import { RefreshBar } from '../components/RefreshBar'
 import { GlassStyle, GlassTheme, GLASS_THEME_LIGHT, GlassBackdrop, currentGlassTheme, currentBackdrop, buildMaterial } from '../common/GlassUtils'
 import { L10n } from '../settings/L10n'
 
@@ -19,17 +20,36 @@ class StatRow {
   }
 }
 
+/** 统计页缓存：进页面先显示上次的结果，再后台刷新 */
+class StatsCache {
+  static rows: StatRow[] = []
+  static stamp: number = 0
+
+  static put(list: StatRow[]): void {
+    StatsCache.rows = list.slice()
+    StatsCache.stamp = Date.now()
+  }
+}
+
 @Entry
 @Component
 struct StatsPage {
   @State rows: StatRow[] = []
+  /** 首屏且没有旧数据时才整页加载 */
   @State loading: boolean = true
+  /** 后台静默刷新中（导航栏下方细进度条） */
+  @State refreshing: boolean = false
   @State errorText: string = ''
   @State theme: GlassTheme = currentGlassTheme()
   @State bd: GlassBackdrop = currentBackdrop()
   @StorageProp('langVersion') langVersion: number = 0
 
   aboutToAppear(): void {
+    // 先把上次成功拉到的统计灌进来秒开，再后台静默刷新
+    if (StatsCache.rows.length > 0) {
+      this.rows = StatsCache.rows.slice()
+      this.loading = false
+    }
     this.load()
   }
 
@@ -58,12 +78,18 @@ struct StatsPage {
   }
 
   private async load(): Promise<void> {
+    const hadData: boolean = this.rows.length > 0
+    if (hadData) {
+      this.refreshing = true
+    } else {
+      this.loading = true
+    }
+    this.errorText = ''
     try {
       const api = new StashApi(AppSettings.instance.baseUrl, AppSettings.instance.apiKey)
       const s: StatsDto | null = await api.stats()
       if (s === null) {
         this.errorText = '未能获取统计数据'
-        this.loading = false
         return
       }
       const list: StatRow[] = []
@@ -80,10 +106,13 @@ struct StatsPage {
       list.push(new StatRow('累计播放时长', this.fmtDur(s.total_play_duration === undefined ? 0 : s.total_play_duration)))
       list.push(new StatRow('已看短片数', (s.scenes_played === undefined ? 0 : s.scenes_played).toString()))
       this.rows = list
+      StatsCache.put(list)
     } catch (e) {
       this.errorText = '加载失败：' + (e as Error).message
+    } finally {
+      this.loading = false
+      this.refreshing = false
     }
-    this.loading = false
   }
 
   @StorageProp('themeVersion') @Watch('onThemeChanged') themeVersion: number = 0
@@ -109,13 +138,16 @@ struct StatsPage {
         style: GlassStyle.REGULAR
       })
 
+      // 后台静默刷新：有旧数据时只在导航栏下方显示一条细进度条，不整页 Loading
+      RefreshBar({ visible: this.refreshing, color: this.theme.brandColor })
+
       if (this.loading) {
         Column() {
           Text(L10n.translate('加载中…')).fontSize(16).fontColor(this.theme.textSecondary)
         }
         .layoutWeight(1).width('100%')
         .justifyContent(FlexAlign.Center).alignItems(HorizontalAlign.Center)
-      } else if (this.errorText.length > 0) {
+      } else if (this.errorText.length > 0 && this.rows.length === 0) {
         Column() {
           Text(this.errorText).fontSize(14).fontColor('#FFE84026')
         }
@@ -124,6 +156,14 @@ struct StatsPage {
       } else {
         Scroll() {
           Column() {
+            // 有旧数据时刷新失败：内容照常显示，只在顶部提示一句
+            if (this.errorText.length > 0) {
+              Text(this.errorText)
+                .fontSize(12)
+                .fontColor('#FFE84026')
+                .width('100%')
+                .margin({ bottom: 8 })
+            }
             ForEach(this.rows, (r: StatRow, idx: number) => {
               Column() {
                 GlassCard({ style: GlassStyle.THIN, theme: this.theme }) {
