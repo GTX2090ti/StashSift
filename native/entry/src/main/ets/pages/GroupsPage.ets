@@ -10,6 +10,8 @@ import { GroupDto, StudioRefDto } from '../models/Models'
 import { AuthImage } from '../components/AuthImage'
 import { GlassCard } from '../components/GlassCard'
 import { ScrollMemory } from '../common/ScrollMemory'
+import { ListCache } from '../common/ListCache'
+import { RefreshBar } from '../components/RefreshBar'
 import { GlassNavBar } from '../components/GlassNavBar'
 import { GlassStyle, GlassTheme, GlassBackdrop, currentGlassTheme, currentBackdrop } from '../common/GlassUtils'
 import { bumpScenes } from '../common/DataVersion'
@@ -22,6 +24,9 @@ import { RADIUS_CHIP, RADIUS_CARD, PAD_PAGE, GAP_M, GAP_S, GAP_XS } from '../com
 @Component
 struct GroupsPage {
   @State items: GroupDto[] = []
+  /** 下拉刷新中（Refresh 双向绑定） */
+  @State pullRefreshing: boolean = false
+  /** 后台静默刷新中（顶部细进度条） */
   @State refreshing: boolean = false
   @State sortIndex: number = 0
   @State sortDir: string = ''
@@ -36,37 +41,117 @@ struct GroupsPage {
   @State toast: string = ''
   private page: number = 1
   private scroller: Scroller = new Scroller()
-  /** 加载中又要求重载时，等这次加载结束后再拉一次，避免列表卡在空态 */
+  /** 统一的刷新入口：同一时刻只允许一个刷新在飞，避免并发重复请求 */
+  private inflight: Promise<void> | null = null
+  /** 加载中又要求重载时，等这次加载结束后用最新参数再拉一次 */
   private reloadQueued: boolean = false
+  /** 在途期间又收到普通刷新请求（版本变化 / 下拉 / 重试） */
+  private refreshQueued: boolean = false
   @State theme: GlassTheme = currentGlassTheme()
   @State bd: GlassBackdrop = currentBackdrop()
   @StorageProp('langVersion') langVersion: number = 0
 
   aboutToAppear(): void {
-    this.load()
+    // 先把上一次成功拉到的数据灌进来秒开，再走统一刷新入口：
+    // 新鲜就跳过网络，过期就后台静默刷新。
+    this.hydrateFromCache()
     ScrollMemory.restore(this.scroller, 'groupList')
+    this.refreshCurrent(false)
+  }
+
+  /** 用进程内缓存恢复列表与分页位置（缓存里没有就保持空，首屏再转圈） */
+  private hydrateFromCache(): void {
+    if (ListCache.groupsLoaded) {
+      this.items = ListCache.groups.slice()
+      if (this.items.length > 0) {
+        this.page = Math.ceil(this.items.length / 120) + 1
+        this.hasMore = this.items.length % 120 === 0
+      }
+    }
+  }
+
+  /** 当前排序 / 搜索签名：缓存新鲜度判断用 */
+  private groupsSortKey(): string {
+    const so: SortOption = GROUP_SORTS[this.sortIndex]
+    const dir: string = this.sortDir.length > 0 ? this.sortDir : so.dir
+    return so.sort + ':' + dir + ':' + this.keyword.trim()
+  }
+
+  /* ---------------- 统一刷新入口 ---------------- */
+
+  /** 所有刷新触发点都走这里：同一时刻只跑一个，避免并发重复请求 */
+  private async refreshCurrent(force: boolean): Promise<void> {
+    if (this.inflight !== null || this.loading) {
+      // 在途期间收到刷新请求：记一笔，等当前请求结束再用最新参数补跑
+      this.refreshQueued = true
+      if (this.inflight !== null) {
+        return this.inflight
+      }
+      return
+    }
+    const p: Promise<void> = this.doRefresh(force)
+    this.inflight = p
+    try {
+      await p
+    } finally {
+      this.inflight = null
+      this.runQueuedRefresh()
+    }
+  }
+
+  /** 处理在途期间排队的刷新：排序类请求优先，回第一页整体替换 */
+  private runQueuedRefresh(): void {
+    if (this.reloadQueued) {
+      this.reloadQueued = false
+      this.refreshQueued = false
+      this.page = 1
+      this.hasMore = true
+      this.refreshCurrent(true)
+      return
+    }
+    if (this.refreshQueued) {
+      this.refreshQueued = false
+      this.refreshCurrent(true)
+    }
+  }
+
+  /** force=false 时命中新鲜缓存就直接跳过（完全不发请求） */
+  private async doRefresh(force: boolean): Promise<void> {
+    if (!force &&
+      ListCache.isFresh('groups', this.sceneVersion, this.groupsSortKey(), ListCache.TTL_MS)) {
+      console.info('[GroupsPage] skip reason=fresh')
+      return
+    }
+    this.refreshing = true
+    try {
+      await this.softRefresh()
+    } finally {
+      this.refreshing = false
+    }
   }
 
   private api(): StashApi {
     return new StashApi(AppSettings.instance.baseUrl, AppSettings.instance.apiKey)
   }
 
+  /** 排序 / 搜索 / 新建：回到第一页强制重拉；列表不清空，等新数据回来整体替换 */
   private reloadWithSort(): void {
-    if (this.loading) {
+    this.page = 1
+    this.hasMore = true
+    if (this.inflight !== null || this.loading) {
       this.reloadQueued = true
       return
     }
-    this.items = []
-    this.page = 1
-    this.hasMore = true
-    this.load()
+    this.refreshCurrent(true)
   }
 
   private async load(): Promise<void> {
-    if (this.loading || !this.hasMore) {
+    if (this.loading || this.refreshing || !this.hasMore) {
       return
     }
     this.loading = true
+    const version: number = this.sceneVersion
+    const sortKey: string = this.groupsSortKey()
     try {
       const so: SortOption = GROUP_SORTS[this.sortIndex]
       const dir: string = this.sortDir.length > 0 ? this.sortDir : so.dir
@@ -79,14 +164,12 @@ struct GroupsPage {
       this.items = merged
       this.hasMore = raw.length === 120
       this.page = this.page + 1
+      ListCache.putGroups(this.items, version, sortKey)
     } catch (e) {
       this.say('加载失败：' + (e as Error).message)
     }
     this.loading = false
-    if (this.reloadQueued) {
-      this.reloadQueued = false
-      this.reloadWithSort()
-    }
+    this.runQueuedRefresh()
   }
 
   /* ---------------- 新建集合 ---------------- */
@@ -111,8 +194,8 @@ struct GroupsPage {
       this.newMode = false
       this.newName = ''
       this.say('已新建集合：' + nm)
+      // bumpScenes() 会触发本页 onDataChanged 静默刷新（版本失配 → 重拉），这里不再 reload，避免重复请求
       bumpScenes()
-      this.reloadWithSort()
     } catch (e) {
       this.say('新建失败：' + (e as Error).message)
     }
@@ -239,21 +322,13 @@ struct GroupsPage {
 
   onDataChanged(): void {
     // 集合详情改名/编辑后 bump 版本：静默替换，不清空，列表才不会回顶
-    this.softRefresh()
+    this.refreshCurrent(false)
   }
 
-  /** 下拉刷新：原地重拉已加载的页，不清空、不回顶 */
+  /** 下拉刷新：强制重拉已加载的页（旧列表保留到数据回来） */
   private async pullRefresh(): Promise<void> {
-    if (this.loading) {
-      this.refreshing = false
-      this.say('正在加载，请稍后再下拉')
-      return
-    }
-    const ok: boolean = await this.softRefresh()
-    this.refreshing = false
-    if (!ok) {
-      this.say('刷新失败，已保留当前内容')
-    }
+    await this.refreshCurrent(true)
+    this.pullRefreshing = false
   }
 
   /** 只重拉已加载的页并原地替换，保住滚动位置；返回是否成功 */
@@ -262,6 +337,8 @@ struct GroupsPage {
       return false
     }
     this.loading = true
+    const version: number = this.sceneVersion
+    const sortKey: string = this.groupsSortKey()
     let ok: boolean = false
     try {
       const so: SortOption = GROUP_SORTS[this.sortIndex]
@@ -285,6 +362,7 @@ struct GroupsPage {
       this.hasMore = full
       this.page = fetched + 1
       ok = true
+      ListCache.putGroups(this.items, version, sortKey)
     } catch (e) {
       console.error('[GroupsPage] softRefresh ' + (e as Error).message)
       this.say('刷新失败：' + (e as Error).message)
@@ -310,13 +388,20 @@ struct GroupsPage {
         showSearch: true,
         searchActive: this.searchMode,
         onSearchTap: () => {
+          // 一下展开、再一下收起；收起时只有关键词真的变了才重拉
           this.searchMode = !this.searchMode
           if (!this.searchMode) {
+            const hadKeyword: boolean = this.keyword.trim().length > 0
             this.keyword = ''
-            this.reloadWithSort()
+            if (hadKeyword) {
+              this.reloadWithSort()
+            }
           }
         }
       })
+
+      // 后台静默刷新：有旧数据时只在导航栏下方显示一条细进度条，不整页 Loading
+      RefreshBar({ visible: this.refreshing, color: this.theme.brandColor })
 
       Row() {
         if (this.searchMode) {
@@ -342,9 +427,12 @@ struct GroupsPage {
             .fontColor([this.theme.textSecondary])
             .padding(6)
             .onClick(() => {
+              const hadKeyword: boolean = this.keyword.trim().length > 0
               this.searchMode = false
               this.keyword = ''
-              this.reloadWithSort()
+              if (hadKeyword) {
+                this.reloadWithSort()
+              }
             })
         } else {
           SortBar({
@@ -383,7 +471,7 @@ struct GroupsPage {
         this.newPanel()
       }
 
-      Refresh({ refreshing: $$this.refreshing, promptText: '下拉刷新列表' }) {
+      Refresh({ refreshing: $$this.pullRefreshing, promptText: '下拉刷新列表' }) {
       List({ space: 8, scroller: this.scroller }) {
         ForEach(this.items, (item: GroupDto, idx: number) => {
           ListItem() {

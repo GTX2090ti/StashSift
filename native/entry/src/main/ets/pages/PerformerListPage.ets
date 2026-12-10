@@ -7,6 +7,8 @@ import { AppSettings } from '../settings/AppSettings'
 import { Performer, PerformerDto } from '../models/Models'
 import { AuthImage } from '../components/AuthImage'
 import { ScrollMemory } from '../common/ScrollMemory'
+import { ListCache } from '../common/ListCache'
+import { RefreshBar } from '../components/RefreshBar'
 import { GlassNavBar } from '../components/GlassNavBar'
 import {
   GlassStyle, GlassTheme, GlassBackdrop,
@@ -28,6 +30,9 @@ interface PerformerSort {
 @Component
 struct PerformerListPage {
   @State items: Performer[] = []
+  /** 下拉刷新中（Refresh 双向绑定） */
+  @State pullRefreshing: boolean = false
+  /** 后台静默刷新中（顶部细进度条） */
   @State refreshing: boolean = false
   @State loading: boolean = false
   @State hasMore: boolean = true
@@ -44,6 +49,12 @@ struct PerformerListPage {
   private page: number = 1
   private scroller: Scroller = new Scroller()
   private pageSize: number = 48
+  /** 统一的刷新入口：同一时刻只允许一个刷新在飞，避免并发重复请求 */
+  private inflight: Promise<void> | null = null
+  /** 在途期间又收到「排序 / 搜索变了，回第一页重拉」的请求 */
+  private reloadQueued: boolean = false
+  /** 在途期间又收到普通刷新请求（版本变化 / 下拉 / 重试） */
+  private refreshQueued: boolean = false
   /** 跳详情节流标记（防连点重复压栈） */
   private pushing: boolean = false
   private sorts: PerformerSort[] = [
@@ -54,8 +65,81 @@ struct PerformerListPage {
   ]
 
   aboutToAppear(): void {
-    this.reload()
+    // 先把上一次成功拉到的数据灌进来秒开，再走统一刷新入口：
+    // 新鲜就跳过网络，过期就后台静默刷新。
+    this.hydrateFromCache()
     ScrollMemory.restore(this.scroller, 'performerList')
+    this.refreshCurrent(false)
+  }
+
+  /** 用进程内缓存恢复列表与分页位置（缓存里没有就保持空，首屏再转圈） */
+  private hydrateFromCache(): void {
+    if (ListCache.performersLoaded) {
+      this.items = ListCache.performers.slice()
+      if (this.items.length > 0) {
+        this.page = Math.ceil(this.items.length / this.pageSize) + 1
+        this.hasMore = this.items.length % this.pageSize === 0
+      }
+    }
+  }
+
+  /** 当前排序 / 搜索签名：缓存新鲜度判断用 */
+  private performersSortKey(): string {
+    const sort: SortOption = PERFORMER_SORTS[this.sortIndex]
+    return sort.sort + ':' + this.sortDir + ':' + this.keyword.trim()
+  }
+
+  /* ---------------- 统一刷新入口 ---------------- */
+
+  /** 所有刷新触发点都走这里：同一时刻只跑一个，避免并发重复请求 */
+  private async refreshCurrent(force: boolean): Promise<void> {
+    if (this.inflight !== null || this.loading) {
+      // 在途期间收到刷新请求：记一笔，等当前请求结束再用最新参数补跑
+      this.refreshQueued = true
+      if (this.inflight !== null) {
+        return this.inflight
+      }
+      return
+    }
+    const p: Promise<void> = this.doRefresh(force)
+    this.inflight = p
+    try {
+      await p
+    } finally {
+      this.inflight = null
+      this.runQueuedRefresh()
+    }
+  }
+
+  /** 处理在途期间排队的刷新：排序类请求优先，回第一页整体替换 */
+  private runQueuedRefresh(): void {
+    if (this.reloadQueued) {
+      this.reloadQueued = false
+      this.refreshQueued = false
+      this.page = 1
+      this.hasMore = true
+      this.refreshCurrent(true)
+      return
+    }
+    if (this.refreshQueued) {
+      this.refreshQueued = false
+      this.refreshCurrent(true)
+    }
+  }
+
+  /** force=false 时命中新鲜缓存就直接跳过（完全不发请求） */
+  private async doRefresh(force: boolean): Promise<void> {
+    if (!force &&
+      ListCache.isFresh('performers', scenesVersion(), this.performersSortKey(), ListCache.TTL_MS)) {
+      console.info('[PerformerListPage] skip reason=fresh')
+      return
+    }
+    this.refreshing = true
+    try {
+      await this.softRefresh()
+    } finally {
+      this.refreshing = false
+    }
   }
 
   /** 上次看到的数据版本号：详情页改名/合并后返回，列表要跟着刷新 */
@@ -70,26 +154,24 @@ struct PerformerListPage {
     if (v !== this.lastVersion) {
       this.lastVersion = v
       // 编辑保存 / 合并 / 写回后返回：静默替换，不清空，列表才不会回顶
-      this.softRefresh()
+      this.refreshCurrent(false)
     }
   }
 
-  /** 下拉刷新：原地重拉已加载的页，不清空、不回顶 */
+  /** 下拉刷新：强制重拉已加载的页（旧列表保留到数据回来） */
   private async pullRefresh(): Promise<void> {
-    if (this.loading) {
-      this.refreshing = false
-      return
-    }
-    await this.softRefresh()
-    this.refreshing = false
+    await this.refreshCurrent(true)
+    this.pullRefreshing = false
   }
 
-  /** 只重拉已加载的页并原地替换，保住滚动位置（reload 会清空回顶，只用于切排序/搜索） */
+  /** 只重拉已加载的页并原地替换，保住滚动位置 */
   private async softRefresh(): Promise<void> {
     if (this.loading) {
       return
     }
     this.loading = true
+    const version: number = scenesVersion()
+    const sortKey: string = this.performersSortKey()
     try {
       const api = new StashApi(AppSettings.instance.baseUrl, AppSettings.instance.apiKey)
       const sort: SortOption = PERFORMER_SORTS[this.sortIndex]
@@ -114,6 +196,7 @@ struct PerformerListPage {
       this.hasMore = full
       this.page = fetched + 1
       this.errorText = ''
+      ListCache.putPerformers(this.items, version, sortKey)
     } catch (e) {
       this.errorText = '加载失败：' + (e as Error).message
     }
@@ -133,12 +216,16 @@ struct PerformerListPage {
     return c > 6 ? 6 : c
   }
 
+  /** 排序 / 搜索：回到第一页强制重拉；列表不清空，等新数据回来整体替换 */
   private async reload(): Promise<void> {
     this.page = 1
     this.hasMore = true
-    this.items = []
     this.errorText = ''
-    await this.load()
+    if (this.inflight !== null || this.loading) {
+      this.reloadQueued = true
+      return
+    }
+    await this.refreshCurrent(true)
   }
 
   /** 点卡片进详情：节流，避免连点把同一个详情页压两层 */
@@ -158,10 +245,12 @@ struct PerformerListPage {
   }
 
   private async load(): Promise<void> {
-    if (this.loading || !this.hasMore) {
+    if (this.loading || this.refreshing || !this.hasMore) {
       return
     }
     this.loading = true
+    const version: number = scenesVersion()
+    const sortKey: string = this.performersSortKey()
     try {
       const api = new StashApi(AppSettings.instance.baseUrl, AppSettings.instance.apiKey)
       const sort: SortOption = PERFORMER_SORTS[this.sortIndex]
@@ -175,10 +264,12 @@ struct PerformerListPage {
       this.items = merged
       this.hasMore = list.length >= this.pageSize
       this.page = this.page + 1
+      ListCache.putPerformers(this.items, version, sortKey)
     } catch (e) {
       this.errorText = '加载失败：' + (e as Error).message
     }
     this.loading = false
+    this.runQueuedRefresh()
   }
 
   private metaText(p: Performer): string {
@@ -293,9 +384,12 @@ struct PerformerListPage {
           .fontColor([this.theme.textSecondary])
           .padding(6)
           .onClick(() => {
+            const hadKeyword: boolean = this.keyword.trim().length > 0
             this.searchMode = false
             this.keyword = ''
-            this.reload()
+            if (hadKeyword) {
+              this.reload()
+            }
           })
       } else {
         // 排序条（与资料库其他列表同一套组件）
@@ -354,18 +448,33 @@ struct PerformerListPage {
         showSearch: true,
         searchActive: this.searchMode,
         onSearchTap: () => {
-          // 一下展开、再一下收起（收起时清空关键字）
+          // 一下展开、再一下收起；收起时只有关键词真的变了才重拉
           this.searchMode = !this.searchMode
           if (!this.searchMode) {
+            const hadKeyword: boolean = this.keyword.trim().length > 0
             this.keyword = ''
-            this.reload()
+            if (hadKeyword) {
+              this.reload()
+            }
           }
         }
       })
 
+      // 后台静默刷新：有旧数据时只在导航栏下方显示一条细进度条，不整页 Loading
+      RefreshBar({ visible: this.refreshing, color: this.theme.brandColor })
+
+      if (this.errorText.length > 0 && this.items.length > 0) {
+        Text(this.errorText)
+          .fontSize(11)
+          .fontColor('#FFE84026')
+          .width('100%')
+          .textAlign(TextAlign.Center)
+          .padding({ top: 2, bottom: 2 })
+      }
+
       this.toolRow()
 
-      if (this.errorText.length > 0) {
+      if (this.errorText.length > 0 && this.items.length === 0) {
         Column() {
           Text(this.errorText).fontSize(13).fontColor('#FFE84026')
         }
@@ -380,7 +489,7 @@ struct PerformerListPage {
         .width('100%')
         .justifyContent(FlexAlign.Center)
       } else {
-        Refresh({ refreshing: $$this.refreshing, promptText: '下拉刷新列表' }) {
+        Refresh({ refreshing: $$this.pullRefreshing, promptText: '下拉刷新列表' }) {
         Grid(this.scroller) {
           ForEach(this.items, (p: Performer) => {
             GridItem() {
