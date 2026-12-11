@@ -28,6 +28,18 @@ interface SmartSceneHit {
   source: string
 }
 
+/** 智能刮削单个源的失败记录：源名 + 人可读的失败原因 */
+interface SmartSceneError {
+  source: string
+  message: string
+}
+
+/** 智能刮削的汇总：命中则 hit 非空；errors 收集所有报错源的原因 */
+interface SmartSceneOutcome {
+  hit: SmartSceneHit | null
+  errors: SmartSceneError[]
+}
+
 @Entry
 @Component
 struct SceneDetailPage {
@@ -772,56 +784,61 @@ struct SceneDetailPage {
     this.identifyMode = true
   }
 
-  /** 智能刮削：单个 BOX 源的一次尝试（空列表 / 异常都算未命中） */
-  private async trySmartSceneBox(api: StashApi, endpoint: string, source: string): Promise<SmartSceneHit | null> {
+  /** 智能刮削：单个 BOX 源的一次尝试（空列表=未命中；异常=失败，保留原因） */
+  private async trySmartSceneBox(api: StashApi, endpoint: string,
+    source: string): Promise<SmartSceneOutcome> {
     try {
       const list: ScrapedSceneDto[] = await api.scrapeSceneByStashBox(this.sceneId, endpoint)
       if (list.length === 0) {
-        return null
+        return { hit: null, errors: [] }
       }
       const hit: SmartSceneHit = { list: list, source: source }
-      return hit
+      return { hit: hit, errors: [] }
     } catch (e) {
-      // 单个源报错不让整场智能刮削失败：当作这个源没匹配到
-      return null
+      // 单个源报错不让整场智能刮削失败，但保留原因供汇总
+      return { hit: null, errors: [{ source: source, message: this.humanError((e as Error).message) }] }
     }
   }
 
   /**
    * 智能刮削：所有 BOX 源最多 2 个请求并发，一条结束就补位下一条；
    * 第一个拿到非空候选数组的源立即胜出，其余在飞请求标记 cancelled、结果直接丢弃。
-   * 全部为空 / 失败返回 null。
+   * 返回汇总：hit 为命中（或 null），errors 收集所有报错源的原因。
    */
-  private smartScrapeScene(api: StashApi): Promise<SmartSceneHit | null> {
+  private smartScrapeScene(api: StashApi): Promise<SmartSceneOutcome> {
     const boxes: StashBoxSource[] = this.stashBoxes.slice()
     const total: number = boxes.length
-    return new Promise<SmartSceneHit | null>((resolve: (v: SmartSceneHit | null) => void) => {
+    return new Promise<SmartSceneOutcome>((resolve: (v: SmartSceneOutcome) => void) => {
       if (total === 0) {
-        resolve(null)
+        resolve({ hit: null, errors: [] })
         return
       }
       let next: number = 0
       let settled: number = 0
       // 第一个有效候选出来后置 true：在飞请求照常结束，但结果一律丢弃（逻辑取消）
       let cancelled: boolean = false
+      const errors: SmartSceneError[] = []
       const lane = async (): Promise<void> => {
         while (!cancelled && next < total) {
           const idx: number = next
           next++
           const box: StashBoxSource = boxes[idx]
-          const hit: SmartSceneHit | null = await this.trySmartSceneBox(api, box.endpoint, box.name)
+          const outcome: SmartSceneOutcome = await this.trySmartSceneBox(api, box.endpoint, box.name)
           settled++
           if (cancelled) {
             return
           }
-          if (hit !== null) {
+          if (outcome.hit !== null) {
             cancelled = true
-            resolve(hit)
+            resolve({ hit: outcome.hit, errors: errors })
             return
+          }
+          if (outcome.errors.length > 0) {
+            errors.push(outcome.errors[0])
           }
           if (settled >= total) {
             cancelled = true
-            resolve(null)
+            resolve({ hit: null, errors: errors })
             return
           }
         }
@@ -853,15 +870,15 @@ struct SceneDetailPage {
       // 智能模式：并发试所有源，第一个有候选的源直接渲染
       this.say('正在智能刮削（自动尝试 ' + this.stashBoxes.length.toString() + ' 个源）…')
       try {
-        const hit: SmartSceneHit | null = await this.smartScrapeScene(this.api())
-        if (hit !== null) {
-          this.boxCandidates = hit.list
-          this.boxCandidateSource = hit.source
+        const outcome: SmartSceneOutcome = await this.smartScrapeScene(this.api())
+        if (outcome.hit !== null) {
+          this.boxCandidates = outcome.hit.list
+          this.boxCandidateSource = outcome.hit.source
         } else {
           // 全空 / 全失败：旧候选不再可信，清掉并给重试入口
           this.boxCandidates = []
           this.boxCandidateSource = ''
-          this.identifyError = '智能选择未找到结果：请检查短片/演员信息或手动选源'
+          this.identifyError = this.smartSceneMissMessage(outcome.errors)
         }
       } catch (e) {
         this.boxCandidates = []
@@ -908,6 +925,18 @@ struct SceneDetailPage {
       return '刮削器返回了空结果，换一个源试试。'
     }
     return '刮削失败：' + raw
+  }
+
+  /** 智能刮削全部落空时的提示：有报错源就带出原因，否则只说没找到 */
+  private smartSceneMissMessage(errors: SmartSceneError[]): string {
+    if (errors.length === 0) {
+      return '智能选择未找到结果：请检查短片/演员信息或手动选源'
+    }
+    let msg: string = errors.length.toString() + ' 个源均失败'
+    for (let i = 0; i < errors.length; i++) {
+      msg = msg + '；' + errors[i].source + '：' + errors[i].message
+    }
+    return msg
   }
 
   /** 候选字段安全转字符串 */
@@ -984,7 +1013,8 @@ struct SceneDetailPage {
 
   /**
    * 名字 → ID：允许新建时走 resolveId（找不到就建）；
-   * 不允许新建时只做精确匹配，查不到返回空串（调用方计入「跳过」）。
+   * 不允许新建时只做精确匹配，查不到返回空串（调用方计入「库里没有」）。
+   * 查询本身报错时抛出异常，由调用方计入「查询失败」。
    */
   private async resolveNameId(kind: string, name: string): Promise<string> {
     const n: string = name.trim()
@@ -995,47 +1025,54 @@ struct SceneDetailPage {
       return await this.api().resolveId(kind, n)
     }
     const low: string = n.toLowerCase()
-    try {
-      if (kind === 'performer') {
-        const list: PerformerDto[] = await this.api().findPerformersEx(1, 20, n, 'name', 'ASC')
-        for (let i = 0; i < list.length; i++) {
-          if (this.dtoText(list[i].name).toLowerCase() === low) {
-            return this.dtoText(list[i].id)
-          }
-        }
-      } else if (kind === 'studio') {
-        const list: StudioDto[] = await this.api().findStudios(1, 20, 'name', 'ASC', n)
-        for (let i = 0; i < list.length; i++) {
-          if (this.dtoText(list[i].name).toLowerCase() === low) {
-            return this.dtoText(list[i].id)
-          }
-        }
-      } else {
-        const list: TagDto[] = await this.api().findTags(1, 20, 'name', 'ASC', n)
-        for (let i = 0; i < list.length; i++) {
-          if (this.dtoText(list[i].name).toLowerCase() === low) {
-            return this.dtoText(list[i].id)
-          }
+    if (kind === 'performer') {
+      const list: PerformerDto[] = await this.api().findPerformersEx(1, 100, n, 'name', 'ASC')
+      for (let i = 0; i < list.length; i++) {
+        if (this.dtoText(list[i].name).toLowerCase() === low) {
+          return this.dtoText(list[i].id)
         }
       }
-    } catch (e) {
-      return ''
+    } else if (kind === 'studio') {
+      const list: StudioDto[] = await this.api().findStudios(1, 100, 'name', 'ASC', n)
+      for (let i = 0; i < list.length; i++) {
+        if (this.dtoText(list[i].name).toLowerCase() === low) {
+          return this.dtoText(list[i].id)
+        }
+      }
+    } else {
+      const list: TagDto[] = await this.api().findTags(1, 100, 'name', 'ASC', n)
+      for (let i = 0; i < list.length; i++) {
+        if (this.dtoText(list[i].name).toLowerCase() === low) {
+          return this.dtoText(list[i].id)
+        }
+      }
     }
     return ''
   }
 
-  /** 批量解析名字；解析不到的名字计入 skipped */
-  private async resolveNames(kind: string, names: string[], skipped: string[]): Promise<string[]> {
-    const jobs: Promise<string>[] = []
+  /**
+   * 批量解析名字；解析不到的计入 skipped（库里没有），
+   * 查询报错的计入 failed（可重试）。返回的 id 数组里失败项为空串。
+   */
+  private async resolveNames(kind: string, names: string[], skipped: string[], failed: string[]): Promise<string[]> {
+    const ids: string[] = new Array<string>(names.length)
+    const jobs: Promise<void>[] = []
     for (let i = 0; i < names.length; i++) {
-      jobs.push(this.resolveNameId(kind, names[i]))
+      const idx: number = i
+      jobs.push((async (): Promise<void> => {
+        try {
+          const id: string = await this.resolveNameId(kind, names[idx])
+          ids[idx] = id
+          if (id.length === 0) {
+            skipped.push(names[idx])
+          }
+        } catch (e) {
+          ids[idx] = ''
+          failed.push(names[idx])
+        }
+      })())
     }
-    const ids: string[] = await Promise.all(jobs)
-    for (let i = 0; i < ids.length; i++) {
-      if (ids[i].length === 0) {
-        skipped.push(names[i])
-      }
-    }
+    await Promise.all(jobs)
     return ids
   }
 
@@ -1124,6 +1161,7 @@ struct SceneDetailPage {
 
       // 3) 关联字段：演员 / 标签并集追加；工作室有则保留、无则补；URL 并集追加
       const skipped: string[] = []
+      const failed: string[] = []
       const perfIds: string[] = curPerfIds.slice()
       const tagIds: string[] = curTagIds.slice()
       const urls: string[] = curUrls.slice()
@@ -1136,7 +1174,7 @@ struct SceneDetailPage {
             todo.push(names[i])
           }
         }
-        const ids: string[] = await this.resolveNames('performer', todo, skipped)
+        const ids: string[] = await this.resolveNames('performer', todo, skipped, failed)
         for (let i = 0; i < ids.length; i++) {
           if (ids[i].length > 0 && perfIds.indexOf(ids[i]) < 0) {
             perfIds.push(ids[i])
@@ -1151,7 +1189,7 @@ struct SceneDetailPage {
             todo.push(names[i])
           }
         }
-        const ids: string[] = await this.resolveNames('tag', todo, skipped)
+        const ids: string[] = await this.resolveNames('tag', todo, skipped, failed)
         for (let i = 0; i < ids.length; i++) {
           if (ids[i].length > 0 && tagIds.indexOf(ids[i]) < 0) {
             tagIds.push(ids[i])
@@ -1162,9 +1200,13 @@ struct SceneDetailPage {
         const st = c.studio
         const studioName: string = st !== undefined && st !== null ? this.dtoText(st.name).trim() : ''
         if (studioName.length > 0) {
-          studioToWrite = await this.resolveNameId('studio', studioName)
-          if (studioToWrite.length === 0) {
-            skipped.push(studioName)
+          try {
+            studioToWrite = await this.resolveNameId('studio', studioName)
+            if (studioToWrite.length === 0) {
+              skipped.push(studioName)
+            }
+          } catch (e) {
+            failed.push(studioName)
           }
         }
       }
@@ -1187,9 +1229,15 @@ struct SceneDetailPage {
         this.candidatePicked = -1
         let msg: string = '写回成功'
         if (skipped.length > 0) {
-          msg = msg + '，跳过 ' + skipped.length.toString() + ' 个未匹配的名字'
+          msg = msg + '，' + skipped.length.toString() + ' 个名字库里没有'
+        }
+        if (failed.length > 0) {
+          msg = msg + '，' + failed.length.toString() + ' 个查询失败（可重试）'
         }
         this.say(msg)
+        if (failed.length > 0) {
+          this.identifyError = '有 ' + failed.length.toString() + ' 个名字查询失败，可再点一次写回重试'
+        }
       }
     } catch (e) {
       this.identifyError = '写回失败：' + (e as Error).message

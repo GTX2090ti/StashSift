@@ -41,6 +41,18 @@ interface SmartBoxHit {
   source: string
 }
 
+/** 智能刮削单个源的失败记录：源名 + 人可读的失败原因 */
+interface SmartBoxError {
+  source: string
+  message: string
+}
+
+/** 智能刮削的汇总：命中则 hit 非空；errors 收集所有报错源的原因 */
+interface SmartBoxOutcome {
+  hit: SmartBoxHit | null
+  errors: SmartBoxError[]
+}
+
 /** 演员刮削页缓存：进页面先显示上次的刮削器 / BOX 源与选中态，再后台刷新 */
 class PerformerScrapeCache {
   static scraperNames: string[] = []
@@ -107,6 +119,8 @@ struct PerformerScrapePage {
   @State selectedBox: number = 0
   /** 智能选择：自动并发尝试所有 BOX 源，取第一个有结果的源（临时选择，不写入缓存） */
   @State smartBox: boolean = false
+  /** 智能刮削本轮收集到的失败源原因（全空时为空数组） */
+  private smartErrors: SmartBoxError[] = []
   /** 后台静默刷新中（导航栏下方细进度条；刮削器 / BOX 源两个请求合并计数） */
   @State refreshing: boolean = false
   private refreshingCount: number = 0
@@ -361,57 +375,61 @@ struct PerformerScrapePage {
     return '刮削失败：' + raw
   }
 
-  /** 智能刮削：单个 BOX 源的一次尝试（空结果 / 异常都算未命中） */
+  /** 智能刮削：单个 BOX 源的一次尝试（空结果=未命中；异常=失败，保留原因） */
   private async trySmartBox(api: StashApi, keyword: string, endpoint: string,
-    source: string): Promise<SmartBoxHit | null> {
+    source: string): Promise<SmartBoxOutcome> {
     try {
       const r: ScrapedPerformerDto | null = await api.scrapePerformerByStashBox(keyword, endpoint)
       if (r === null) {
-        return null
+        return { hit: null, errors: [] }
       }
       const hit: SmartBoxHit = { dto: r, source: source }
-      return hit
+      return { hit: hit, errors: [] }
     } catch (e) {
-      // 单个源报错不让整场智能刮削失败：当作这个源没匹配到
-      return null
+      // 单个源报错不让整场智能刮削失败，但保留原因供汇总
+      return { hit: null, errors: [{ source: source, message: this.humanError((e as Error).message) }] }
     }
   }
 
   /**
    * 智能刮削：所有 BOX 源最多 2 个请求并发，一条结束就补位下一条；
    * 第一个拿到非空结果的源立即胜出，其余在飞请求标记 cancelled、结果直接丢弃。
-   * 全部为空 / 失败返回 null。
+   * 返回汇总：hit 为命中（或 null），errors 收集所有报错源的原因。
    */
-  private smartScrapePerformer(api: StashApi, keyword: string): Promise<SmartBoxHit | null> {
+  private smartScrapePerformer(api: StashApi, keyword: string): Promise<SmartBoxOutcome> {
     const eps: string[] = this.boxEndpoints.slice()
     const names: string[] = this.boxNames.slice()
     const total: number = eps.length
-    return new Promise<SmartBoxHit | null>((resolve: (v: SmartBoxHit | null) => void) => {
+    return new Promise<SmartBoxOutcome>((resolve: (v: SmartBoxOutcome) => void) => {
       if (total === 0) {
-        resolve(null)
+        resolve({ hit: null, errors: [] })
         return
       }
       let next: number = 0
       let settled: number = 0
       // 第一个有效结果出来后置 true：在飞请求照常结束，但结果一律丢弃（逻辑取消）
       let cancelled: boolean = false
+      const errors: SmartBoxError[] = []
       const lane = async (): Promise<void> => {
         while (!cancelled && next < total) {
           const idx: number = next
           next++
-          const hit: SmartBoxHit | null = await this.trySmartBox(api, keyword, eps[idx], names[idx])
+          const outcome: SmartBoxOutcome = await this.trySmartBox(api, keyword, eps[idx], names[idx])
           settled++
           if (cancelled) {
             return
           }
-          if (hit !== null) {
+          if (outcome.hit !== null) {
             cancelled = true
-            resolve(hit)
+            resolve({ hit: outcome.hit, errors: errors })
             return
+          }
+          if (outcome.errors.length > 0) {
+            errors.push(outcome.errors[0])
           }
           if (settled >= total) {
             cancelled = true
-            resolve(null)
+            resolve({ hit: null, errors: errors })
             return
           }
         }
@@ -420,6 +438,18 @@ struct PerformerScrapePage {
       lane()
       lane()
     })
+  }
+
+  /** 智能刮削全部落空时的提示：有报错源就带出原因，否则只说没找到 */
+  private smartBoxMissMessage(errors: SmartBoxError[]): string {
+    if (errors.length === 0) {
+      return '智能选择未找到结果：请检查演员信息或手动选源'
+    }
+    let msg: string = errors.length.toString() + ' 个源均失败'
+    for (let i = 0; i < errors.length; i++) {
+      msg = msg + '；' + errors[i].source + '：' + errors[i].message
+    }
+    return msg
   }
 
   /** 执行刮削 */
@@ -466,12 +496,13 @@ struct PerformerScrapePage {
         r = await api.scrapePerformerURL(keyword)
       } else if (this.mode === 2) {
         if (this.smartBox) {
-          const hit: SmartBoxHit | null = await this.smartScrapePerformer(api, keyword)
-          if (hit === null) {
-            r = null
+          const outcome: SmartBoxOutcome = await this.smartScrapePerformer(api, keyword)
+          if (outcome.hit !== null) {
+            r = outcome.hit.dto
+            sourceName = outcome.hit.source
           } else {
-            r = hit.dto
-            sourceName = hit.source
+            r = null
+            this.smartErrors = outcome.errors
           }
         } else {
           r = await api.scrapePerformerByStashBox(keyword, this.boxEndpoints[this.selectedBox])
@@ -486,7 +517,7 @@ struct PerformerScrapePage {
       if (r === null) {
         this.statusError = true
         if (this.mode === 2 && this.smartBox) {
-          this.status = '智能选择未找到结果：请检查短片/演员信息或手动选源'
+          this.status = this.smartBoxMissMessage(this.smartErrors)
         } else {
           this.status = this.mode === 1
             ? '这个链接没刮到内容：确认是演员详情页而不是列表页，或换个站点'
