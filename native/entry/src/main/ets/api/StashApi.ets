@@ -2196,6 +2196,33 @@ export class StashApi {
     return arr[0]
   }
 
+  /**
+   * 用 stash-box 源按 fragment 刮削指定短片，返回全部候选（不自动写回，由用户挑选）。
+   * 与 scrapeSceneByFragment 的区别：这里返回整个数组而不是只取第一条。
+   * 空数组表示「没有找到候选」。
+   */
+  async scrapeSceneByStashBox(sceneId: string, endpoint: string): Promise<ScrapedSceneDto[]> {
+    const gq: string =
+      'query ScrapeSingle($source: ScraperSourceInput!, $input: ScrapeSingleSceneInput!) {' +
+      ' scrapeSingleScene(source: $source, input: $input) {' +
+      ' title code director date details urls image studio { name } performers { name } tags { name } } }'
+    const source: string = '{"stash_box_endpoint":' + JSON.stringify(endpoint) + '}'
+    const input: string = '{"scene_id":' + JSON.stringify(sceneId) + '}'
+    const vars: string = '{"source":' + source + ',"input":' + input + '}'
+    const text: string = await this.query(gq, vars, 60000)
+    this.throwIfErrors(text)
+    const env = JSON.parse(text) as ScrapeSingleEnvelope
+    const data: ScrapeSingleData | null | undefined = env.data
+    if (data === undefined || data === null) {
+      return []
+    }
+    const arr: ScrapedSceneDto[] | undefined = data.scrapeSingleScene
+    if (arr === undefined || arr === null) {
+      return []
+    }
+    return arr
+  }
+
   /** 按 URL 刮削短片（scrapeSceneURL，返回单个） */
   async scrapeSceneURL(url: string): Promise<ScrapedSceneDto | null> {
     const gq: string =
@@ -2511,38 +2538,6 @@ export class StashApi {
         nm === undefined || nm === null ? (ep as string) : nm as string, ep as string))
     }
     return out
-  }
-
-  /**
-   * 用 stash-box 识别一条短片，返回任务 id（失败返回空串）。
-   *
-   * 写回策略：
-   * - 文本字段（标题/简介/日期/URL）只补空缺，已有内容不覆盖；
-   * - 工作室/演员/标签默认「不新建」：stash-box 的演员名多为英文，
-   *   和库里已有的日文名对不上，若允许新建会造出重复演员。
-   *   createMissing 为 true 时才按需新建。
-   */
-  async identifyScene(sceneId: string, endpoint: string,
-    createMissing: boolean = false): Promise<string> {
-    const cm: string = createMissing ? 'true' : 'false'
-    const fo: string = '[{"field":"title","strategy":"MERGE"},{"field":"details","strategy":"MERGE"},' +
-      '{"field":"date","strategy":"MERGE"},{"field":"url","strategy":"MERGE"},' +
-      '{"field":"studio","strategy":"MERGE","createMissing":' + cm + '},' +
-      '{"field":"performers","strategy":"MERGE","createMissing":' + cm + '},' +
-      '{"field":"tags","strategy":"MERGE","createMissing":' + cm + '}]'
-    const gq: string = 'mutation Id($input: IdentifyMetadataInput!) { metadataIdentify(input: $input) }'
-    const vars: string = '{"input":{"sources":[{"source":{"stash_box_endpoint":' +
-      JSON.stringify(endpoint) + '}}],"options":{"setCoverImage":false,"setOrganized":false,' +
-      '"fieldOptions":' + fo + '},"sceneIDs":[' + JSON.stringify(sceneId) + ']}}'
-    const text: string = await this.query(gq, vars, 60000)
-    this.throwIfErrors(text)
-    const env = JSON.parse(text) as Record<string, Object>
-    const data = env['data'] as Record<string, Object> | undefined
-    if (data === undefined || data === null) {
-      return ''
-    }
-    const jid = data['metadataIdentify']
-    return jid === undefined || jid === null ? '' : jid as string
   }
 
   /**

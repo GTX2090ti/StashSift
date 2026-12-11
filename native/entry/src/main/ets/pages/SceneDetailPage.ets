@@ -8,7 +8,7 @@ import { pasteboard } from '@kit.BasicServicesKit'
 import { common } from '@kit.AbilityKit'
 import { StashApi } from '../api/StashApi'
 import { AppSettings } from '../settings/AppSettings'
-import { Scene, SceneDto, ScenePerformer, SceneFile, Performer, PerformerDto, StudioDto, TagDto, GroupDto, StashBoxSource } from '../models/Models'
+import { Scene, SceneDto, ScenePerformer, SceneFile, Performer, PerformerDto, StudioDto, TagDto, GroupDto, StashBoxSource, ScrapedSceneDto, ScrapedPerformerRef, ScrapedTagRef } from '../models/Models'
 import { AuthImage } from '../components/AuthImage'
 import { StarRating } from '../components/StarRating'
 import { bumpScenes } from '../common/DataVersion'
@@ -68,6 +68,24 @@ struct SceneDetailPage {
   @State stashBoxes: StashBoxSource[] = []
   /** 识别时是否允许新建工作室/演员/标签（默认关，避免造出重复演员） */
   @State identifyCreateMissing: boolean = false
+  /** 当前选中的 BOX 源下标 */
+  @State boxSelectedIdx: number = 0
+  /** 刮削候选列表（不自动写回，由用户挑选） */
+  @State boxCandidates: ScrapedSceneDto[] = []
+  /** 当前展开确认区的候选下标（-1 = 没展开） */
+  @State candidatePicked: number = -1
+  /** 刮削 / 写回失败原因（面板内红字显示） */
+  @State identifyError: string = ''
+  /** 写回字段开关（默认全开） */
+  @State wTitle: boolean = true
+  @State wDetails: boolean = true
+  @State wDate: boolean = true
+  @State wUrl: boolean = true
+  @State wStudio: boolean = true
+  @State wPerformers: boolean = true
+  @State wTags: boolean = true
+  /** 正在写回候选（避免重复提交） */
+  @State boxApplyBusy: boolean = false
   @State isFav: boolean = false
   /** 收藏按钮按压态（缩放 + 变淡，松手回弹） */
   @State favPressed: boolean = false
@@ -736,63 +754,395 @@ struct SceneDetailPage {
       this.say('服务端没有配置 BOX 源')
       return
     }
+    if (this.boxSelectedIdx >= this.stashBoxes.length) {
+      this.boxSelectedIdx = 0
+    }
+    this.candidatePicked = -1
+    this.identifyError = ''
     this.identifyMode = true
   }
 
-  private sleep(ms: number): Promise<void> {
-    return new Promise<void>((resolve: (v: void) => void) => {
-      setTimeout(() => {
-        resolve()
-      }, ms)
-    })
-  }
-
-  /** 用选中源识别这条短片，等任务结束后重新载入 */
-  private async runIdentify(box: StashBoxSource): Promise<void> {
-    if (this.identifyBusy) {
+  /** 选定源后点「开始刮削」：只取候选列表，不写库 */
+  private async onStartBoxScrape(): Promise<void> {
+    if (this.identifyBusy || this.boxApplyBusy) {
       return
     }
-    this.identifyMode = false
+    if (this.boxSelectedIdx < 0 || this.boxSelectedIdx >= this.stashBoxes.length) {
+      this.identifyError = '请先选择一个 BOX 源'
+      return
+    }
+    const box: StashBoxSource = this.stashBoxes[this.boxSelectedIdx]
     this.identifyBusy = true
-    this.say('正在用 ' + box.name + ' 识别…')
+    this.identifyError = ''
+    this.candidatePicked = -1
+    this.say('正在用 ' + box.name + ' 刮削…')
     try {
-      const jobId: string = await this.api().identifyScene(this.sceneId, box.endpoint, this.identifyCreateMissing)
-      if (jobId.length === 0) {
-        this.say('识别任务没有提交成功')
-        this.identifyBusy = false
-        return
-      }
-      let status: string = 'RUNNING'
-      for (let i = 0; i < 45; i++) {
-        await this.sleep(2000)
-        status = await this.api().jobStatus(jobId)
-        if (status.length > 0 && status !== 'RUNNING' && status !== 'READY') {
-          break
-        }
-      }
-      if (status === 'FINISHED') {
-        await this.refreshQuiet()
-        bumpScenes()
-        this.sayDialog(box.name + ' 识别完成', '已用 ' + box.name + ' 完成识别，详情页数据已刷新。\n标题、简介、日期、URL 只补空缺，已有内容不覆盖。')
-      } else if (status === 'RUNNING' || status === 'READY' || status.length === 0) {
-        this.sayDialog(box.name + ' 识别还在跑', '任务仍在执行，稍后下拉刷新查看结果。\n识别中不会阻塞其他操作。')
+      const list: ScrapedSceneDto[] = await this.api().scrapeSceneByStashBox(this.sceneId, box.endpoint)
+      if (list.length > 0) {
+        this.boxCandidates = list
       } else {
-        this.sayDialog(box.name + ' 识别失败', '服务端返回：' + status + '\n请稍后重试，或换一个识别源。')
+        // 没匹配到：保留旧候选，在面板里说明原因
+        this.identifyError = '没有找到候选：换一个源，或确认短片信息（番号/标题）再试'
       }
     } catch (e) {
-      this.sayDialog(box.name + ' 识别失败', (e as Error).message)
+      this.identifyError = this.humanError((e as Error).message)
     }
     this.identifyBusy = false
   }
 
-  /** 弹窗提示（识别等关键结果用弹窗，避免 toast 一闪而过） */
-  private sayDialog(title: string, message: string): void {
-    AlertDialog.show({
-      title: title,
-      message: message,
-      alignment: DialogAlignment.Center,
-      primaryButton: { value: '知道了', action: () => { } }
-    })
+  /** 把刮削错误翻译成人话（参考 PerformerScrapePage 的 humanError） */
+  private humanError(raw: string): string {
+    const low: string = raw.toLowerCase()
+    if (low.indexOf('cannot load') >= 0 || low.indexOf('not supported') >= 0 ||
+      low.indexOf('operation not supported') >= 0) {
+      return '这个 BOX 源不支持按短片刮削：换一个源再试。'
+    }
+    if (low.indexOf('403') >= 0 || low.indexOf('forbidden') >= 0) {
+      return 'BOX 源拒绝访问（403）：检查服务端该源的 API Key 是否有效。'
+    }
+    if (low.indexOf('404') >= 0 || low.indexOf('not found') >= 0) {
+      return 'BOX 源没找到这条短片（404）：换一个源再试。'
+    }
+    if (low.indexOf('timeout') >= 0 || low.indexOf('timed out') >= 0 || low.indexOf('超时') >= 0) {
+      return '刮削超时：BOX 源响应太慢，稍后重试或换一个源。'
+    }
+    if (low.indexOf('index out of range') >= 0 || low.indexOf('cannot read property') >= 0) {
+      return '刮削器返回了空结果，换一个源试试。'
+    }
+    return '刮削失败：' + raw
+  }
+
+  /** 候选字段安全转字符串 */
+  private dtoText(v: string | undefined | null): string {
+    return v === undefined || v === null ? '' : v
+  }
+
+  private candidateTitle(c: ScrapedSceneDto): string {
+    const t: string = this.dtoText(c.title).trim()
+    return t.length === 0 ? '（无标题）' : t
+  }
+
+  private candidateImage(c: ScrapedSceneDto): string {
+    return this.dtoText(c.image).trim()
+  }
+
+  /** 候选卡片副标题：日期 · 工作室 */
+  private candidateSub(c: ScrapedSceneDto): string {
+    const parts: string[] = []
+    const d: string = this.dtoText(c.date).trim()
+    if (d.length > 0) {
+      parts.push(d)
+    }
+    const st = c.studio
+    if (st !== undefined && st !== null) {
+      const nm: string = this.dtoText(st.name).trim()
+      if (nm.length > 0) {
+        parts.push(nm)
+      }
+    }
+    return parts.join(' · ')
+  }
+
+  /** 候选里的演员 / 标签名字（去重、去空） */
+  private candidateNames(c: ScrapedSceneDto, kind: string): string[] {
+    const out: string[] = []
+    if (kind === 'performer') {
+      const arr: ScrapedPerformerRef[] | undefined = c.performers
+      if (arr !== undefined && arr !== null) {
+        for (let i = 0; i < arr.length; i++) {
+          this.pushName(out, this.dtoText(arr[i].name))
+        }
+      }
+    } else {
+      const arr: ScrapedTagRef[] | undefined = c.tags
+      if (arr !== undefined && arr !== null) {
+        for (let i = 0; i < arr.length; i++) {
+          this.pushName(out, this.dtoText(arr[i].name))
+        }
+      }
+    }
+    return out
+  }
+
+  private pushName(out: string[], raw: string): void {
+    const n: string = raw.trim()
+    if (n.length === 0) {
+      return
+    }
+    if (!this.hasName(out, n)) {
+      out.push(n)
+    }
+  }
+
+  private hasName(list: string[], name: string): boolean {
+    const low: string = name.toLowerCase()
+    for (let i = 0; i < list.length; i++) {
+      if (list[i].toLowerCase() === low) {
+        return true
+      }
+    }
+    return false
+  }
+
+  /**
+   * 名字 → ID：允许新建时走 resolveId（找不到就建）；
+   * 不允许新建时只做精确匹配，查不到返回空串（调用方计入「跳过」）。
+   */
+  private async resolveNameId(kind: string, name: string): Promise<string> {
+    const n: string = name.trim()
+    if (n.length === 0) {
+      return ''
+    }
+    if (this.identifyCreateMissing) {
+      return await this.api().resolveId(kind, n)
+    }
+    const low: string = n.toLowerCase()
+    try {
+      if (kind === 'performer') {
+        const list: PerformerDto[] = await this.api().findPerformersEx(1, 20, n, 'name', 'ASC')
+        for (let i = 0; i < list.length; i++) {
+          if (this.dtoText(list[i].name).toLowerCase() === low) {
+            return this.dtoText(list[i].id)
+          }
+        }
+      } else if (kind === 'studio') {
+        const list: StudioDto[] = await this.api().findStudios(1, 20, 'name', 'ASC', n)
+        for (let i = 0; i < list.length; i++) {
+          if (this.dtoText(list[i].name).toLowerCase() === low) {
+            return this.dtoText(list[i].id)
+          }
+        }
+      } else {
+        const list: TagDto[] = await this.api().findTags(1, 20, 'name', 'ASC', n)
+        for (let i = 0; i < list.length; i++) {
+          if (this.dtoText(list[i].name).toLowerCase() === low) {
+            return this.dtoText(list[i].id)
+          }
+        }
+      }
+    } catch (e) {
+      return ''
+    }
+    return ''
+  }
+
+  /** 批量解析名字；解析不到的名字计入 skipped */
+  private async resolveNames(kind: string, names: string[], skipped: string[]): Promise<string[]> {
+    const jobs: Promise<string>[] = []
+    for (let i = 0; i < names.length; i++) {
+      jobs.push(this.resolveNameId(kind, names[i]))
+    }
+    const ids: string[] = await Promise.all(jobs)
+    for (let i = 0; i < ids.length; i++) {
+      if (ids[i].length === 0) {
+        skipped.push(names[i])
+      }
+    }
+    return ids
+  }
+
+  /**
+   * 把选中的候选写回当前短片：
+   * 基础字段只补空缺；演员 / 标签 / URL 并集追加；工作室有则保留、无则补。
+   */
+  private async applyBoxCandidate(c: ScrapedSceneDto): Promise<void> {
+    if (this.boxApplyBusy || this.identifyBusy) {
+      return
+    }
+    this.boxApplyBusy = true
+    this.identifyError = ''
+    const api: StashApi = this.api()
+    try {
+      // 1) 读当前短片：读不到就放弃，避免把「读失败」当成「全为空」而覆盖已有数据
+      const cur: SceneDto | null = await api.findScene(this.sceneId)
+      if (cur === null) {
+        this.identifyError = '写回失败：读取当前短片失败（可能已不存在）'
+        this.say(this.identifyError)
+        this.boxApplyBusy = false
+        return
+      }
+      const curTitle: string = this.dtoText(cur.title)
+      const curDetails: string = this.dtoText(cur.details)
+      const curDate: string = this.dtoText(cur.date)
+      const curCode: string = this.dtoText(cur.code)
+      const curDirector: string = this.dtoText(cur.director)
+      const rating: number = (cur.rating100 === undefined || cur.rating100 === null) ? 0 : cur.rating100
+      const organized: boolean = cur.organized === true
+      const curStudioId: string = cur.studio !== undefined && cur.studio !== null
+        ? this.dtoText(cur.studio.id) : ''
+      const curPerfIds: string[] = []
+      const curPerfNames: string[] = []
+      if (cur.performers !== undefined && cur.performers !== null) {
+        for (let i = 0; i < cur.performers.length; i++) {
+          const pid: string = this.dtoText(cur.performers[i].id)
+          if (pid.length > 0) {
+            curPerfIds.push(pid)
+          }
+          const pnm: string = this.dtoText(cur.performers[i].name)
+          if (pnm.length > 0) {
+            curPerfNames.push(pnm)
+          }
+        }
+      }
+      const curTagIds: string[] = []
+      const curTagNames: string[] = []
+      if (cur.tags !== undefined && cur.tags !== null) {
+        for (let i = 0; i < cur.tags.length; i++) {
+          const tid: string = this.dtoText(cur.tags[i].id)
+          if (tid.length > 0) {
+            curTagIds.push(tid)
+          }
+          const tnm: string = this.dtoText(cur.tags[i].name)
+          if (tnm.length > 0) {
+            curTagNames.push(tnm)
+          }
+        }
+      }
+      const curUrls: string[] = []
+      if (cur.urls !== undefined && cur.urls !== null) {
+        for (let i = 0; i < cur.urls.length; i++) {
+          const u: string = this.dtoText(cur.urls[i]).trim()
+          if (u.length > 0) {
+            curUrls.push(u)
+          }
+        }
+      }
+
+      // 2) 基础字段：勾选且原值为空才写（只补空缺，不覆盖已有内容）
+      const sTitle: string = this.dtoText(c.title).trim()
+      const sDetails: string = this.dtoText(c.details).trim()
+      const sDate: string = this.dtoText(c.date).trim()
+      const fTitle: string = (this.wTitle && curTitle.length === 0 && sTitle.length > 0) ? sTitle : curTitle
+      const fDetails: string = (this.wDetails && curDetails.length === 0 && sDetails.length > 0) ? sDetails : curDetails
+      const fDate: string = (this.wDate && curDate.length === 0 && sDate.length > 0) ? sDate : curDate
+      const ok1: boolean = await api.updateScene(this.sceneId, rating, organized,
+        fTitle, fDetails, fDate, curCode, curDirector)
+      if (!ok1) {
+        this.identifyError = '写回失败：基础字段写回失败（服务端未返回 id）'
+        this.say(this.identifyError)
+        this.boxApplyBusy = false
+        return
+      }
+
+      // 3) 关联字段：演员 / 标签并集追加；工作室有则保留、无则补；URL 并集追加
+      const skipped: string[] = []
+      const perfIds: string[] = curPerfIds.slice()
+      const tagIds: string[] = curTagIds.slice()
+      const urls: string[] = curUrls.slice()
+      let studioToWrite: string = ''
+      if (this.wPerformers) {
+        const names: string[] = this.candidateNames(c, 'performer')
+        const todo: string[] = []
+        for (let i = 0; i < names.length; i++) {
+          if (!this.hasName(curPerfNames, names[i])) {
+            todo.push(names[i])
+          }
+        }
+        const ids: string[] = await this.resolveNames('performer', todo, skipped)
+        for (let i = 0; i < ids.length; i++) {
+          if (ids[i].length > 0 && perfIds.indexOf(ids[i]) < 0) {
+            perfIds.push(ids[i])
+          }
+        }
+      }
+      if (this.wTags) {
+        const names: string[] = this.candidateNames(c, 'tag')
+        const todo: string[] = []
+        for (let i = 0; i < names.length; i++) {
+          if (!this.hasName(curTagNames, names[i])) {
+            todo.push(names[i])
+          }
+        }
+        const ids: string[] = await this.resolveNames('tag', todo, skipped)
+        for (let i = 0; i < ids.length; i++) {
+          if (ids[i].length > 0 && tagIds.indexOf(ids[i]) < 0) {
+            tagIds.push(ids[i])
+          }
+        }
+      }
+      if (this.wStudio && curStudioId.length === 0) {
+        const st = c.studio
+        const studioName: string = st !== undefined && st !== null ? this.dtoText(st.name).trim() : ''
+        if (studioName.length > 0) {
+          studioToWrite = await this.resolveNameId('studio', studioName)
+          if (studioToWrite.length === 0) {
+            skipped.push(studioName)
+          }
+        }
+      }
+      if (this.wUrl && c.urls !== undefined && c.urls !== null) {
+        for (let i = 0; i < c.urls.length; i++) {
+          const u: string = this.dtoText(c.urls[i]).trim()
+          if (u.length > 0 && urls.indexOf(u) < 0) {
+            urls.push(u)
+          }
+        }
+      }
+
+      const ok2: boolean = await api.updateSceneMeta(this.sceneId, studioToWrite, perfIds, tagIds, false, urls)
+      await this.refreshQuiet()
+      bumpScenes()
+      if (!ok2) {
+        this.identifyError = '关联字段写回失败（服务端未返回 id），基础字段已写入'
+        this.say(this.identifyError)
+      } else {
+        this.candidatePicked = -1
+        let msg: string = '写回成功'
+        if (skipped.length > 0) {
+          msg = msg + '，跳过 ' + skipped.length.toString() + ' 个未匹配的名字'
+        }
+        this.say(msg)
+      }
+    } catch (e) {
+      this.identifyError = '写回失败：' + (e as Error).message
+      this.say(this.identifyError)
+    }
+    this.boxApplyBusy = false
+  }
+
+  private writeOn(key: string): boolean {
+    if (key === 'title') {
+      return this.wTitle
+    }
+    if (key === 'details') {
+      return this.wDetails
+    }
+    if (key === 'date') {
+      return this.wDate
+    }
+    if (key === 'url') {
+      return this.wUrl
+    }
+    if (key === 'studio') {
+      return this.wStudio
+    }
+    if (key === 'performers') {
+      return this.wPerformers
+    }
+    return this.wTags
+  }
+
+  private setWriteOn(key: string, v: boolean): void {
+    if (key === 'title') {
+      this.wTitle = v
+    } else if (key === 'details') {
+      this.wDetails = v
+    } else if (key === 'date') {
+      this.wDate = v
+    } else if (key === 'url') {
+      this.wUrl = v
+    } else if (key === 'studio') {
+      this.wStudio = v
+    } else if (key === 'performers') {
+      this.wPerformers = v
+    } else {
+      this.wTags = v
+    }
+  }
+
+  private skipBoxCandidate(): void {
+    this.candidatePicked = -1
+    this.say('已跳过，可换一个源再刮')
   }
 
   /** 清除刮削：清空标题/详情/日期/番号/导演/URL/工作室/演员/标签 */
@@ -1119,7 +1469,7 @@ struct SceneDetailPage {
       haptic: true,
       weight: 1
     }) {
-      Text(this.identifyBusy ? '识别中…' : '刮削')
+      Text(this.identifyBusy ? '刮削中…' : '刮削')
         .fontSize(14)
         .fontColor(this.identifyBusy ? this.theme.textSecondary : this.theme.brandColor)
         .textAlign(TextAlign.Center)
@@ -1841,7 +2191,7 @@ struct SceneDetailPage {
     Column() {
       Text('BOX 刮削').fontSize(13).fontWeight(FontWeight.Bold)
         .fontColor(this.theme.textSecondary).width('100%')
-      Text('按文件指纹在 BOX 源里找匹配。标题、简介、日期、URL 只补空缺，已有内容不覆盖。')
+      Text('选择 BOX 源后点「开始刮削」，从候选中挑一条手动写回。标题、简介、日期、URL 只补空缺，已有内容不覆盖。')
         .fontSize(11).fontColor(this.theme.textSecondary).width('100%').margin({ top: 4 })
 
       // 「允许新建」：stash-box 的演员名多为英文，和库里已有的日文名对不上，
@@ -1858,39 +2208,66 @@ struct SceneDetailPage {
       }
       .width('100%').alignItems(VerticalAlign.Center).margin({ top: GAP_S })
 
-      if (this.identifyBusy) {
-        Row() {
-          LoadingProgress().width(18).height(18)
-          Text('识别中…').fontSize(12).fontColor(this.theme.textSecondary).margin({ left: 6 })
-        }.margin({ top: GAP_M })
-      } else {
-        Flex({ wrap: FlexWrap.Wrap }) {
-          ForEach(this.stashBoxes, (b: StashBoxSource) => {
-            Pressable({
-              onTap: () => {
-                this.runIdentify(b)
-              },
-              haptic: true
-            }) {
-              Text(b.name)
-                .fontSize(12).fontColor(this.theme.brandColor)
-                .backgroundColor(this.theme.chipBg).borderRadius(RADIUS_CHIP)
-                .padding({ left: 14, right: 14, top: 8, bottom: 8 })
-                .margin({ right: GAP_S, top: GAP_S })
-            }
-          }, (b: StashBoxSource) => b.endpoint)
-        }
-        .width('100%')
+      // 源芯片：点一下选中（高亮），不再直接发起识别
+      Flex({ wrap: FlexWrap.Wrap }) {
+        ForEach(this.stashBoxes, (b: StashBoxSource, idx: number) => {
+          Pressable({
+            onTap: () => {
+              if (!this.identifyBusy && !this.boxApplyBusy) {
+                this.boxSelectedIdx = idx
+                this.identifyError = ''
+              }
+            },
+            haptic: true
+          }) {
+            Text(b.name)
+              .fontSize(12)
+              .fontColor(this.boxSelectedIdx === idx ? Color.White : this.theme.brandColor)
+              .backgroundColor(this.boxSelectedIdx === idx ? this.theme.brandColor : this.theme.chipBg)
+              .borderRadius(RADIUS_CHIP)
+              .padding({ left: 14, right: 14, top: 8, bottom: 8 })
+              .margin({ right: GAP_S, top: GAP_S })
+          }
+        }, (b: StashBoxSource) => b.endpoint)
       }
+      .width('100%')
 
       Pressable({
         onTap: () => {
-          this.identifyMode = false
+          if (!this.identifyBusy && !this.boxApplyBusy) {
+            this.onStartBoxScrape()
+          }
+        },
+        haptic: true
+      }) {
+        Text(this.identifyBusy ? '正在刮削…' : '开始刮削')
+          .fontSize(12).fontColor(Color.White)
+          .textAlign(TextAlign.Center).width('100%')
+          .backgroundColor(this.identifyBusy ? this.theme.textSecondary : this.theme.brandColor)
+          .borderRadius(RADIUS_CHIP).padding({ top: 9, bottom: 9 })
+          .margin({ top: GAP_M })
+      }
+
+      if (this.identifyError.length > 0) {
+        Text(this.identifyError)
+          .fontSize(11).fontColor('#FFE84026').width('100%').margin({ top: GAP_S })
+      }
+
+      // 候选列表：ScrapedSceneDto 没有相似度 / 时长字段，只展示封面、标题、日期、工作室
+      ForEach(this.boxCandidates, (c: ScrapedSceneDto, idx: number) => {
+        this.candidateCard(c, idx)
+      }, (c: ScrapedSceneDto, idx: number) => idx.toString() + '|' + this.candidateTitle(c))
+
+      Pressable({
+        onTap: () => {
+          if (!this.identifyBusy) {
+            this.identifyMode = false
+          }
         },
         haptic: true
       }) {
         Text('取消')
-          .fontSize(12).fontColor(this.theme.textPrimary)
+          .fontSize(12).fontColor(this.identifyBusy ? this.theme.textSecondary : this.theme.textPrimary)
           .textAlign(TextAlign.Center).width('100%')
           .backgroundColor(this.theme.chipBg).borderRadius(RADIUS_CHIP)
           .padding({ top: 9, bottom: 9 })
@@ -1901,6 +2278,121 @@ struct SceneDetailPage {
     .backgroundColor(this.theme.cardBg).borderRadius(RADIUS_CARD)
     .border({ width: 1, color: this.theme.brandColor })
     .backgroundEffect({ radius: 24, saturation: 1.35 }).margin({ top: GAP_M })
+  }
+
+  /** 单条候选：点开后在卡片内展开字段开关与「写回 / 跳过」 */
+  @Builder
+  candidateCard(c: ScrapedSceneDto, idx: number) {
+    Column() {
+      Pressable({
+        onTap: () => {
+          if (!this.boxApplyBusy) {
+            this.candidatePicked = this.candidatePicked === idx ? -1 : idx
+          }
+        },
+        haptic: true
+      }) {
+        Row() {
+          if (this.candidateImage(c).length > 0) {
+            Image(this.candidateImage(c))
+              .width(72).height(40.5)
+              .objectFit(ImageFit.Cover)
+              .borderRadius(RADIUS_CHIP)
+              .backgroundColor(this.theme.chipBg)
+          } else {
+            Column() {
+              SymbolGlyph($r('sys.symbol.film'))
+                .fontSize(16)
+                .fontColor([this.theme.textSecondary])
+            }
+            .width(72).height(40.5)
+            .justifyContent(FlexAlign.Center)
+            .backgroundColor(this.theme.chipBg)
+            .borderRadius(RADIUS_CHIP)
+          }
+          Column() {
+            Text(this.candidateTitle(c))
+              .fontSize(12).fontColor(this.theme.textPrimary)
+              .width('100%').maxLines(2)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+            Text(this.candidateSub(c).length > 0 ? this.candidateSub(c) : '—')
+              .fontSize(10).fontColor(this.theme.textSecondary)
+              .width('100%').maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .margin({ top: 3 })
+          }
+          .layoutWeight(1).alignItems(HorizontalAlign.Start).margin({ left: GAP_S })
+        }
+        .width('100%').alignItems(VerticalAlign.Center)
+      }
+
+      if (this.candidatePicked === idx) {
+        Column() {
+          Text('选择要写回的字段（只补空缺，不覆盖已有内容）')
+            .fontSize(11).fontColor(this.theme.textSecondary).width('100%')
+          this.writeToggle('标题', 'title')
+          this.writeToggle('详情', 'details')
+          this.writeToggle('日期', 'date')
+          this.writeToggle('URL', 'url')
+          this.writeToggle('工作室', 'studio')
+          this.writeToggle('演员', 'performers')
+          this.writeToggle('标签', 'tags')
+          Row({ space: 6 }) {
+            Pressable({
+              onTap: () => {
+                if (!this.boxApplyBusy) {
+                  this.applyBoxCandidate(c)
+                }
+              },
+              haptic: true,
+              weight: 1
+            }) {
+              Text(this.boxApplyBusy ? '写回中…' : '写回')
+                .fontSize(12).fontColor(Color.White)
+                .textAlign(TextAlign.Center).width('100%')
+                .backgroundColor(this.boxApplyBusy ? this.theme.textSecondary : this.theme.brandColor)
+                .borderRadius(RADIUS_CHIP).padding({ top: 9, bottom: 9 })
+            }
+            Pressable({
+              onTap: () => {
+                this.skipBoxCandidate()
+              },
+              haptic: true,
+              weight: 1
+            }) {
+              Text('都不是，跳过')
+                .fontSize(12).fontColor(this.theme.textPrimary)
+                .textAlign(TextAlign.Center).width('100%')
+                .backgroundColor(this.theme.chipBg).borderRadius(RADIUS_CHIP)
+                .padding({ top: 9, bottom: 9 })
+            }
+          }
+          .width('100%').margin({ top: GAP_S })
+        }
+        .width('100%').alignItems(HorizontalAlign.Start).margin({ top: GAP_S })
+      }
+    }
+    .width('100%')
+    .padding(10)
+    .backgroundColor(this.theme.chipBg)
+    .borderRadius(RADIUS_CARD)
+    .border({ width: 1, color: this.candidatePicked === idx ? this.theme.brandColor : this.theme.divider })
+    .margin({ top: GAP_S })
+  }
+
+  /** 写回字段开关（key 见 writeOn / setWriteOn） */
+  @Builder
+  writeToggle(label: string, key: string) {
+    Row() {
+      Text(label).fontSize(12).fontColor(this.theme.textPrimary).layoutWeight(1)
+      Toggle({ type: ToggleType.Switch, isOn: this.writeOn(key) })
+        .selectedColor(this.theme.brandColor)
+        .width(40).height(20)
+        .onChange((v: boolean) => {
+          this.setWriteOn(key, v)
+        })
+    }
+    .width('100%').alignItems(VerticalAlign.Center).margin({ top: GAP_S })
   }
 
   @Builder
@@ -2141,7 +2633,7 @@ struct SceneDetailPage {
             // 操作行（刮削 / Stash-box / 编辑 / 合并 / 删除）——一行五个等宽 chip
             Row({ space: 6 }) {
               this.scrapeBtn()
-              this.actionBtn(this.identifyBusy ? '识别中…' : 'BOX',
+              this.actionBtn(this.identifyBusy ? '刮削中…' : 'BOX',
                 this.identifyBusy ? this.theme.textSecondary : this.theme.brandColor, () => {
                   if (!this.identifyBusy) {
                     this.openIdentify()
