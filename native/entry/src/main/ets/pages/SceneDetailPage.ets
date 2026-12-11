@@ -22,6 +22,12 @@ import { openInBrowser } from '../common/Browser'
 import { tapFeedback } from '../common/Haptics'
 import { Pressable } from '../components/Pressable'
 
+/** 智能刮削的命中结果：候选列表 + 命中的 BOX 源名（候选卡显示「来源：X」） */
+interface SmartSceneHit {
+  list: ScrapedSceneDto[]
+  source: string
+}
+
 @Entry
 @Component
 struct SceneDetailPage {
@@ -70,8 +76,12 @@ struct SceneDetailPage {
   @State identifyCreateMissing: boolean = false
   /** 当前选中的 BOX 源下标 */
   @State boxSelectedIdx: number = 0
+  /** 智能选择：自动并发尝试所有 BOX 源，取第一个有候选的源 */
+  @State boxSmart: boolean = false
   /** 刮削候选列表（不自动写回，由用户挑选） */
   @State boxCandidates: ScrapedSceneDto[] = []
+  /** 当前候选列表的来源名（候选卡「来源：X」标识） */
+  @State boxCandidateSource: string = ''
   /** 当前展开确认区的候选下标（-1 = 没展开） */
   @State candidatePicked: number = -1
   /** 刮削 / 写回失败原因（面板内红字显示） */
@@ -762,24 +772,112 @@ struct SceneDetailPage {
     this.identifyMode = true
   }
 
-  /** 选定源后点「开始刮削」：只取候选列表，不写库 */
+  /** 智能刮削：单个 BOX 源的一次尝试（空列表 / 异常都算未命中） */
+  private async trySmartSceneBox(api: StashApi, endpoint: string, source: string): Promise<SmartSceneHit | null> {
+    try {
+      const list: ScrapedSceneDto[] = await api.scrapeSceneByStashBox(this.sceneId, endpoint)
+      if (list.length === 0) {
+        return null
+      }
+      const hit: SmartSceneHit = { list: list, source: source }
+      return hit
+    } catch (e) {
+      // 单个源报错不让整场智能刮削失败：当作这个源没匹配到
+      return null
+    }
+  }
+
+  /**
+   * 智能刮削：所有 BOX 源最多 2 个请求并发，一条结束就补位下一条；
+   * 第一个拿到非空候选数组的源立即胜出，其余在飞请求标记 cancelled、结果直接丢弃。
+   * 全部为空 / 失败返回 null。
+   */
+  private smartScrapeScene(api: StashApi): Promise<SmartSceneHit | null> {
+    const boxes: StashBoxSource[] = this.stashBoxes.slice()
+    const total: number = boxes.length
+    return new Promise<SmartSceneHit | null>((resolve: (v: SmartSceneHit | null) => void) => {
+      if (total === 0) {
+        resolve(null)
+        return
+      }
+      let next: number = 0
+      let settled: number = 0
+      // 第一个有效候选出来后置 true：在飞请求照常结束，但结果一律丢弃（逻辑取消）
+      let cancelled: boolean = false
+      const lane = async (): Promise<void> => {
+        while (!cancelled && next < total) {
+          const idx: number = next
+          next++
+          const box: StashBoxSource = boxes[idx]
+          const hit: SmartSceneHit | null = await this.trySmartSceneBox(api, box.endpoint, box.name)
+          settled++
+          if (cancelled) {
+            return
+          }
+          if (hit !== null) {
+            cancelled = true
+            resolve(hit)
+            return
+          }
+          if (settled >= total) {
+            cancelled = true
+            resolve(null)
+            return
+          }
+        }
+      }
+      // 两条「泳道」= 并发上限 2；谁先空手而归谁就继续领下一个源
+      lane()
+      lane()
+    })
+  }
+
+  /** 选定源后点「开始刮削」：只取候选列表，不写库；智能模式自动尝试所有源 */
   private async onStartBoxScrape(): Promise<void> {
     if (this.identifyBusy || this.boxApplyBusy) {
       return
     }
-    if (this.boxSelectedIdx < 0 || this.boxSelectedIdx >= this.stashBoxes.length) {
+    if (this.boxSmart) {
+      if (this.stashBoxes.length === 0) {
+        this.identifyError = '请先选择一个 BOX 源'
+        return
+      }
+    } else if (this.boxSelectedIdx < 0 || this.boxSelectedIdx >= this.stashBoxes.length) {
       this.identifyError = '请先选择一个 BOX 源'
       return
     }
-    const box: StashBoxSource = this.stashBoxes[this.boxSelectedIdx]
     this.identifyBusy = true
     this.identifyError = ''
     this.candidatePicked = -1
+    if (this.boxSmart) {
+      // 智能模式：并发试所有源，第一个有候选的源直接渲染
+      this.say('正在智能刮削（自动尝试 ' + this.stashBoxes.length.toString() + ' 个源）…')
+      try {
+        const hit: SmartSceneHit | null = await this.smartScrapeScene(this.api())
+        if (hit !== null) {
+          this.boxCandidates = hit.list
+          this.boxCandidateSource = hit.source
+        } else {
+          // 全空 / 全失败：旧候选不再可信，清掉并给重试入口
+          this.boxCandidates = []
+          this.boxCandidateSource = ''
+          this.identifyError = '智能选择未找到结果：请检查短片/演员信息或手动选源'
+        }
+      } catch (e) {
+        this.boxCandidates = []
+        this.boxCandidateSource = ''
+        this.identifyError = '智能选择未找到结果：请检查短片/演员信息或手动选源'
+      }
+      this.identifyBusy = false
+      return
+    }
+    const box: StashBoxSource = this.stashBoxes[this.boxSelectedIdx]
     this.say('正在用 ' + box.name + ' 刮削…')
     try {
       const list: ScrapedSceneDto[] = await this.api().scrapeSceneByStashBox(this.sceneId, box.endpoint)
       if (list.length > 0) {
         this.boxCandidates = list
+        this.boxCandidateSource = box.name
       } else {
         // 没匹配到：保留旧候选，在面板里说明原因
         this.identifyError = '没有找到候选：换一个源，或确认短片信息（番号/标题）再试'
@@ -2191,7 +2289,7 @@ struct SceneDetailPage {
     Column() {
       Text('BOX 刮削').fontSize(13).fontWeight(FontWeight.Bold)
         .fontColor(this.theme.textSecondary).width('100%')
-      Text('选择 BOX 源后点「开始刮削」，从候选中挑一条手动写回。标题、简介、日期、URL 只补空缺，已有内容不覆盖。')
+      Text('选择 BOX 源后点「开始刮削」，或选「智能」自动尝试所有源；从候选中挑一条手动写回。标题、简介、日期、URL 只补空缺，已有内容不覆盖。')
         .fontSize(11).fontColor(this.theme.textSecondary).width('100%').margin({ top: 4 })
 
       // 「允许新建」：stash-box 的演员名多为英文，和库里已有的日文名对不上，
@@ -2210,10 +2308,30 @@ struct SceneDetailPage {
 
       // 源芯片：点一下选中（高亮），不再直接发起识别
       Flex({ wrap: FlexWrap.Wrap }) {
+        // 「智能」：自动并发尝试所有源，取第一个有候选的源（与手动选源互斥）
+        Pressable({
+          onTap: () => {
+            if (!this.identifyBusy && !this.boxApplyBusy) {
+              this.boxSmart = true
+              this.identifyError = ''
+            }
+          },
+          haptic: true
+        }) {
+          Text('智能')
+            .fontSize(12)
+            .fontColor(this.boxSmart ? Color.White : this.theme.brandColor)
+            .backgroundColor(this.boxSmart ? this.theme.brandColor : this.theme.chipBg)
+            .borderRadius(RADIUS_CHIP)
+            .padding({ left: 14, right: 14, top: 8, bottom: 8 })
+            .margin({ right: GAP_S, top: GAP_S })
+        }
         ForEach(this.stashBoxes, (b: StashBoxSource, idx: number) => {
           Pressable({
             onTap: () => {
               if (!this.identifyBusy && !this.boxApplyBusy) {
+                // 点具体源 = 退出智能选择
+                this.boxSmart = false
                 this.boxSelectedIdx = idx
                 this.identifyError = ''
               }
@@ -2222,8 +2340,12 @@ struct SceneDetailPage {
           }) {
             Text(b.name)
               .fontSize(12)
-              .fontColor(this.boxSelectedIdx === idx ? Color.White : this.theme.brandColor)
-              .backgroundColor(this.boxSelectedIdx === idx ? this.theme.brandColor : this.theme.chipBg)
+              .fontColor(this.boxSmart
+                ? this.theme.textSecondary
+                : (this.boxSelectedIdx === idx ? Color.White : this.theme.brandColor))
+              .backgroundColor(!this.boxSmart && this.boxSelectedIdx === idx
+                ? this.theme.brandColor : this.theme.chipBg)
+              .opacity(this.boxSmart ? 0.5 : 1)
               .borderRadius(RADIUS_CHIP)
               .padding({ left: 14, right: 14, top: 8, bottom: 8 })
               .margin({ right: GAP_S, top: GAP_S })
@@ -2240,7 +2362,7 @@ struct SceneDetailPage {
         },
         haptic: true
       }) {
-        Text(this.identifyBusy ? '正在刮削…' : '开始刮削')
+        Text(this.identifyBusy ? '正在刮削…' : (this.boxSmart ? '智能刮削' : '开始刮削'))
           .fontSize(12).fontColor(Color.White)
           .textAlign(TextAlign.Center).width('100%')
           .backgroundColor(this.identifyBusy ? this.theme.textSecondary : this.theme.brandColor)
@@ -2251,6 +2373,24 @@ struct SceneDetailPage {
       if (this.identifyError.length > 0) {
         Text(this.identifyError)
           .fontSize(11).fontColor('#FFE84026').width('100%').margin({ top: GAP_S })
+        // 智能模式全空 / 全失败：给一个就地重试入口
+        if (this.boxSmart && this.boxCandidates.length === 0) {
+          Pressable({
+            onTap: () => {
+              if (!this.identifyBusy && !this.boxApplyBusy) {
+                this.onStartBoxScrape()
+              }
+            },
+            haptic: true
+          }) {
+            Text('重试')
+              .fontSize(12).fontColor(this.theme.brandColor)
+              .textAlign(TextAlign.Center).width('100%')
+              .backgroundColor(this.theme.chipBg).borderRadius(RADIUS_CHIP)
+              .padding({ top: 9, bottom: 9 })
+              .margin({ top: GAP_S })
+          }
+        }
       }
 
       // 候选列表：ScrapedSceneDto 没有相似度 / 时长字段，只展示封面、标题、日期、工作室
@@ -2311,10 +2451,24 @@ struct SceneDetailPage {
             .borderRadius(RADIUS_CHIP)
           }
           Column() {
-            Text(this.candidateTitle(c))
-              .fontSize(12).fontColor(this.theme.textPrimary)
-              .width('100%').maxLines(2)
-              .textOverflow({ overflow: TextOverflow.Ellipsis })
+            Row() {
+              Text(this.candidateTitle(c))
+                .fontSize(12).fontColor(this.theme.textPrimary)
+                .layoutWeight(1).maxLines(2)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+              // 候选来源标识（智能 / 手动 BOX 刮削都显示），样式仿「已选」小标记
+              if (this.boxCandidateSource.length > 0) {
+                Text('来源：' + this.boxCandidateSource)
+                  .fontSize(9).fontColor(this.theme.brandColor)
+                  .backgroundColor(this.theme.chipBg)
+                  .borderRadius(RADIUS_XS)
+                  .padding({ left: 6, right: 6, top: 2, bottom: 2 })
+                  .margin({ left: GAP_S })
+                  .maxLines(1)
+              }
+            }
+            .width('100%')
+            .alignItems(VerticalAlign.Top)
             Text(this.candidateSub(c).length > 0 ? this.candidateSub(c) : '—')
               .fontSize(10).fontColor(this.theme.textSecondary)
               .width('100%').maxLines(1)

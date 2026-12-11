@@ -35,6 +35,12 @@ interface ScrapeParams {
   mode?: string
 }
 
+/** 智能刮削的命中结果：演员资料 + 命中的 BOX 源名（结果卡显示「来源：X」） */
+interface SmartBoxHit {
+  dto: ScrapedPerformerDto
+  source: string
+}
+
 /** 演员刮削页缓存：进页面先显示上次的刮削器 / BOX 源与选中态，再后台刷新 */
 class PerformerScrapeCache {
   static scraperNames: string[] = []
@@ -99,6 +105,8 @@ struct PerformerScrapePage {
   @State boxNames: string[] = []
   @State boxEndpoints: string[] = []
   @State selectedBox: number = 0
+  /** 智能选择：自动并发尝试所有 BOX 源，取第一个有结果的源（临时选择，不写入缓存） */
+  @State smartBox: boolean = false
   /** 后台静默刷新中（导航栏下方细进度条；刮削器 / BOX 源两个请求合并计数） */
   @State refreshing: boolean = false
   private refreshingCount: number = 0
@@ -132,6 +140,8 @@ struct PerformerScrapePage {
   @State rTagNames: string[] = []
   @State rUrls: string[] = []
   @State rImage: string = ''
+  /** 刮削结果来源（仅 BOX 模式；结果卡右上角「来源：X」标识） */
+  @State rSource: string = ''
 
   @StorageProp('winHeightVp') winH: number = 809
   @StorageProp('scraperVersion') @Watch('onScrapersChanged') scraperVersion: number = 0
@@ -195,6 +205,10 @@ struct PerformerScrapePage {
 
   /** 把当前模式与选中源写进缓存，离开页面 / 切走再回来仍保持 */
   private saveSelection(): void {
+    // 智能选择只是本次会话的临时方式：不写缓存，避免污染手动模式恢复出的上次选中源
+    if (this.mode === 2 && this.smartBox) {
+      return
+    }
     PerformerScrapeCache.putSelection(this.mode, this.selectedScraper, this.selectedBox)
   }
 
@@ -347,6 +361,67 @@ struct PerformerScrapePage {
     return '刮削失败：' + raw
   }
 
+  /** 智能刮削：单个 BOX 源的一次尝试（空结果 / 异常都算未命中） */
+  private async trySmartBox(api: StashApi, keyword: string, endpoint: string,
+    source: string): Promise<SmartBoxHit | null> {
+    try {
+      const r: ScrapedPerformerDto | null = await api.scrapePerformerByStashBox(keyword, endpoint)
+      if (r === null) {
+        return null
+      }
+      const hit: SmartBoxHit = { dto: r, source: source }
+      return hit
+    } catch (e) {
+      // 单个源报错不让整场智能刮削失败：当作这个源没匹配到
+      return null
+    }
+  }
+
+  /**
+   * 智能刮削：所有 BOX 源最多 2 个请求并发，一条结束就补位下一条；
+   * 第一个拿到非空结果的源立即胜出，其余在飞请求标记 cancelled、结果直接丢弃。
+   * 全部为空 / 失败返回 null。
+   */
+  private smartScrapePerformer(api: StashApi, keyword: string): Promise<SmartBoxHit | null> {
+    const eps: string[] = this.boxEndpoints.slice()
+    const names: string[] = this.boxNames.slice()
+    const total: number = eps.length
+    return new Promise<SmartBoxHit | null>((resolve: (v: SmartBoxHit | null) => void) => {
+      if (total === 0) {
+        resolve(null)
+        return
+      }
+      let next: number = 0
+      let settled: number = 0
+      // 第一个有效结果出来后置 true：在飞请求照常结束，但结果一律丢弃（逻辑取消）
+      let cancelled: boolean = false
+      const lane = async (): Promise<void> => {
+        while (!cancelled && next < total) {
+          const idx: number = next
+          next++
+          const hit: SmartBoxHit | null = await this.trySmartBox(api, keyword, eps[idx], names[idx])
+          settled++
+          if (cancelled) {
+            return
+          }
+          if (hit !== null) {
+            cancelled = true
+            resolve(hit)
+            return
+          }
+          if (settled >= total) {
+            cancelled = true
+            resolve(null)
+            return
+          }
+        }
+      }
+      // 两条「泳道」= 并发上限 2；谁先空手而归谁就继续领下一个源
+      lane()
+      lane()
+    })
+  }
+
   /** 执行刮削 */
   private async doScrape(): Promise<void> {
     const keyword: string = this.mode === 1 ? this.urlText.trim() : this.nameText.trim()
@@ -366,7 +441,14 @@ struct PerformerScrapePage {
         this.status = '读取 BOX 源失败：' + this.boxLoadError
         return
       }
-      if (this.selectedBox < 0 || this.selectedBox >= this.boxEndpoints.length) {
+      if (this.smartBox) {
+        // 智能模式不要求手选源，但至少得有一个可用源去试
+        if (this.boxEndpoints.length === 0) {
+          this.statusError = true
+          this.status = '没有可用的 BOX 源：请重新加载识别源后再试。'
+          return
+        }
+      } else if (this.selectedBox < 0 || this.selectedBox >= this.boxEndpoints.length) {
         this.statusError = true
         this.status = 'BOX 源未选中或已失效：请重新选择一个识别源。'
         return
@@ -374,24 +456,42 @@ struct PerformerScrapePage {
     }
     this.busy = true
     this.statusError = false
-    this.status = '刮削中…'
+    this.status = this.mode === 2 && this.smartBox ? '智能刮削中…' : '刮削中…'
     this.hasResult = false
     try {
       const api = new StashApi(AppSettings.instance.baseUrl, AppSettings.instance.apiKey)
       let r: ScrapedPerformerDto | null
+      let sourceName: string = ''
       if (this.mode === 1) {
         r = await api.scrapePerformerURL(keyword)
       } else if (this.mode === 2) {
-        r = await api.scrapePerformerByStashBox(keyword, this.boxEndpoints[this.selectedBox])
+        if (this.smartBox) {
+          const hit: SmartBoxHit | null = await this.smartScrapePerformer(api, keyword)
+          if (hit === null) {
+            r = null
+          } else {
+            r = hit.dto
+            sourceName = hit.source
+          }
+        } else {
+          r = await api.scrapePerformerByStashBox(keyword, this.boxEndpoints[this.selectedBox])
+          if (r !== null) {
+            sourceName = this.boxNames[this.selectedBox]
+          }
+        }
       } else {
         const sid: string = this.scraperIds[this.selectedScraper]
         r = await api.scrapePerformerByName(keyword, sid)
       }
       if (r === null) {
         this.statusError = true
-        this.status = this.mode === 1
-          ? '这个链接没刮到内容：确认是演员详情页而不是列表页，或换个站点'
-          : '没有匹配结果：换一个刮削器，或把演员网页链接贴到「URL」模式再刮'
+        if (this.mode === 2 && this.smartBox) {
+          this.status = '智能选择未找到结果：请检查短片/演员信息或手动选源'
+        } else {
+          this.status = this.mode === 1
+            ? '这个链接没刮到内容：确认是演员详情页而不是列表页，或换个站点'
+            : '没有匹配结果：换一个刮削器，或把演员网页链接贴到「URL」模式再刮'
+        }
         return
       }
       this.showScrapers = false
@@ -459,8 +559,9 @@ struct PerformerScrapePage {
         }
       }
       this.rImage = img
+      this.rSource = sourceName
       this.hasResult = true
-      this.status = '刮削成功，确认后写回'
+      this.status = this.mode === 2 && this.smartBox ? '智能刮削成功，确认后写回' : '刮削成功，确认后写回'
     } catch (e) {
       const raw: string = (e as Error).message
       hilog.warn(0x0000, 'StashSift-Scrape', 'performer scrape failed: %{public}s', raw)
@@ -704,6 +805,10 @@ struct PerformerScrapePage {
       onTap: () => {
         if (this.mode !== m) {
           this.mode = m
+          // 智能选择只属于 BOX 模式：离开 BOX 时退出，回到 BOX 时恢复手动选源
+          if (m !== 2) {
+            this.smartBox = false
+          }
           this.status = ''
           this.statusError = false
           this.hasResult = false
@@ -776,9 +881,26 @@ struct PerformerScrapePage {
                     .fontColor(this.theme.textSecondary)
                     .width('100%')
                   Flex({ wrap: FlexWrap.Wrap }) {
+                    // 「智能」：自动并发尝试所有源，取第一个有结果的源（与手动选源互斥）
+                    Pressable({
+                      onTap: () => {
+                        this.smartBox = true
+                      },
+                      haptic: true
+                    }) {
+                      Text('智能')
+                        .fontSize(13)
+                        .fontColor(this.smartBox ? Color.White : this.theme.textPrimary)
+                        .backgroundColor(this.smartBox ? this.theme.brandColor : this.theme.chipBg)
+                        .borderRadius(RADIUS_CHIP)
+                        .padding({ left: 12, right: 12, top: 7, bottom: 7 })
+                        .margin({ right: 6, bottom: 6 })
+                    }
                     ForEach(this.boxNames, (n: string, idx: number) => {
                       Pressable({
                         onTap: () => {
+                          // 点具体源 = 退出手动模式下的智能选择
+                          this.smartBox = false
                           this.selectedBox = idx
                           this.saveSelection()
                         },
@@ -786,8 +908,13 @@ struct PerformerScrapePage {
                       }) {
                         Text(n)
                           .fontSize(13)
-                          .fontColor(this.selectedBox === idx ? Color.White : this.theme.textPrimary)
-                          .backgroundColor(this.selectedBox === idx ? this.theme.brandColor : this.theme.chipBg)
+                          .fontColor(this.smartBox
+                            ? this.theme.textSecondary
+                            : (this.selectedBox === idx ? Color.White : this.theme.textPrimary))
+                          .backgroundColor(this.smartBox
+                            ? this.theme.chipBg
+                            : (this.selectedBox === idx ? this.theme.brandColor : this.theme.chipBg))
+                          .opacity(this.smartBox ? 0.5 : 1)
                           .borderRadius(RADIUS_CHIP)
                           .padding({ left: 12, right: 12, top: 7, bottom: 7 })
                           .margin({ right: 6, bottom: 6 })
@@ -962,7 +1089,9 @@ struct PerformerScrapePage {
                       this.nameText = v
                     })
                   Text(this.mode === 2
-                    ? '用选中的 BOX 源按名字查这个演员。'
+                    ? (this.smartBox
+                      ? '智能模式：自动尝试所有 BOX 源，取第一个有结果的源。'
+                      : '用选中的 BOX 源按名字查这个演员。')
                     : '默认填的是这个演员的名字，可以改成别名或英文名再搜。')
                     .fontSize(11)
                     .fontColor(this.theme.textSecondary)
@@ -988,6 +1117,20 @@ struct PerformerScrapePage {
             Column() {
               GlassCard({ style: GlassStyle.THICK, title: '刮削结果', theme: this.theme }) {
                 Column() {
+                  // 结果来源：智能 / 手动 BOX 刮削都标出来源，样式仿「已选」小标记
+                  if (this.mode === 2 && this.rSource.length > 0) {
+                    Row() {
+                      Text('来源：' + this.rSource)
+                        .fontSize(10)
+                        .fontColor(this.theme.brandColor)
+                        .backgroundColor(this.theme.chipBg)
+                        .borderRadius(RADIUS_CHIP)
+                        .padding({ left: 8, right: 8, top: 3, bottom: 3 })
+                    }
+                    .width('100%')
+                    .justifyContent(FlexAlign.End)
+                    .margin({ bottom: 8 })
+                  }
                   if (this.rImage.length > 0) {
                     Image(this.rImage)
                       .width('100%')
@@ -1096,7 +1239,7 @@ struct PerformerScrapePage {
       Column() {
         if (this.hasResult) {
           Row() {
-            Button(this.busy ? '处理中…' : '重新刮削')
+            Button(this.busy ? '处理中…' : (this.mode === 2 && this.smartBox ? '重新智能刮削' : '重新刮削'))
               .layoutWeight(2)
               .height(46)
               .fontSize(15)
@@ -1124,7 +1267,7 @@ struct PerformerScrapePage {
           }
           .width('100%')
         } else {
-          Button(this.busy ? '处理中…' : '开始刮削')
+          Button(this.busy ? '处理中…' : (this.mode === 2 && this.smartBox ? '智能刮削' : '开始刮削'))
             .width('100%')
             .height(46)
             .fontSize(15)
