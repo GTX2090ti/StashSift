@@ -19,7 +19,7 @@
 
 对着自己的 Stash 媒体库做日常维护：浏览、筛选、整理、刮削、批量改元数据、扫描与清理。
 
-对标的是项目里的 Flutter 跨平台版（`flutter_src/`），鸿蒙版在功能上已经补齐并超出：
+对标的是仓库里的 Flutter 跨平台版（`lib/` + `ohos/`），鸿蒙版在功能上已经补齐并超出：
 
 - **多选批量**：标签 / 演员 / 工作室 / 集合 / 合并 / 收藏，全部走后台任务队列，顶栏有任务角标
 - **刮削写回差异化**：文本类只补空白、关系类并集追加，不会把你已有的元数据冲掉
@@ -39,7 +39,7 @@
 
 ```powershell
 $env:NODE_PATH = "C:\Users\<你>\.hvigor\project_caches\<hash>\workspace\node_modules"
-$env:HVIGOR_USER_HOME = "D:\DSHX\steash\LiquidGlassDemo\.hvigor_home"
+$env:HVIGOR_USER_HOME = "D:\DSHX\steash\StashSift\native\.hvigor_home"
 $env:JAVA_HOME = "D:\DevEco Studio\jbr"
 $env:PATH = "D:\DevEco Studio\jbr\bin;" + $env:PATH
 
@@ -92,7 +92,7 @@ hdc shell "aa start -a EntryAbility -b com.gtx2090ti.stashgo.app"
 ## 3. 目录结构
 
 ```
-LiquidGlassDemo/
+native/
 ├── AppScope/
 │   ├── app.json5                     # 包名、版本、应用图标
 │   └── resources/base/media/app_icon.png
