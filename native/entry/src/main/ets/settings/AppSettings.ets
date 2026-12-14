@@ -313,4 +313,29 @@ export class AppSettings {
       this.storageAvailable = false
     }
   }
+
+  /** 读取任意字符串配置（搜索历史、发布记录缓存等） */
+  async getString(key: string, def: string): Promise<string> {
+    if (this.prefs === null) {
+      return def
+    }
+    try {
+      const v: preferences.ValueType = await this.prefs.get(key, def)
+      return typeof v === 'string' ? v as string : def
+    } catch (e) {
+      return def
+    }
+  }
+
+  /** 写入任意字符串配置 */
+  async setString(key: string, value: string): Promise<void> {
+    if (!this.storageAvailable || this.prefs === null) {
+      return
+    }
+    try {
+      await this.prefs.put(key, value)
+      await this.prefs.flush()
+    } catch (e) {
+    }
+  }
 }

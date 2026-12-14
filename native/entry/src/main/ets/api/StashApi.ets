@@ -2775,6 +2775,155 @@ export class StashApi {
     const vars: string = '{"pid":' + JSON.stringify(pluginId) + ',"t":' + JSON.stringify(taskName) + '}'
     return await this.query(gq, vars, 300000)
   }
+
+  /* ---------------- 批量编辑 / 删除 / 导出 ---------------- */
+
+  /** 把 id 数组转成 JSON 字面量 */
+  private idsLiteral(ids: string[]): string {
+    let arr: string = '['
+    for (let i = 0; i < ids.length; i++) {
+      if (i > 0) {
+        arr = arr + ','
+      }
+      arr = arr + JSON.stringify(ids[i])
+    }
+    return arr + ']'
+  }
+
+  /** 批量收藏/评分：favorite -1 不改、0 取消、1 收藏；rating100 < 0 不改、0 清除 */
+  private async bulkFavoriteRating(gq: string, key: string, ids: string[],
+    favorite: number, rating100: number): Promise<boolean> {
+    if (ids.length === 0) {
+      return false
+    }
+    let input: string = '{"ids":' + this.idsLiteral(ids)
+    if (favorite >= 0) {
+      input = input + ',"favorite":' + (favorite > 0 ? 'true' : 'false')
+    }
+    if (rating100 >= 0) {
+      input = input + ',"rating100":' + rating100.toString()
+    }
+    input = input + '}'
+    return this.mutationOk(await this.query(gq, '{"i":' + input + '}', 60000), key)
+  }
+
+  /** 批量更新演员 */
+  async bulkUpdatePerformers(ids: string[], favorite: number, rating100: number): Promise<boolean> {
+    return this.bulkFavoriteRating(
+      'mutation B($i: BulkPerformerUpdateInput!) { bulkPerformerUpdate(input: $i) { id } }',
+      'bulkPerformerUpdate', ids, favorite, rating100)
+  }
+
+  /** 批量更新工作室 */
+  async bulkUpdateStudios(ids: string[], favorite: number, rating100: number): Promise<boolean> {
+    return this.bulkFavoriteRating(
+      'mutation B($i: BulkStudioUpdateInput!) { bulkStudioUpdate(input: $i) { id } }',
+      'bulkStudioUpdate', ids, favorite, rating100)
+  }
+
+  /** 批量更新标签 */
+  async bulkUpdateTags(ids: string[], favorite: number, rating100: number): Promise<boolean> {
+    return this.bulkFavoriteRating(
+      'mutation B($i: BulkTagUpdateInput!) { bulkTagUpdate(input: $i) { id } }',
+      'bulkTagUpdate', ids, favorite, rating100)
+  }
+
+  /** 批量更新合集 */
+  async bulkUpdateGroups(ids: string[], favorite: number, rating100: number): Promise<boolean> {
+    return this.bulkFavoriteRating(
+      'mutation B($i: BulkGroupUpdateInput!) { bulkGroupUpdate(input: $i) { id } }',
+      'bulkGroupUpdate', ids, favorite, rating100)
+  }
+
+  /** 批量删除演员 */
+  async destroyPerformers(ids: string[]): Promise<boolean> {
+    if (ids.length === 0) {
+      return false
+    }
+    const gq: string = 'mutation D($i: PerformersDestroyInput!) { performersDestroy(input: $i) }'
+    return this.mutationOk(await this.query(gq, '{"i":{"ids":' + this.idsLiteral(ids) + '}}', 120000),
+      'performersDestroy')
+  }
+
+  /** 批量删除工作室 */
+  async destroyStudios(ids: string[]): Promise<boolean> {
+    if (ids.length === 0) {
+      return false
+    }
+    const gq: string = 'mutation D($i: StudiosDestroyInput!) { studiosDestroy(input: $i) }'
+    return this.mutationOk(await this.query(gq, '{"i":{"ids":' + this.idsLiteral(ids) + '}}', 120000),
+      'studiosDestroy')
+  }
+
+  /** 批量删除标签 */
+  async destroyTags(ids: string[]): Promise<boolean> {
+    if (ids.length === 0) {
+      return false
+    }
+    const gq: string = 'mutation D($i: TagsDestroyInput!) { tagsDestroy(input: $i) }'
+    return this.mutationOk(await this.query(gq, '{"i":{"ids":' + this.idsLiteral(ids) + '}}', 120000),
+      'tagsDestroy')
+  }
+
+  /** 批量删除合集 */
+  async destroyGroups(ids: string[]): Promise<boolean> {
+    if (ids.length === 0) {
+      return false
+    }
+    const gq: string = 'mutation D($i: GroupsDestroyInput!) { groupsDestroy(input: $i) }'
+    return this.mutationOk(await this.query(gq, '{"i":{"ids":' + this.idsLiteral(ids) + '}}', 120000),
+      'groupsDestroy')
+  }
+
+  /**
+   * 导出对象：types 为 SCENE / PERFORMER / STUDIO / TAG / GROUP / GALLERY / IMAGE；
+   * ids 非空时只导出这些 id（作用于第一个类型）。返回服务端给出的文件路径或 URL。
+   */
+  async exportObjects(types: string[], ids: string[], includeDependencies: boolean): Promise<string> {
+    if (types.length === 0) {
+      return ''
+    }
+    let objs: string = '['
+    for (let i = 0; i < types.length; i++) {
+      if (i > 0) {
+        objs = objs + ','
+      }
+      let obj: string = '{"type":' + JSON.stringify(types[i])
+      if (i === 0 && ids.length > 0) {
+        obj = obj + ',"ids":' + this.idsLiteral(ids)
+      }
+      obj = obj + '}'
+      objs = objs + obj
+    }
+    objs = objs + ']'
+    const input: string = '{"objects":' + objs +
+      ',"includeDependencies":' + (includeDependencies ? 'true' : 'false') + '}'
+    const gq: string = 'mutation E($i: ExportObjectsInput!) { exportObjects(input: $i) }'
+    let text: string = ''
+    try {
+      text = await this.query(gq, '{"i":' + input + '}', 600000)
+    } catch (e) {
+      // 字段名兼容：部分版本 schema 用 snake_case
+      const input2: string = '{"objects":' + objs +
+        ',"include_dependencies":' + (includeDependencies ? 'true' : 'false') + '}'
+      text = await this.query(gq, '{"i":' + input2 + '}', 600000)
+    }
+    const env = JSON.parse(text) as Record<string, Object>
+    const errs = env['errors']
+    if (errs !== undefined && errs !== null) {
+      const arr = errs as Record<string, Object>[]
+      if (arr.length > 0) {
+        const mv = arr[0]['message']
+        throw new ApiException(mv === undefined || mv === null ? '导出失败' : mv as string)
+      }
+    }
+    const data = env['data']
+    if (data === undefined || data === null) {
+      return ''
+    }
+    const v = (data as Record<string, Object>)['exportObjects']
+    return v === undefined || v === null ? '' : v as string
+  }
 }
 
 /* ==================== 去重 / 合并 / 详情 / 插件 的响应外壳 ==================== */

@@ -451,10 +451,14 @@ struct SettingsPage {
               'pages/ScraperStorePage', true)
             this.funcRow($r('sys.symbol.gearshape'), L10n.translate('插件'), L10n.translate('管理 Stash 插件与插件任务'),
               'pages/PluginsPage', true)
+            this.funcRow($r('sys.symbol.doc_text'), L10n.translate('数据导出'), L10n.translate('导出服务端对象并保存到手机'),
+              'pages/DataExportPage', true)
             this.funcRow($r('sys.symbol.doc_text'), L10n.translate('网络日志'), L10n.translate('查看 GraphQL 请求记录'),
               'pages/NetLogPage', true)
             this.funcRow($r('sys.symbol.info_circle'), L10n.translate('网络诊断'), L10n.translate('连接 / 延迟 / 请求统计'),
-              'pages/DiagnosticsPage', false)
+              'pages/DiagnosticsPage', true)
+            this.funcRow($r('sys.symbol.info_circle'), L10n.translate('版本发布'), L10n.translate('查看 GitHub 更新日志与下载链接'),
+              'pages/ReleasesPage', false)
           }
           .width('100%')
           .backgroundColor(this.theme.cardBg)

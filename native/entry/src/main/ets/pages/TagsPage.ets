@@ -3,6 +3,7 @@
  *
  * v1.0.7：顶栏下方加「新建标签」入口（createTag），成功后刷新列表并提示。
  */
+import { common } from '@kit.AbilityKit'
 import { router, promptAction } from '@kit.ArkUI'
 import { StashApi } from '../api/StashApi'
 import { AppSettings } from '../settings/AppSettings'
@@ -20,6 +21,10 @@ import { RADIUS_CHIP, PAD_PAGE, GAP_S } from '../common/Responsive'
 import { bumpScenes, scenesVersion } from '../common/DataVersion'
 import { PickItem, PickCache } from '../common/OptionCache'
 import { Pressable } from '../components/Pressable'
+import { BatchSelectBar, BatchAction } from '../components/BatchSelectBar'
+import { BatchEditSheet } from '../components/BatchEditSheet'
+import { PickerSheet, PickerItem } from '../components/PickerSheet'
+import { Exporter, ExportSaveResult } from '../common/Exporter'
 
 @Entry
 @Component
@@ -51,10 +56,33 @@ struct TagsPage {
   /** 在途期间又收到普通刷新请求（版本变化 / 下拉 / 重试） */
   private refreshQueued: boolean = false
   @State theme: GlassTheme = currentGlassTheme()
+  @State selectMode: boolean = false
+  @State selected: string[] = []
+  @State panel: string = ''
+  @State busy: boolean = false
+  @State pickItems: PickerItem[] = []
   @State bd: GlassBackdrop = currentBackdrop()
   @StorageProp('langVersion') langVersion: number = 0
 
+  /** 从全局搜索「查看全部」进入时带 keyword */
+  private applyRouteKeyword(): void {
+    const raw: Record<string, Object> | undefined = router.getParams() as Record<string, Object> | undefined
+    if (raw === undefined) {
+      return
+    }
+    const v: Object | undefined = raw['keyword']
+    if (v === undefined || v === null) {
+      return
+    }
+    const kw: string = v as string
+    if (kw.length > 0) {
+      this.keyword = kw
+      this.searchMode = true
+    }
+  }
+
   aboutToAppear(): void {
+    this.applyRouteKeyword();
     this.lastVersion = scenesVersion()
     // 先把上一次成功拉到的数据灌进来秒开，再走统一刷新入口：
     // 新鲜就跳过网络，过期就后台静默刷新。
@@ -357,7 +385,186 @@ struct TagsPage {
     this.loading = false
     return ok
   }
+  private isSelected(id: string): boolean {
+    return this.selected.includes(id)
+  }
+
+  private toggleSelect(id: string): void {
+    const next: string[] = []
+    let removed: boolean = false
+    for (let i = 0; i < this.selected.length; i++) {
+      if (this.selected[i] === id) {
+        removed = true
+      } else {
+        next.push(this.selected[i])
+      }
+    }
+    if (!removed) {
+      next.push(id)
+    }
+    this.selected = next
+  }
+
+  private startSelect(id: string): void {
+    if (id.length === 0) {
+      return
+    }
+    this.selectMode = true
+    if (!this.isSelected(id)) {
+      this.toggleSelect(id)
+    }
+  }
+
+  private exitSelect(): void {
+    this.selectMode = false
+    this.selected = []
+    this.panel = ''
+  }
+
+  private batchActions(): BatchAction[] {
+    const all: boolean = this.items.length > 0 && this.selected.length >= this.items.length
+    return [
+      new BatchAction('all', all ? '取消全选' : '全选', this.items.length > 0),
+      new BatchAction('edit', '编辑', this.selected.length > 0),
+      new BatchAction('merge', '合并', this.selected.length >= 2),
+      new BatchAction('export', '导出', this.selected.length > 0),
+      new BatchAction('delete', '删除', this.selected.length > 0),
+      new BatchAction('exit', '退出多选', true)
+    ]
+  }
+
+  private onBatchAction(key: string): void {
+    if (key === 'exit') {
+      this.exitSelect()
+    } else if (key === 'all') {
+      const all: boolean = this.items.length > 0 && this.selected.length >= this.items.length
+      if (all) {
+        this.selected = []
+      } else {
+        const ids: string[] = []
+        for (let i = 0; i < this.items.length; i++) {
+          ids.push(this.items[i].id)
+        }
+        this.selected = ids
+      }
+    } else if (key === 'edit') {
+      this.panel = 'edit'
+    } else if (key === 'merge') {
+      this.openMerge()
+    } else if (key === 'export') {
+      this.exportSelected()
+    } else if (key === 'delete') {
+      this.panel = 'delete'
+    }
+  }
+
+  private async applyEdit(favorite: number, rating100: number): Promise<void> {
+    if (this.selected.length === 0) {
+      return
+    }
+    this.busy = true
+    try {
+      const api = new StashApi(AppSettings.instance.baseUrl, AppSettings.instance.apiKey)
+      await api.bulkUpdateTags(this.selected, favorite, -1)
+      promptAction.showToast({ message: '已更新 ' + this.selected.length.toString() + ' 项' })
+      this.exitSelect()
+      this.reloadWithSort()
+    } catch (e) {
+      promptAction.showToast({ message: '更新失败：' + (e as Error).message })
+    }
+    this.busy = false
+  }
+
+  private async doDelete(): Promise<void> {
+    if (this.selected.length === 0) {
+      return
+    }
+    this.busy = true
+    try {
+      const api = new StashApi(AppSettings.instance.baseUrl, AppSettings.instance.apiKey)
+      await api.destroyTags(this.selected)
+      promptAction.showToast({ message: '已删除 ' + this.selected.length.toString() + ' 项' })
+      this.exitSelect()
+      this.reloadWithSort()
+    } catch (e) {
+      promptAction.showToast({ message: '删除失败：' + (e as Error).message })
+    }
+    this.busy = false
+  }
+
+  private async exportSelected(): Promise<void> {
+    if (this.selected.length === 0) {
+      return
+    }
+    try {
+      const api = new StashApi(AppSettings.instance.baseUrl, AppSettings.instance.apiKey)
+      const result: string = await api.exportObjects(['TAG'], this.selected, true)
+      if (result.length === 0) {
+        throw new Error('服务端没有返回导出文件')
+      }
+      const url: string = Exporter.resolveUrl(AppSettings.instance.baseUrl, result)
+      const ctx = getContext(this) as common.UIAbilityContext
+      const saved: ExportSaveResult = await Exporter.downloadAndSave(ctx, url,
+        'stashsift-tags-' + Date.now().toString() + '.zip')
+      promptAction.showToast({
+        message: saved.ok ? '已保存到：' + saved.path : ('保存失败：' + saved.message)
+      })
+    } catch (e) {
+      promptAction.showToast({ message: '导出失败：' + (e as Error).message })
+    }
+  }
+
+  private async openMerge(): Promise<void> {
+    this.panel = 'merge'
+    this.pickItems = []
+    try {
+      const api = new StashApi(AppSettings.instance.baseUrl, AppSettings.instance.apiKey)
+      const raw: TagDto[] = await api.findTags(1, 100, 'name', 'ASC', '')
+      const items: PickerItem[] = []
+      for (let i = 0; i < raw.length; i++) {
+        const d: TagDto = raw[i]
+        const id: string = d.id === undefined || d.id === null ? '' : d.id
+        if (id.length === 0 || this.isSelected(id)) {
+          continue
+        }
+        const name: string = d.name === undefined || d.name === null ? '' : d.name
+        const cnt: number = d.scene_count === undefined || d.scene_count === null ? 0 : d.scene_count
+        items.push(new PickerItem(id, name, cnt.toString() + ' 部'))
+      }
+      this.pickItems = items
+    } catch (e) {
+      promptAction.showToast({ message: '加载候选失败：' + (e as Error).message })
+      this.panel = ''
+    }
+  }
+
+  private async applyMerge(targetId: string): Promise<void> {
+    const sources: string[] = []
+    for (let i = 0; i < this.selected.length; i++) {
+      if (this.selected[i] !== targetId) {
+        sources.push(this.selected[i])
+      }
+    }
+    if (sources.length === 0) {
+      promptAction.showToast({ message: '请选择另一个目标' })
+      return
+    }
+    this.busy = true
+    try {
+      const api = new StashApi(AppSettings.instance.baseUrl, AppSettings.instance.apiKey)
+      await api.mergeTags(sources, targetId)
+      promptAction.showToast({ message: '已合并 ' + sources.length.toString() + ' 项' })
+      this.exitSelect()
+      this.reloadWithSort()
+    } catch (e) {
+      promptAction.showToast({ message: '合并失败：' + (e as Error).message })
+    }
+    this.busy = false
+  }
+
+
   build() {
+    Stack({ alignContent: Alignment.Bottom }) {
     Column() {
       // 语言切换广播：读取 langVersion 让本页在切语言时重建
       Text(this.langVersion >= 0 ? '' : '').fontSize(0).height(0).width(0)
@@ -471,13 +678,27 @@ struct TagsPage {
           ListItem() {
             Pressable({
               onTap: () => {
+                if (this.selectMode) {
+                  this.toggleSelect(item.id)
+                  return
+                }
                 router.pushUrl({ url: 'pages/TagDetailPage', params: { 'id': item.id } })
               },
+              onLongPress: () => {
+                this.startSelect(item.id)
+              },
+              longPressEnabled: true,
               pressScale: 0.96,
               pressOpacity: 0.8
             }) {
               GlassCard({ style: GlassStyle.ULTRA_THIN, title: item.name, theme: this.theme }) {
                 Row() {
+                  if (this.selectMode) {
+                    SymbolGlyph(this.isSelected(item.id) ? $r('sys.symbol.checkmark_circle_fill') : $r('sys.symbol.circle'))
+                      .fontSize(18)
+                      .fontColor([this.isSelected(item.id) ? this.theme.brandColor : this.theme.textSecondary])
+                      .margin({ right: 8 })
+                  }
                   Text(item.scene_count.toString() + ' 部短片')
                     .fontSize(12)
                     .fontColor(this.theme.textSecondary)
@@ -525,6 +746,20 @@ struct TagsPage {
       .onRefreshing(() => {
         this.pullRefresh()
       })
+      if (this.selectMode) {
+        Column() {
+          BatchSelectBar({
+            actions: this.batchActions(),
+            count: this.selected.length,
+            theme: this.theme,
+            onAction: (key: string) => {
+              this.onBatchAction(key)
+            }
+          })
+        }
+        .width('100%')
+        .padding({ left: PAD_PAGE, right: PAD_PAGE, bottom: 10 })
+      }
     }
     .width('100%')
     .height('100%')
@@ -533,5 +768,92 @@ struct TagsPage {
       colors: [[this.bd.top, 0.0], [this.bd.mid, 0.5], [this.bd.bottom, 1.0]]
     })
     .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
+
+    if (this.panel === 'edit') {
+      BatchEditSheet({
+        count: this.selected.length,
+        theme: this.theme,
+        busy: this.busy,
+        allowRating: false,
+        onClose: () => {
+          this.panel = ''
+        },
+        onApply: (favorite: number, rating100: number) => {
+          this.applyEdit(favorite, rating100)
+        }
+      })
+    }
+    if (this.panel === 'merge') {
+      Column() {
+        PickerSheet({
+          title: '合并到',
+          items: this.pickItems,
+          theme: this.theme,
+          confirming: this.busy,
+          onClose: () => {
+            this.panel = ''
+          },
+          onConfirm: (id: string) => {
+            this.applyMerge(id)
+          }
+        })
+      }
+      .width('100%')
+      .height('100%')
+      .backgroundColor('#66000000')
+      .justifyContent(FlexAlign.End)
+    }
+    if (this.panel === 'delete') {
+      Column() {
+        Column() {
+          Text('删除 ' + this.selected.length.toString() + ' 项')
+            .fontSize(16)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.theme.textPrimary)
+          Text('删除后不可撤销，确认继续？')
+            .fontSize(12)
+            .fontColor(this.theme.textSecondary)
+            .margin({ top: 8 })
+          Row() {
+            Button('取消')
+              .height(36)
+              .fontSize(13)
+              .backgroundColor(this.theme.chipBg)
+              .fontColor(this.theme.textPrimary)
+              .borderRadius(RADIUS_CHIP)
+              .layoutWeight(1)
+              .onClick(() => {
+                this.panel = ''
+              })
+            Button(this.busy ? '删除中…' : '删除')
+              .height(36)
+              .fontSize(13)
+              .backgroundColor('#FFE84026')
+              .fontColor(Color.White)
+              .borderRadius(RADIUS_CHIP)
+              .layoutWeight(1)
+              .margin({ left: 10 })
+              .enabled(!this.busy)
+              .onClick(() => {
+                this.doDelete()
+              })
+          }
+          .width('100%')
+          .margin({ top: 16 })
+        }
+        .width('86%')
+        .padding(20)
+        .backgroundColor(this.theme.cardBg)
+        .borderRadius(16)
+        .shadow({ radius: 24, color: this.theme.cardShadow })
+      }
+      .width('100%')
+      .height('100%')
+      .backgroundColor('#66000000')
+      .justifyContent(FlexAlign.Center)
+    }
+    }
+    .width('100%')
+    .height('100%')
   }
 }

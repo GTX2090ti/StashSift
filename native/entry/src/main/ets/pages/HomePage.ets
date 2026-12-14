@@ -465,7 +465,11 @@ struct HomePage {
           ? AppSettings.instance.profileName
           : '鸿蒙原生 · 液态玻璃',
         theme: this.theme,
-        style: GlassStyle.REGULAR
+        style: GlassStyle.REGULAR,
+        showGlobalSearch: true,
+        onGlobalSearchTap: () => {
+          router.pushUrl({ url: 'pages/SearchPage' })
+        }
       })
 
       // 后台静默刷新：有旧数据时只在导航栏下方显示一条细进度条，不整页 Loading

@@ -20,6 +20,9 @@ export struct GlassNavBar {
   /** 搜索是否已展开（展开时图标变成关闭） */
   @Prop searchActive: boolean = false
   onSearchTap: () => void = () => {}
+  /** 是否显示「全局搜索」图标（打开跨实体搜索页） */
+  @Prop showGlobalSearch: boolean = false
+  onGlobalSearchTap: () => void = () => {}
   /** 后台任务数（>0 时顶栏显示任务按钮） */
   @Prop taskCount: number = 0
   onTaskTap: () => void = () => {}
@@ -68,6 +71,19 @@ export struct GlassNavBar {
               .margin({ left: 2 })
           }
           .padding({ left: 8, right: 8, top: 6, bottom: 6 })
+        }
+      }
+      if (this.showGlobalSearch) {
+        Pressable({
+          onTap: () => {
+            this.onGlobalSearchTap()
+          },
+          haptic: true
+        }) {
+          SymbolGlyph($r('sys.symbol.magnifyingglass'))
+            .fontSize(19)
+            .fontColor([this.theme.textPrimary])
+            .padding({ left: 10, right: 0, top: 6, bottom: 6 })
         }
       }
       if (this.showSearch) {

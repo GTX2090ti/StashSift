@@ -30,6 +30,9 @@
     "pages/ScrapeHubPage",
     "pages/FantiaPage",
     "pages/ScraperStorePage",
-    "pages/IdentifyPage"
+    "pages/IdentifyPage",
+    "pages/SearchPage",
+    "pages/DataExportPage",
+    "pages/ReleasesPage"
   ]
 }

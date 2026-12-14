@@ -24,6 +24,11 @@ export struct Pressable {
   }
   /** 点击是否轻震一下（默认关；操作类按钮才开） */
   haptic: boolean = false
+  /** 是否启用长按（长按后松手不再触发 onTap） */
+  longPressEnabled: boolean = false
+  /** 长按回调 */
+  onLongPress: () => void = () => {}
+  private longPressFired: boolean = false
   /** 按下时缩放（默认 0.92） */
   pressScale: number = 0.92
   /** 按下时不透明度（默认 0.7） */
@@ -59,7 +64,20 @@ export struct Pressable {
         }
       }
     })
+    .gesture(
+      LongPressGesture({ repeat: false, duration: 400 })
+        .onAction(() => {
+          if (this.longPressEnabled) {
+            this.longPressFired = true
+            this.onLongPress()
+          }
+        })
+    )
     .onClick(() => {
+      if (this.longPressFired) {
+        this.longPressFired = false
+        return
+      }
       this.onTap()
     })
   }

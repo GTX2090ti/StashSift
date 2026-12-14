@@ -97,7 +97,25 @@ struct SceneListPage {
     new SortOption('时长', 'duration', 'DESC')
   ]
 
+  /** 从全局搜索「查看全部」进入时带 keyword */
+  private applyRouteKeyword(): void {
+    const raw: Record<string, Object> | undefined = router.getParams() as Record<string, Object> | undefined
+    if (raw === undefined) {
+      return
+    }
+    const v: Object | undefined = raw['keyword']
+    if (v === undefined || v === null) {
+      return
+    }
+    const kw: string = v as string
+    if (kw.length > 0) {
+      this.keyword = kw
+      this.searchMode = true
+    }
+  }
+
   aboutToAppear(): void {
+    this.applyRouteKeyword();
     this.lastFilterVersion = this.filterVersion
     // 先把上一次成功拉到的数据灌进来秒开，再走统一刷新入口：
     // 新鲜就跳过网络，过期就后台静默刷新。
