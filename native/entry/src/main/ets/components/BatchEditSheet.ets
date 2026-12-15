@@ -1,7 +1,8 @@
 /**
- * StashSift — 批量编辑面板（收藏 / 评分）
+ * StashSift — 批量编辑面板（收藏 / 评分 / 整理状态）
  *
- * favorite: -1 不改、0 取消收藏、1 收藏；rating100: -1 不改、0 清除、20~100 评分。
+ * favorite: -1 不改、0 取消收藏、1 收藏；rating100: -1 不改、0 清除、20~100 评分；
+ * organized: -1 不改、0 标记未整理、1 标记已整理。
  */
 import { GlassTheme, currentGlassTheme } from '../common/GlassUtils'
 import { Pressable } from './Pressable'
@@ -17,10 +18,15 @@ export struct BatchEditSheet {
   @Prop allowFavorite: boolean = true
   /** 是否提供评分项（标签暂不支持评分） */
   @Prop allowRating: boolean = true
+  /** 是否提供整理状态项（只有短片支持） */
+  @Prop allowOrganized: boolean = false
   onClose: () => void = () => {}
   onApply: (favorite: number, rating100: number) => void = () => {}
+  /** 整理状态单独回调：只有 allowOrganized 且真的选了才触发 */
+  onApplyOrganized: (organized: number) => void = () => {}
   @State favorite: number = -1
   @State rating100: number = -1
+  @State organized: number = -1
 
   @Builder
   choiceChip(label: string, active: boolean, onTap: () => void) {
@@ -114,6 +120,26 @@ export struct BatchEditSheet {
           }
           .width('100%')
           }
+
+          if (this.allowOrganized) {
+            Text('整理状态')
+              .fontSize(12)
+              .fontColor(this.theme.textSecondary)
+              .width('100%')
+              .margin({ top: 10, bottom: 6 })
+            Flex({ wrap: FlexWrap.Wrap }) {
+              this.choiceChip('不改动', this.organized === -1, () => {
+                this.organized = -1
+              })
+              this.choiceChip('标记已整理', this.organized === 1, () => {
+                this.organized = 1
+              })
+              this.choiceChip('标记未整理', this.organized === 0, () => {
+                this.organized = 0
+              })
+            }
+            .width('100%')
+          }
         }
         .width('100%')
         .padding({ left: PAD_PAGE, right: PAD_PAGE })
@@ -122,7 +148,8 @@ export struct BatchEditSheet {
       .scrollBar(BarState.Off)
 
       Row() {
-        Text(this.favorite === -1 && this.rating100 === -1 ? '未选择改动' : '将应用到选中项')
+        Text(this.favorite === -1 && this.rating100 === -1 && this.organized === -1
+          ? '未选择改动' : '将应用到选中项')
           .fontSize(12)
           .fontColor(this.theme.textSecondary)
           .layoutWeight(1)
@@ -143,10 +170,15 @@ export struct BatchEditSheet {
           .fontColor(Color.White)
           .borderRadius(RADIUS_CHIP)
           .margin({ left: 8 })
-          .enabled(!this.busy && (this.favorite >= 0 || this.rating100 >= 0))
+          .enabled(!this.busy && (this.favorite >= 0 || this.rating100 >= 0 || this.organized >= 0))
           .onClick(() => {
             tapFeedback()
-            this.onApply(this.favorite, this.rating100)
+            if (this.favorite >= 0 || this.rating100 >= 0) {
+              this.onApply(this.favorite, this.rating100)
+            }
+            if (this.organized >= 0) {
+              this.onApplyOrganized(this.organized)
+            }
           })
       }
       .width('100%')

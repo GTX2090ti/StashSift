@@ -2,13 +2,16 @@
  * StashSift — 短片列表（对齐原版 UI：工具行 + 搜索行 + 双列封面网格）
  */
 import { router } from '@kit.ArkUI'
+import { common } from '@kit.AbilityKit'
 import { StashApi } from '../api/StashApi'
 import { AppSettings } from '../settings/AppSettings'
 import { Scene, SceneDto, SceneFile } from '../models/Models'
 import { AuthImage } from '../components/AuthImage'
 import { GlassNavBar } from '../components/GlassNavBar'
 import { GlassDock } from '../components/GlassDock'
-import { GlassStyle, GlassTheme, GLASS_THEME_LIGHT, GLASS_THEME_DARK, GlassBackdrop, currentGlassTheme, currentBackdrop, buildMaterial } from '../common/GlassUtils'
+import { BatchEditSheet } from '../components/BatchEditSheet'
+import { Exporter, ExportSaveResult } from '../common/Exporter'
+import { GlassStyle, GlassTheme, GLASS_THEME_LIGHT, GLASS_THEME_DARK, GlassBackdrop, currentGlassTheme, currentBackdrop, buildMaterial, HMS_ERROR } from '../common/GlassUtils'
 import { L10n } from '../settings/L10n'
 import { bumpScenes, scenesVersion } from '../common/DataVersion'
 import { SceneFilterState } from '../models/SceneFilter'
@@ -63,6 +66,16 @@ struct SceneListPage {
   @StorageProp('batchActive') batchActive: number = 0
   @StorageProp('batchVersion') batchVersion: number = 0
   @State panel: string = ''
+  /** 批量编辑面板：'rate' 评分 / 'organize' 整理状态 */
+  @State editMode: string = ''
+  /** 批量删除确认浮层 */
+  @State deleteOpen: boolean = false
+  /** 删除时是否连磁盘文件一起删（默认关闭） */
+  @State deleteFiles: boolean = false
+  /** 删文件时必须手输的确认词 */
+  @State typedConfirm: string = ''
+  /** 删除失败原因（显示在确认浮层里，避免被遮罩挡住看不到） */
+  @State deleteError: string = ''
   @State optItems: BatchOption[] = []
   @State optPicked: string[] = []
   @State optLoading: boolean = false
@@ -986,6 +999,132 @@ private sortMenu(): MenuElement[] {
     // bumpScenes() 已让本页 sceneVersion 失配并触发一次静默刷新，这里不再 reload（避免重复拉两次）
   }
 
+  /** 批量评分：organized 传 null = 不改，避免把整理状态覆盖成 false */
+  private async applyBatchRating(rating100: number): Promise<void> {
+    if (rating100 < 0 || this.selected.length === 0 || this.busy) {
+      return
+    }
+    const ids: string[] = this.selected.slice()
+    this.busy = true
+    let done: boolean = false
+    try {
+      const api = new StashApi(AppSettings.instance.baseUrl, AppSettings.instance.apiKey)
+      done = await api.bulkUpdateScenes(ids, null, rating100)
+      this.toast = done
+        ? ('已设置评分：' + ids.length.toString() + ' 条')
+        : '操作失败：服务端没有返回结果'
+    } catch (e) {
+      this.toast = '设置评分失败：' + (e as Error).message
+    }
+    this.busy = false
+    this.editMode = ''
+    if (done) {
+      bumpScenes()
+      this.selectMode = false
+      this.selected = []
+    }
+  }
+
+  /** 批量整理状态：rating100 传 -1 = 不改评分 */
+  private async applyBatchOrganized(organized: number): Promise<void> {
+    if (organized < 0 || this.selected.length === 0 || this.busy) {
+      return
+    }
+    const ids: string[] = this.selected.slice()
+    const target: boolean = organized === 1
+    this.busy = true
+    let done: boolean = false
+    try {
+      const api = new StashApi(AppSettings.instance.baseUrl, AppSettings.instance.apiKey)
+      done = await api.bulkUpdateScenes(ids, target, -1)
+      this.toast = done
+        ? ((target ? '已标记整理：' : '已取消整理：') + ids.length.toString() + ' 条')
+        : '操作失败：服务端没有返回结果'
+    } catch (e) {
+      this.toast = '修改整理状态失败：' + (e as Error).message
+    }
+    this.busy = false
+    this.editMode = ''
+    if (done) {
+      bumpScenes()
+      this.selectMode = false
+      this.selected = []
+    }
+  }
+
+  private openDeleteConfirm(): void {
+    this.deleteFiles = false
+    this.typedConfirm = ''
+    this.deleteError = ''
+    this.deleteOpen = true
+  }
+
+  private closeDeleteConfirm(): void {
+    this.deleteOpen = false
+    this.deleteFiles = false
+    this.typedConfirm = ''
+    this.deleteError = ''
+  }
+
+  private canDelete(): boolean {
+    if (!this.deleteFiles) {
+      return true
+    }
+    return this.typedConfirm.trim() === '删除文件'
+  }
+
+  /** 批量删除：delete_file 由「同时删除磁盘文件」开关决定，默认不动文件 */
+  private async doDeleteSelected(): Promise<void> {
+    if (this.selected.length === 0 || this.busy || !this.canDelete()) {
+      return
+    }
+    const ids: string[] = this.selected.slice()
+    const withFile: boolean = this.deleteFiles
+    this.busy = true
+    let done: boolean = false
+    try {
+      const api = new StashApi(AppSettings.instance.baseUrl, AppSettings.instance.apiKey)
+      done = await api.destroyScenes(ids, withFile)
+      this.toast = done
+        ? ('已删除 ' + ids.length.toString() + ' 条' + (withFile ? '（含磁盘文件）' : '（文件保留）'))
+        : '操作失败：服务端没有返回结果'
+    } catch (e) {
+      this.deleteError = '删除失败：' + (e as Error).message
+      this.toast = this.deleteError
+    }
+    this.busy = false
+    if (done) {
+      this.closeDeleteConfirm()
+      this.selectMode = false
+      this.selected = []
+      bumpScenes()
+    }
+  }
+
+  /** 导出所选短片（与四个列表页同一套 exportObjects + 文件保存流程） */
+  private async exportSelected(): Promise<void> {
+    if (this.selected.length === 0 || this.busy) {
+      return
+    }
+    const ids: string[] = this.selected.slice()
+    this.busy = true
+    try {
+      const api = new StashApi(AppSettings.instance.baseUrl, AppSettings.instance.apiKey)
+      const result: string = await api.exportObjects(['SCENE'], ids, true)
+      if (result.length === 0) {
+        throw new Error('服务端没有返回导出文件')
+      }
+      const url: string = Exporter.resolveUrl(AppSettings.instance.baseUrl, result)
+      const ctx = getContext(this) as common.UIAbilityContext
+      const saved: ExportSaveResult = await Exporter.downloadAndSave(ctx, url,
+        'stashsift-scenes-' + Date.now().toString() + '.zip')
+      this.toast = saved.ok ? ('已保存到：' + saved.path) : ('保存失败：' + saved.message)
+    } catch (e) {
+      this.toast = '导出失败：' + (e as Error).message
+    }
+    this.busy = false
+  }
+
   build() {
     Stack({ alignContent: Alignment.Bottom }) {
       // 语言切换广播：读取 langVersion 让本页在切语言时重建
@@ -1228,6 +1367,8 @@ private sortMenu(): MenuElement[] {
             .fontColor('#FF64BB5C')
             .width('100%')
             .textAlign(TextAlign.Center)
+            .maxLines(2)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
             .padding({ top: 4, bottom: 4 })
         }
 
@@ -1247,6 +1388,12 @@ private sortMenu(): MenuElement[] {
                   this.batchBtn(this.favBtnLabel(), () => {
                     this.batchToggleFav()
                   })
+                  this.batchBtn('评分', () => {
+                    this.editMode = 'rate'
+                  })
+                  this.batchBtn('整理', () => {
+                    this.editMode = 'organize'
+                  })
                   this.batchBtn('标签', () => {
                     this.openPanel('tag')
                   })
@@ -1261,6 +1408,12 @@ private sortMenu(): MenuElement[] {
                   })
                   this.batchBtn('合并', () => {
                     this.openPanel('merge')
+                  })
+                  this.batchBtn('导出', () => {
+                    this.exportSelected()
+                  })
+                  this.batchBtnDanger('删除', () => {
+                    this.openDeleteConfirm()
                   })
                 }
                 .height(44)
@@ -1293,6 +1446,151 @@ private sortMenu(): MenuElement[] {
       if (this.panel.length > 0) {
         this.panelSheet()
       }
+
+      // 批量评分 / 整理状态：复用批量编辑面板（收藏项关掉，短片批量收藏走顶部的收藏按钮）
+      if (this.editMode.length > 0) {
+        Column() {
+          BatchEditSheet({
+            count: this.selected.length,
+            theme: this.theme,
+            busy: this.busy,
+            allowFavorite: false,
+            allowRating: this.editMode === 'rate',
+            allowOrganized: this.editMode === 'organize',
+            onClose: () => {
+              this.editMode = ''
+            },
+            onApply: (favorite: number, rating100: number) => {
+              this.applyBatchRating(rating100)
+            },
+            onApplyOrganized: (organized: number) => {
+              this.applyBatchOrganized(organized)
+            }
+          })
+        }
+        .width('100%')
+        .height('100%')
+        .justifyContent(FlexAlign.End)
+        .backgroundColor('#66000000')
+        .onClick(() => {
+        })
+      }
+
+      // 批量删除确认：默认只删库内记录，勾选删文件后必须手输确认
+      if (this.deleteOpen) {
+        Column() {
+          Column() {
+            Text('删除所选短片')
+              .fontSize(16)
+              .fontWeight(FontWeight.Bold)
+              .fontColor(this.theme.textPrimary)
+              .width('100%')
+
+            Text('将删除 ' + this.selected.length.toString() + ' 条短片记录')
+              .fontSize(12)
+              .fontColor(this.theme.textSecondary)
+              .width('100%')
+              .margin({ top: GAP_S })
+
+            Row() {
+              Column() {
+                Text('同时删除磁盘文件').fontSize(13).fontColor(this.theme.textPrimary)
+                Text('默认只删库内记录，文件留在磁盘上')
+                  .fontSize(10)
+                  .fontColor(this.theme.textSecondary)
+                  .margin({ top: 2 })
+              }
+              .alignItems(HorizontalAlign.Start)
+              .layoutWeight(1)
+
+              Toggle({ type: ToggleType.Switch, isOn: this.deleteFiles })
+                .selectedColor(HMS_ERROR)
+                .onChange((on: boolean) => {
+                  this.deleteFiles = on
+                  this.typedConfirm = ''
+                  this.deleteError = ''
+                })
+            }
+            .width('100%')
+            .margin({ top: GAP_M })
+
+            if (this.deleteFiles) {
+              Text('文件将被永久删除，无法恢复。请输入「删除文件」确认：')
+                .fontSize(11)
+                .fontColor(HMS_ERROR)
+                .width('100%')
+                .margin({ top: GAP_S })
+
+              TextInput({ text: this.typedConfirm, placeholder: '删除文件' })
+                .fontSize(14)
+                .height(40)
+                .width('100%')
+                .backgroundColor(this.theme.chipBg)
+                .fontColor(this.theme.textPrimary)
+                .placeholderColor(this.theme.textSecondary)
+                .borderRadius(RADIUS_CHIP)
+                .padding({ left: 10, right: 10 })
+                .margin({ top: GAP_S })
+                .onChange((v: string) => {
+                  this.typedConfirm = v
+                })
+            }
+
+            if (this.deleteError.length > 0) {
+              Text(this.deleteError)
+                .fontSize(11)
+                .fontColor(HMS_ERROR)
+                .width('100%')
+                .margin({ top: GAP_S })
+            }
+
+            Row() {
+              Button('取消')
+                .layoutWeight(1)
+                .height(40)
+                .fontSize(14)
+                .backgroundColor(this.theme.chipBg)
+                .fontColor(this.theme.textPrimary)
+                .borderRadius(RADIUS_CHIP)
+                .enabled(!this.busy)
+                .onClick(() => {
+                  tapFeedback()
+                  this.closeDeleteConfirm()
+                })
+              Blank().width(GAP_S)
+              Button(this.deleteFiles ? '删除（含文件）' : '删除')
+                .layoutWeight(1)
+                .height(40)
+                .fontSize(14)
+                .backgroundColor(HMS_ERROR)
+                .fontColor(Color.White)
+                .borderRadius(RADIUS_CHIP)
+                .enabled(!this.busy && this.canDelete())
+                .opacity(this.canDelete() ? 1 : 0.4)
+                .onClick(() => {
+                  if (this.canDelete() && !this.busy) {
+                    this.doDeleteSelected()
+                  }
+                })
+            }
+            .width('100%')
+            .margin({ top: GAP_M })
+          }
+          .width('86%')
+          .padding(20)
+          .backgroundColor(this.theme.surfaceBg)
+          .borderRadius(RADIUS_CARD)
+          .border({ width: 1, color: this.theme.cardBorder })
+          .shadow({ radius: 30, color: this.theme.cardShadow })
+        }
+        .width('100%')
+        .height('100%')
+        .justifyContent(FlexAlign.Center)
+        .alignItems(HorizontalAlign.Center)
+        .backgroundColor('#66000000')
+        .onClick(() => {
+        })
+      }
     }
     .width('100%')
     .height('100%')
@@ -1317,6 +1615,22 @@ private sortMenu(): MenuElement[] {
         .textAlign(TextAlign.Center)
     }
   }
+  /** 破坏性动作（删除）用红色文字区分 */
+  @Builder
+  batchBtnDanger(label: string, onTap: () => void) {
+    Pressable({ onTap: onTap, haptic: true }) {
+      Text(label)
+        .fontSize(11)
+        .fontColor(HMS_ERROR)
+        .backgroundColor(this.theme.chipBg)
+        .borderRadius(RADIUS_CHIP)
+        .padding({ left: 10, right: 10, top: 5, bottom: 5 })
+        .margin({ right: 6 })
+        .height(28)
+        .textAlign(TextAlign.Center)
+    }
+  }
+
   @Builder
   panelSheet() {
     Column() {
