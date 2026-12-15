@@ -14,11 +14,17 @@ export class NetSwitch {
 
   /** 探测某个地址是否可用 */
   static async probe(base: string, apiKey: string, timeoutMs: number = 3000): Promise<boolean> {
+    return (await NetSwitch.probeLatency(base, apiKey, timeoutMs)) >= 0
+  }
+
+  /** 探测并返回实测往返毫秒；不可达返回 -1（用于档案列表的延迟徽标） */
+  static async probeLatency(base: string, apiKey: string, timeoutMs: number = 3000): Promise<number> {
     const url: string = base.length > 0 ? base : ''
     if (url.length === 0) {
-      return false
+      return -1
     }
     const client = http.createHttp()
+    const started: number = Date.now()
     try {
       const body: string = '{"query":"query { version { version } }"}'
       const remoteValidation: http.RemoteValidation = AppSettings.instance.verifyTls ? 'system' : 'skip'
@@ -35,9 +41,12 @@ export class NetSwitch {
         remoteValidation: remoteValidation
       })
       const code: number = resp.responseCode
-      return code >= 200 && code < 500
+      if (code < 200 || code >= 500) {
+        return -1
+      }
+      return Date.now() - started
     } catch (e) {
-      return false
+      return -1
     } finally {
       client.destroy()
     }
@@ -46,6 +55,11 @@ export class NetSwitch {
   /** 依据可达性选择内外网 */
   static async autoPick(force: boolean = false): Promise<AddrSlot> {
     const s: AppSettings = AppSettings.instance
+    // 手动锁定时不探测、不改地址（请求失败的重试也不能绕过锁）
+    if (s.networkMode === 'lan' || s.networkMode === 'wan') {
+      s.setSlot(s.networkMode === 'wan' ? AddrSlot.WAN : AddrSlot.LAN)
+      return s.activeSlot
+    }
     const now: number = Date.now()
     // 10 秒内不重复探测，避免频繁抖动
     if (!force && now - NetSwitch.lastPick < 10000) {

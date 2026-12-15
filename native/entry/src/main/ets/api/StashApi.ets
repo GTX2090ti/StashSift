@@ -8,6 +8,7 @@ import { AppSettings } from '../settings/AppSettings'
 import { NetSwitch } from '../common/NetSwitch'
 import { PackageDto, SceneGroupRow, PerformerDto, StudioDto, TagDto, GroupDto, PluginTaskDto, SceneDto, JobDto, StatsDto, ScraperDto, ScrapedSceneDto, ScrapedPerformerDto, PluginDto, FolderOption, PerformerUpdate, TagUpdate, StudioUpdate, GroupUpdate, StashBoxSource, IdentifySource } from '../models/Models'
 import { SceneHealthDef, sceneHealthFilterJson } from '../models/SceneHealth'
+import { CacheRegistry } from '../common/CacheRegistry'
 
 export class ApiException extends Error {
   constructor(message: string) {
@@ -971,6 +972,14 @@ export class StashApi {
   /** 上一次 setSceneFavorite / setScenesFavorite 是否自动创建了 FAVORITE 标签 */
   favoriteTagWasCreated(): boolean {
     return StashApi.favTagJustCreated
+  }
+
+  /** 切换服务器档案 / 改服务器配置时清掉跨服务器的静态缓存 */
+  static clearServerCaches(): void {
+    StashApi.idCache.clear()
+    StashApi.favTagId = ''
+    StashApi.favTagBaseUrl = ''
+    StashApi.favTagJustCreated = false
   }
 
   /** 收藏标签状态（只读查询，不新建） */
@@ -3117,3 +3126,8 @@ interface StudioEnvelope {
 interface FindStudioData {
   findStudio?: StudioDto | null
 }
+
+// 档案切换时 AppSettings 通过 CacheRegistry 统一清理，避免 AppSettings 反向 import 本文件
+CacheRegistry.register((): void => {
+  StashApi.clearServerCaches()
+})

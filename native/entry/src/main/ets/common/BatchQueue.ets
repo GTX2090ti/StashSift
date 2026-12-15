@@ -7,6 +7,7 @@
 import { StashApi } from '../api/StashApi'
 import { AppSettings } from '../settings/AppSettings'
 import { bumpScenes } from './DataVersion'
+import { CacheRegistry } from './CacheRegistry'
 
 export class BatchJob {
   id: string = ''
@@ -110,6 +111,21 @@ export class BatchQueue {
     }
   }
 
+  /** 切换（或改配置）服务器档案：立刻停掉所有任务，避免拿旧 id 写新服务器 */
+  abortAll(): void {
+    let changed: boolean = false
+    for (let i = 0; i < this.jobs.length; i++) {
+      if (this.jobs[i].running) {
+        this.jobs[i].running = false
+        this.jobs[i].message = '服务器档案已切换，任务中止'
+        changed = true
+      }
+    }
+    if (changed) {
+      this.publish()
+    }
+  }
+
   /** 取消（剩下的不再执行） */
   cancel(id: string): void {
     for (let i = 0; i < this.jobs.length; i++) {
@@ -132,3 +148,8 @@ export class BatchQueue {
     this.publish()
   }
 }
+
+// 档案切换 / 改服务器配置时，未完成的批量任务必须中止（它们按 id 写数据）
+CacheRegistry.register((): void => {
+  BatchQueue.instance.abortAll()
+})

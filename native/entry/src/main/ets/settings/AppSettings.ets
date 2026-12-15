@@ -31,6 +31,8 @@ export class AppSettings {
   /** 界面语言：system / zh / en / ja（由 EntryAbility 同步给 L10n） */
   language: string = 'system'
   activeSlot: AddrSlot = AddrSlot.LAN
+  /** 网络策略：auto 自动 / lan 锁定内网 / wan 锁定外网 */
+  networkMode: string = 'auto'
   safeMode: boolean = false
   biometricLock: boolean = false
   /** 普通 GraphQL 请求的默认超时（秒）；长任务（>=60s）仍用调用方自己的值 */
@@ -119,6 +121,47 @@ export class AppSettings {
     this.activeSlot = slot
   }
 
+  /** 设置网络策略：auto / lan / wan；锁定后自动探测不再改地址 */
+  async setNetworkMode(mode: string): Promise<void> {
+    if (mode !== 'auto' && mode !== 'lan' && mode !== 'wan') {
+      return
+    }
+    this.networkMode = mode
+    if (mode === 'lan') {
+      this.activeSlot = AddrSlot.LAN
+    } else if (mode === 'wan') {
+      this.activeSlot = AddrSlot.WAN
+    }
+    await this.flush()
+  }
+
+  /** 档案改名：重名或空名返回 false；当前档案同步改名 */
+  async renameProfile(oldName: string, newName: string): Promise<boolean> {
+    const name: string = newName.trim()
+    if (name.length === 0) {
+      return false
+    }
+    if (name === oldName) {
+      return true
+    }
+    for (let i = 0; i < this.profiles.length; i++) {
+      if (this.profiles[i].name === name) {
+        return false
+      }
+    }
+    for (let i = 0; i < this.profiles.length; i++) {
+      if (this.profiles[i].name === oldName) {
+        this.profiles[i].name = name
+        if (this.currentProfileName === oldName) {
+          this.currentProfileName = name
+        }
+        await this.flush()
+        return true
+      }
+    }
+    return false
+  }
+
   /** 当前是否在用内网 */
   isLan(): boolean {
     return this.activeSlot === AddrSlot.LAN
@@ -195,6 +238,9 @@ export class AppSettings {
       }
       const slot: preferences.ValueType = await this.prefs.get('active_slot', 'lan')
       this.activeSlot = (slot as string) === 'wan' ? AddrSlot.WAN : AddrSlot.LAN
+      const mode: preferences.ValueType = await this.prefs.get('network_mode', 'auto')
+      const modeStr: string = mode as string
+      this.networkMode = (modeStr === 'lan' || modeStr === 'wan') ? modeStr : 'auto'
       const lang: preferences.ValueType = await this.prefs.get('language', 'system')
       const langStr: string = lang as string
       this.language = (langStr === 'zh' || langStr === 'en' || langStr === 'ja') ? langStr : 'system'
@@ -304,6 +350,7 @@ export class AppSettings {
       await this.prefs.put('appearance', this.appearance)
       await this.prefs.put('language', this.language)
       await this.prefs.put('active_slot', this.activeSlot)
+      await this.prefs.put('network_mode', this.networkMode)
       await this.prefs.put('safe_mode', this.safeMode)
       await this.prefs.put('biometric_lock', this.biometricLock)
       await this.prefs.put('request_timeout_sec', this.requestTimeoutSec)

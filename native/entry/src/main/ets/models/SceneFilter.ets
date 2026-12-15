@@ -3,6 +3,7 @@
  *
  * 直接产出 findScenes 的 scene_filter JSON 字符串。
  */
+import { CacheRegistry } from '../common/CacheRegistry'
 
 /** 分辨率档位 */
 export class ResOption {
@@ -177,3 +178,8 @@ export function daysAgoDate(days: number): string {
   const ds: string = day < 10 ? '0' + day.toString() : day.toString()
   return y.toString() + '-' + ms + '-' + ds
 }
+
+// 切换服务器档案时清空当前筛选：里面的演员 / 标签 id 属于上一台服务器
+CacheRegistry.register((): void => {
+  SceneFilterState.instance.reset()
+})

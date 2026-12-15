@@ -15,6 +15,23 @@ import { openInBrowser } from '../common/Browser'
 import { tapFeedback } from '../common/Haptics'
 import { Pressable } from '../components/Pressable'
 
+/** 档案行：两个地址各带实测延迟（-2 未测 / -1 不可达 / >=0 毫秒） */
+class ProfileRow {
+  name: string = ''
+  lan: string = ''
+  wan: string = ''
+  lanMs: number = -2
+  wanMs: number = -2
+  current: boolean = false
+
+  constructor(name: string, lan: string, wan: string, current: boolean) {
+    this.name = name
+    this.lan = lan
+    this.wan = wan
+    this.current = current
+  }
+}
+
 @Entry
 @Component
 struct SettingsPage {
@@ -22,9 +39,16 @@ struct SettingsPage {
   @State language: string = 'system'
   @State safeMode: boolean = false
   @State bioLock: boolean = false
-  @State autoSwitch: boolean = true
-  @State profileNames: string[] = []
-  @State profileDescs: string[] = []
+  @State profiles: ProfileRow[] = []
+  @State networkMode: string = 'auto'
+  @State activeAddr: string = ''
+  @State activeIsLan: boolean = true
+  @State probing: boolean = false
+  @State profileBusy: boolean = false
+  @State renameTarget: string = ''
+  @State renameText: string = ''
+  private probeGen: number = 0
+  private pendingProbes: number = 0
   @State scanning: boolean = false
   @State theme: GlassTheme = currentGlassTheme()
   @State bd: GlassBackdrop = currentBackdrop()
@@ -48,23 +72,170 @@ struct SettingsPage {
     this.language = AppSettings.instance.language
     this.safeMode = AppSettings.instance.safeMode
     this.bioLock = AppSettings.instance.biometricLock
-    const names: string[] = []
-    const descs: string[] = []
-    for (let i = 0; i < AppSettings.instance.profiles.length; i++) {
-      const p: Profile = AppSettings.instance.profiles[i]
-      names.push(p.name)
-      const parts: string[] = []
-      if (p.lanUrl.length > 0) {
-        parts.push(p.lanUrl)
-      }
-      if (p.wanUrl.length > 0) {
-        parts.push(p.wanUrl)
-      }
-      descs.push(parts.join('  ·  '))
-    }
-    this.profileNames = names
-    this.profileDescs = descs
+    this.loadProfiles()
     this.loadFavoriteTag()
+  }
+
+  /** 从 AppSettings 重建档案行并开始测速 */
+  private loadProfiles(): void {
+    const src: Profile[] = AppSettings.instance.profiles
+    const rows: ProfileRow[] = []
+    for (let i = 0; i < src.length; i++) {
+      rows.push(new ProfileRow(src[i].name, src[i].lanUrl, src[i].wanUrl,
+        src[i].name === AppSettings.instance.currentProfileName))
+    }
+    this.profiles = rows
+    this.refreshNetwork()
+    this.probeAll(rows, src)
+  }
+
+  private refreshNetwork(): void {
+    this.networkMode = AppSettings.instance.networkMode
+    this.activeAddr = AppSettings.instance.baseUrl
+    this.activeIsLan = AppSettings.instance.isLan()
+  }
+
+  /** 并发探测每个档案的内网 / 外网，结果回填对应行（用代号丢弃过期结果） */
+  private probeAll(rows: ProfileRow[], src: Profile[]): void {
+    this.probeGen = this.probeGen + 1
+    const gen: number = this.probeGen
+    this.pendingProbes = 0
+    this.probing = rows.length > 0
+    for (let i = 0; i < rows.length; i++) {
+      if (rows[i].lan.length > 0) {
+        this.pendingProbes = this.pendingProbes + 1
+        this.runProbe(gen, i, 'lan', rows[i].lan, src[i].apiKey)
+      }
+      if (rows[i].wan.length > 0) {
+        this.pendingProbes = this.pendingProbes + 1
+        this.runProbe(gen, i, 'wan', rows[i].wan, src[i].apiKey)
+      }
+    }
+    if (this.pendingProbes === 0) {
+      this.probing = false
+    }
+  }
+
+  private async runProbe(gen: number, idx: number, slot: string, url: string, key: string): Promise<void> {
+    const ms: number = await NetSwitch.probeLatency(url, key, 3000)
+    if (gen !== this.probeGen) {
+      return
+    }
+    const arr: ProfileRow[] = this.profiles.slice()
+    if (idx < arr.length) {
+      if (slot === 'lan') {
+        arr[idx].lanMs = ms
+      } else {
+        arr[idx].wanMs = ms
+      }
+      this.profiles = arr
+    }
+    this.pendingProbes = this.pendingProbes - 1
+    if (this.pendingProbes <= 0) {
+      this.probing = false
+    }
+  }
+
+  private msText(ms: number): string {
+    if (ms === -2) {
+      return '测速中…'
+    }
+    if (ms < 0) {
+      return '不可达'
+    }
+    return ms.toString() + ' ms'
+  }
+
+  private msColor(ms: number): string {
+    return ms >= 0 ? this.theme.brandColor : this.theme.textSecondary
+  }
+
+  /** 切换档案：清缓存后回首页 */
+  private async switchProfile(name: string): Promise<void> {
+    if (this.profileBusy || name === AppSettings.instance.currentProfileName) {
+      return
+    }
+    this.profileBusy = true
+    try {
+      await AppSettings.instance.switchTo(name)
+      await NetSwitch.autoPick(true)
+      promptAction.showToast({ message: '已切换到「' + name + '」', duration: 1500 })
+      router.clear()
+      router.replaceUrl({ url: 'pages/HomePage' })
+    } catch (e) {
+      promptAction.showToast({ message: '切换失败：' + (e as Error).message, duration: 2500 })
+    }
+    this.profileBusy = false
+  }
+
+  private startRename(name: string): void {
+    this.renameTarget = name
+    this.renameText = name
+  }
+
+  private async confirmRename(): Promise<void> {
+    const target: string = this.renameTarget
+    const name: string = this.renameText.trim()
+    if (name.length === 0) {
+      promptAction.showToast({ message: '请输入档案名称', duration: 1500 })
+      return
+    }
+    const ok: boolean = await AppSettings.instance.renameProfile(target, name)
+    if (!ok) {
+      promptAction.showToast({ message: '改名失败：名称已存在', duration: 2000 })
+      return
+    }
+    this.renameTarget = ''
+    this.renameText = ''
+    this.loadProfiles()
+    promptAction.showToast({ message: '已改名为「' + name + '」', duration: 1500 })
+  }
+
+  private confirmDelete(name: string): void {
+    AlertDialog.show({
+      title: '删除档案',
+      message: '删除档案「' + name + '」？只删除本机保存的地址与 ApiKey，不影响服务器数据。',
+      primaryButton: { value: '取消', action: () => { } },
+      secondaryButton: {
+        value: '删除',
+        fontColor: '#FF3B30',
+        action: () => {
+          this.doDelete(name)
+        }
+      }
+    })
+  }
+
+  private async doDelete(name: string): Promise<void> {
+    await AppSettings.instance.removeProfile(name)
+    if (AppSettings.instance.profiles.length === 0) {
+      router.clear()
+      router.replaceUrl({ url: 'pages/LoginPage' })
+      return
+    }
+    this.loadProfiles()
+    promptAction.showToast({ message: '已删除「' + name + '」', duration: 1500 })
+  }
+
+  /** 网络策略：auto / 锁定内网 / 锁定外网 */
+  private async setPolicy(mode: string): Promise<void> {
+    if (mode === 'lan' && AppSettings.instance.lanUrl.length === 0) {
+      promptAction.showToast({ message: '当前档案没有配置内网地址', duration: 2000 })
+      return
+    }
+    if (mode === 'wan' && AppSettings.instance.wanUrl.length === 0) {
+      promptAction.showToast({ message: '当前档案没有配置外网地址', duration: 2000 })
+      return
+    }
+    await AppSettings.instance.setNetworkMode(mode)
+    if (mode === 'auto') {
+      await NetSwitch.autoPick(true)
+    }
+    this.refreshNetwork()
+    promptAction.showToast({
+      message: mode === 'auto' ? '已恢复自动选择' : (mode === 'lan' ? '已锁定内网' : '已锁定外网'),
+      duration: 1500
+    })
   }
 
   /** 查询收藏标签是否存在（只读，不新建） */
@@ -374,27 +545,52 @@ struct SettingsPage {
           }
           .width('100%')
           .margin({ bottom: 12 })
-          // 内外网自动切换
+          // 网络策略：自动 / 锁定内网 / 锁定外网
           Column() {
             GlassCard({ style: GlassStyle.THIN, theme: this.theme }) {
               Column() {
+                Text(L10n.translate('网络策略'))
+                  .fontSize(14)
+                  .fontColor(this.theme.textPrimary)
+                  .width('100%')
                 Row() {
-                  Text(L10n.translate('自动切换内外网'))
-                    .fontSize(14)
-                    .fontColor(this.theme.textPrimary)
-                  Blank()
-                  Toggle({ type: ToggleType.Switch, isOn: this.autoSwitch })
-                    .onChange((isOn: boolean) => {
-                      this.autoSwitch = isOn
-                      if (isOn) {
-                        NetSwitch.autoPick(true)
-                      }
+                  Button(L10n.translate('自动'))
+                    .layoutWeight(1)
+                    .height(32)
+                    .fontSize(12)
+                    .backgroundColor(this.networkMode === 'auto' ? this.theme.brandColor : this.theme.chipBg)
+                    .fontColor(this.networkMode === 'auto' ? Color.White : this.theme.textPrimary)
+                    .borderRadius(8)
+                    .onClick(() => {
+                      this.setPolicy('auto')
+                    })
+                  Blank().width(8)
+                  Button(L10n.translate('锁定内网'))
+                    .layoutWeight(1)
+                    .height(32)
+                    .fontSize(12)
+                    .backgroundColor(this.networkMode === 'lan' ? this.theme.brandColor : this.theme.chipBg)
+                    .fontColor(this.networkMode === 'lan' ? Color.White : this.theme.textPrimary)
+                    .borderRadius(8)
+                    .onClick(() => {
+                      this.setPolicy('lan')
+                    })
+                  Blank().width(8)
+                  Button(L10n.translate('锁定外网'))
+                    .layoutWeight(1)
+                    .height(32)
+                    .fontSize(12)
+                    .backgroundColor(this.networkMode === 'wan' ? this.theme.brandColor : this.theme.chipBg)
+                    .fontColor(this.networkMode === 'wan' ? Color.White : this.theme.textPrimary)
+                    .borderRadius(8)
+                    .onClick(() => {
+                      this.setPolicy('wan')
                     })
                 }
                 .width('100%')
-                Text(this.autoSwitch
-                  ? (L10n.translate('当前生效地址') + '：' + (AppSettings.instance.isLan() ? L10n.translate('内网') : L10n.translate('外网')))
-                  : L10n.translate('已关闭自动切换，使用上次选择的地址'))
+                .margin({ top: 8 })
+                Text('当前地址：' + (this.activeIsLan ? '内网' : '外网') + ' ' +
+                  (this.activeAddr.length > 0 ? this.activeAddr : '未配置'))
                   .fontSize(11)
                   .fontColor(this.theme.textSecondary)
                   .width('100%')
@@ -468,33 +664,114 @@ struct SettingsPage {
           .width('100%')
           .margin({ bottom: 12 })
 
-          if (this.profileNames.length > 0) {
-            Column() {
-              GlassCard({ style: GlassStyle.REGULAR, title: L10n.translate('已有档案'), theme: this.theme }) {
-                Column() {
-                  ForEach(this.profileNames, (name: string, idx: number) => {
-                    Row() {
+          // 服务器档案：点击切换；显示两个地址的实测延迟；可改名 / 删除
+          Column() {
+            GlassCard({ style: GlassStyle.REGULAR, title: L10n.translate('服务器档案'), theme: this.theme }) {
+              Column() {
+                if (this.profiles.length === 0) {
+                  Text(L10n.translate('还没有档案'))
+                    .fontSize(12)
+                    .fontColor(this.theme.textSecondary)
+                    .width('100%')
+                }
+                ForEach(this.profiles, (p: ProfileRow) => {
+                  Row() {
+                    if (this.renameTarget === p.name) {
+                      TextInput({ text: this.renameText, placeholder: '档案名称' })
+                        .fontSize(14)
+                        .layoutWeight(1)
+                        .height(36)
+                        .backgroundColor(this.theme.chipBg)
+                        .borderRadius(8)
+                        .onChange((v: string) => {
+                          this.renameText = v
+                        })
+                      Text(L10n.translate('保存'))
+                        .fontSize(13)
+                        .fontColor(this.theme.brandColor)
+                        .margin({ left: 10 })
+                        .onClick(() => {
+                          this.confirmRename()
+                        })
+                      Text(L10n.translate('取消'))
+                        .fontSize(13)
+                        .fontColor(this.theme.textSecondary)
+                        .margin({ left: 10 })
+                        .onClick(() => {
+                          this.renameTarget = ''
+                          this.renameText = ''
+                        })
+                    } else {
                       Column() {
-                        Text(name)
-                          .fontSize(14)
-                          .fontColor(this.theme.textPrimary)
-                        Text(this.profileDescs[idx])
-                          .fontSize(12)
-                          .fontColor(this.theme.textSecondary)
+                        Row() {
+                          Text(p.name)
+                            .fontSize(14)
+                            .fontColor(this.theme.textPrimary)
+                          if (p.current) {
+                            Text('当前')
+                              .fontSize(9)
+                              .fontColor(Color.White)
+                              .backgroundColor(this.theme.brandColor)
+                              .borderRadius(4)
+                              .padding({ left: 5, right: 5, top: 1, bottom: 1 })
+                              .margin({ left: 6 })
+                          }
+                        }
+                        Text('内网 ' + (p.lan.length > 0 ? p.lan : '未配置') + ' · ' + this.msText(p.lanMs))
+                          .fontSize(10)
+                          .fontColor(this.msColor(p.lanMs))
+                          .maxLines(1)
+                          .margin({ top: 2 })
+                        Text('外网 ' + (p.wan.length > 0 ? p.wan : '未配置') + ' · ' + this.msText(p.wanMs))
+                          .fontSize(10)
+                          .fontColor(this.msColor(p.wanMs))
+                          .maxLines(1)
+                          .margin({ top: 1 })
                       }
                       .alignItems(HorizontalAlign.Start)
                       .layoutWeight(1)
+                      .onClick(() => {
+                        this.switchProfile(p.name)
+                      })
+
+                      Column() {
+                        Text(L10n.translate('改名'))
+                          .fontSize(12)
+                          .fontColor(this.theme.brandColor)
+                          .padding({ top: 2, bottom: 2 })
+                          .onClick(() => {
+                            this.startRename(p.name)
+                          })
+                        Text(L10n.translate('删除'))
+                          .fontSize(12)
+                          .fontColor('#FF3B30')
+                          .padding({ top: 2, bottom: 2 })
+                          .margin({ top: 4 })
+                          .onClick(() => {
+                            this.confirmDelete(p.name)
+                          })
+                      }
+                      .margin({ left: 8 })
                     }
-                    .width('100%')
-                    .padding({ top: 6, bottom: 6 })
-                  }, (name: string) => name)
-                }
-                .width('100%')
+                  }
+                  .width('100%')
+                  .padding({ top: 8, bottom: 8 })
+                }, (p: ProfileRow) => p.name + ':' + p.lanMs.toString() + ':' + p.wanMs.toString() +
+                  ':' + (p.current ? '1' : '0') + ':' + (this.renameTarget === p.name ? 'edit' : 'view'))
+
+                Text(this.probing
+                  ? '正在测速…'
+                  : '延迟为 /graphql 实测（3 秒超时）；点击档案切换并回到首页')
+                  .fontSize(10)
+                  .fontColor(this.theme.textSecondary)
+                  .width('100%')
+                  .margin({ top: 4 })
               }
+              .width('100%')
             }
-            .width('100%')
-            .margin({ bottom: 12 })
           }
+          .width('100%')
+          .margin({ bottom: 12 })
 
           Row() {
             Button(L10n.translate('服务器设置'))
