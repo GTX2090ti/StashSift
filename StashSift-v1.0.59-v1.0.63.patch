@@ -1,0 +1,2935 @@
+diff --git a/README.md b/README.md
+index 48d209d05acab7e5b4f0725500495acb15124e40..c76314c62efb08768dcfe3c8dc46d6adec5e8fde 100644
+--- a/README.md
++++ b/README.md
+@@ -46,8 +46,9 @@ StashSift 的取舍：
+ - **短片列表**：网格、分页、搜索、排序菜单、筛选入口、多选
+ - **筛选页**：工作室 / 演员 / 标签三段可折叠 + 评分、整理状态；支持服务端关键字搜索，突破本地候选上限
+ - **演员 / 工作室 / 标签 / 集合**：列表带排序条 + 搜索，竖版卡片，平板自适应列数
+-- **收藏**：短片（= 已整理）/ 演员 / 工作室三个页签，各自排序
+-- **去重**：按感知哈希距离 + 时长差查找重复短片，多选合并
++- **收藏**：短片（FAVORITE 标签 + `favorite_at`）/ 演员 / 工作室三个页签，各自排序；标签不存在时首次收藏会自动创建
++- **去重**：指纹距离 + 时长差定位重复短片；组内点封面选保留项，对比时长 / 大小 / 分辨率，可合并到所选或删除其余（删除默认只删记录，可选连磁盘文件一起删）
++- **待整理体检**：资料库页按未整理 / 无演员 / 无标签 / 0 分 / 缺文件分项计数，点按直接进入带预置筛选的短片列表，列表顶部显示总数并可一键清除条件
+ 
+ ### 短片详情
+ 
+@@ -57,13 +58,16 @@ StashSift 的取舍：
+ - 多文件短片逐条显示文件名、路径、大小·时长，**文件名与文件夹各自可复制**
+ - 所属集合直接跳转；标签、工作室、演员可点击进详情
+ 
+-### 多选批量（全部走后台队列）
++### 多选批量
+ 
+ ```
+-全选  取消选择  收藏  标签  演员  工作室  集合  合并
++全选  取消选择  收藏  评分  整理  标签  演员  工作室  集合  合并  导出  删除
+ ```
+ 
+-提交后立刻退出多选，写入在后台串行执行；顶栏出现 🕐 任务角标，点进任务队列看进度。重复项自动跳过，提示会说明「已提交 N 条（跳过 M 条重复）」。
++- **关系类**（标签 / 演员 / 工作室 / 集合 / 合并）走后台队列：提交后立刻退出多选，写入串行执行，顶栏出现 🕐 任务角标，重复项自动跳过
++- **评分 / 整理状态**走一次 `bulkSceneUpdate`，未选的字段按 `-1` / `null` 跳过，不会覆盖原值
++- **删除**先弹确认层：默认只删库内记录；勾选「同时删除磁盘文件」后必须手输「删除文件」
++- **导出**调用 `exportObjects` 生成 zip，再交给系统文件选择器保存到手机
+ 
+ ### 刮削
+ 
+@@ -107,8 +111,8 @@ StashSift 的取舍：
+ 
+ | 功能 | 说明 |
+ |---|---|
+-| 多档案 | 内网 / 外网双地址 + ApiKey |
+-| 内外网自动切换 | 启动探测内网，失败切外网；请求失败自动回退重试；可关 |
++| 多档案 | 内网 / 外网双地址 + ApiKey；设置页点击即切换（清空进程内缓存后回首页），可改名 / 删除 |
++| 内外网自动切换 | 启动探测内网，失败切外网；请求失败自动回退重试；支持自动 / 锁定内网 / 锁定外网，档案行显示双地址实测延迟 |
+ | 应用锁 | 人脸 / 指纹（ATL3），切后台回来重新验证 |
+ | 多任务隐私模糊 | 后台时多任务卡片内容模糊 |
+ | 安全模式 | 封面 / 标题打码，长按临时查看 |
+@@ -191,9 +195,11 @@ StashSift/
+ ## 已知限制
+ 
+ - **不做视频播放**。详情页看的是封面与元数据，播放交给专门的播放器
+-- **短片没有 favorite 字段**，所以「收藏」落地为 `organized`（已整理）标记；演员、工作室是 Stash 原生 favorite
++- **短片没有 favorite 字段**，「收藏」落地为 `FAVORITE` 标签 + `custom_fields.favorite_at`，与 `organized`（已整理）是两套独立标记；新库首次收藏会自动创建该标签，设置页可查看状态或手动初始化
++- **「缺文件」的口径**：只统计没有任何文件记录的短片；文件在磁盘上丢失但数据库记录仍在的情况，Stash 的 API 无法区分。
+ - **封面无法真正清空**：Stash 的 `cover_image` 只能设新值，不能恢复默认截图
+ - **后台队列是内存队列**：App 被杀掉则未完成任务丢失（每条是独立写操作，不会留半途脏数据）
++- **去重删除不可撤销**：「同时删除磁盘文件」默认关闭，勾选后还要手输「删除文件」；不勾选时只删库内记录、文件留在磁盘上
+ - 服务端没有 `studioMerge`（Stash 0.31.1 实测），工作室只做编辑不做合并
+ 
+ ---
+diff --git a/native/AppScope/app.json5 b/native/AppScope/app.json5
+index 7acbde4993eff4be592a8849a8f5b7193f134012..61e2ec0ad175fb5fe40c4f1697933f782a426b70 100644
+--- a/native/AppScope/app.json5
++++ b/native/AppScope/app.json5
+@@ -2,8 +2,8 @@
+   "app": {
+     "bundleName": "com.gtx2090ti.stashgo.app",
+     "vendor": "STASHGO",
+-    "versionCode": 858,
+-    "versionName": "1.0.58",
++    "versionCode": 863,
++    "versionName": "1.0.63",
+     "icon": "$media:app_icon",
+     "label": "$string:app_name"
+   }
+diff --git a/native/README.md b/native/README.md
+index bc0978fdc81d8717019cc0f4524e1dcaa60416d7..65cf55bca6c597a1e5f595a1a5768cd88db44815 100644
+--- a/native/README.md
++++ b/native/README.md
+@@ -21,7 +21,7 @@
+ 
+ 对标的是仓库里的 Flutter 跨平台版（`lib/` + `ohos/`），鸿蒙版在功能上已经补齐并超出：
+ 
+-- **多选批量**：标签 / 演员 / 工作室 / 集合 / 合并 / 收藏，全部走后台任务队列，顶栏有任务角标
++- **多选批量**：标签 / 演员 / 工作室 / 集合 / 合并走后台任务队列，顶栏有任务角标；收藏 / 评分 / 整理 / 删除 / 导出即时执行
+ - **刮削写回差异化**：文本类只补空白、关系类并集追加，不会把你已有的元数据冲掉
+ - **内外网自动切换**：内网可达就用内网，不可达自动落到外网并重试
+ 
+@@ -133,7 +133,8 @@ native/
+ | 功能 | 说明 |
+ |---|---|
+ | 登录 | 填 Stash 地址 + ApiKey，多档案（内网 / 外网双地址） |
+-| 内外网自动切换 | 启动探测内网，失败切外网；请求失败自动回退重试；设置页可关 |
++| 档案管理 | 设置页点击档案即切换（清空进程内缓存后回首页）；每行显示内网 / 外网实测延迟；支持改名、删除（删当前档案自动落到下一个，删空回登录页） |
++| 内外网自动切换 | 启动探测内网，失败切外网；请求失败自动回退重试；支持自动 / 锁定内网 / 锁定外网（锁定后探测与失败重试都不会切走） |
+ | 应用锁 | 人脸 / 指纹（ATL3），切后台回来重新验证 |
+ | 多任务隐私模糊 | 后台时多任务卡片内容模糊 |
+ | 安全模式 | 封面 / 标题打码 |
+@@ -145,9 +146,10 @@ native/
+ | 主页 | 顶部 **随机 8 条短片轮播**（4 秒自动切、循环、圆点指示）+ 最近添加 |
+ | 短片列表 | 网格、分页、搜索、排序菜单、筛选入口、多选 |
+ | 筛选页 | 工作室 / 演员 / 标签三段可折叠 + 评分、整理状态等 |
+-| 收藏 | 短片（= 已整理）/ 演员 / 工作室三个页签，各自排序 |
++| 收藏 | 短片（FAVORITE 标签 + `favorite_at`）/ 演员 / 工作室三个页签，各自排序；标签缺失时首次收藏自动创建 |
+ | 演员 / 工作室 / 标签 / 集合 | 列表均带 **排序条 + 搜索**（顶栏放大镜展开） |
+-| 去重 | 查找重复短片 |
++| 去重 | 指纹距离滑杆 + 时长差本地过滤；组内选保留项、对比时长 / 大小 / 分辨率；合并到所选；删除走二次确认，可选连磁盘文件一起删（默认只删记录） |
++| 资料库 | **待整理体检**：未整理 / 无演员 / 无标签 / 0 分 / 缺文件分项计数（一次请求）；点按进入带预置条件的短片列表，顶部显示总数并可清除 |
+ 
+ ### 4.3 短片详情
+ 
+@@ -159,21 +161,24 @@ native/
+ - 多文件短片逐条显示文件名、路径、大小·时长，**文件名与文件夹各自可复制**
+ - 合并后保留刮削数据，多文件按序号分行
+ 
+-### 4.4 多选批量（全部走后台队列）
++### 4.4 多选批量
+ 
+ ```
+-全选  取消选择  收藏  标签  演员  工作室  集合  合并
++全选  取消选择  收藏  评分  整理  标签  演员  工作室  集合  合并  导出  删除
+ ```
+ 
+ | 动作 | 行为 |
+ |---|---|
+ | 收藏 | 全未收藏 → 全部收藏；全已收藏 → 全部取消 |
++| 评分 / 整理 | 一次 `bulkSceneUpdate`；未选字段按 -1 / null 跳过，不覆盖原值 |
+ | 标签 / 演员 / 集合 | 弹候选多选层 → **已有相同项的条目自动跳过** |
+ | 工作室 | 候选单选 |
+ | 合并 | 选中条目选一个目标，其余并入 |
++| 导出 | `exportObjects` 生成 zip → 系统文件选择器保存 |
++| 删除 | 确认层默认只删记录；勾选「同时删除磁盘文件」后须手输「删除文件」 |
+ 
+-- 提交后立刻退出多选，实际写入在后台串行执行
+-- 顶栏出现 **🕐 任务角标**，点进任务队列看进度条
++- 关系类与合并走后台队列：提交后立刻退出多选，顶栏出现 **🕐 任务角标**
++- 评分 / 整理 / 删除是一次批量 mutation，完成即刷新列表并退出多选
+ - 提示会说明「已提交 N 条（跳过 M 条重复）」
+ 
+ ### 4.5 刮削
+@@ -301,7 +306,7 @@ Stack({ alignContent: Alignment.Bottom }) {
+ ## 7. 已知限制
+ 
+ - **不做什么**：视频播放（明确排除）。点详情看的是封面与元数据，不放视频。
+-- **Stash 的短片没有 favorite 字段**，所以「收藏」落地为 `organized`（已整理）标记；演员、工作室是 Stash 原生 favorite。
++- **Stash 的短片没有 favorite 字段**，所以「收藏」落地为 `FAVORITE` 标签 + `custom_fields.favorite_at`，与 `organized`（已整理）是两套独立标记；标签不存在时首次收藏会自动创建，设置页可查看状态或一键初始化。
+ - **封面无法真正清空**：Stash 的 `cover_image` 只能设新值，不能恢复默认截图。
+ - **后台队列是内存队列**：App 被杀掉则未完成任务丢失（每条是独立 `sceneUpdate`，不会留半途脏数据）。
+ - **未逐项真机点检**：去重处理、插件任务运行、筛选器高级组合、演员详情编辑。
+@@ -330,6 +335,9 @@ Stack({ alignContent: Alignment.Bottom }) {
+ 
+ | 版本 | 主要变化 |
+ |---|---|
++| 1.0.63 | 档案管理：设置页点击档案即切换（统一清空进程内缓存后回首页）；双地址实测延迟徽标；自动 / 锁定内网 / 锁定外网持久化（锁定对启动探测与失败重试生效）；档案改名 / 删除 |
++| 1.0.62 | 资料库「待整理」体检：未整理 / 无演员 / 无标签 / 0 分 / 缺文件分项计数（一次请求），点按进入带预置条件的短片列表，顶部显示服务端总数并可清除；计数与列表共用同一份 filter 片段 |
++| 1.0.61 | 收藏首次引导：FAVORITE 标签缺失时首次收藏自动 `tagCreate` 并重试，提示说明已自动创建；设置页显示收藏标签状态并支持一键初始化；收藏缓存按服务器地址隔离 |
+ | **1.0.7** | **元数据编辑闭环**：演员资料编辑（20 字段）+ 演员合并；标签新建/编辑（含父标签）/合并；工作室编辑（含父工作室）+ 修复「新建工作室」入口不可达的死代码；集合新建/编辑/删除 + 列表封面与计数；短片详情展示所属集合、编辑表单可直接增删集合。新增 9 个 GraphQL 写接口并逐个对真实 Stash 0.31.1 校验过 payload 形状。**真机点检修复 5 个 bug**：集合详情/列表在 `date: null` 上抛 `Cannot read property length of null` 导致白屏与元信息缺失；演员合并后列表不刷新；**筛选页 chip 用 `@Builder` 按值传参导致点了不变色、分组计数永远停在 0**（改为 `@Component` + `@Prop`）；筛选页计数改为「已选 N 项条件」并支持服务端关键字搜索（突破本地 500 条候选上限） |
+ | 1.0.6 | 演员详情分卡片（基本情報 / 别名 / 简介 / 履历 / 链接 / 统计），补拍片年龄 |
+ | 1.0.5 | 刮削写回改成「文本只补空白、关系并集追加」，不再冲掉已有元数据 |
+diff --git "a/native/docs/Stash-\346\216\245\345\217\243\345\217\202\350\200\203.md" "b/native/docs/Stash-\346\216\245\345\217\243\345\217\202\350\200\203.md"
+index 7ff68f9c09efe4a82f0872baef6905a44684ae69..7b31c4f0fd8690fd5ae96b3c74718f7319456d74 100644
+--- "a/native/docs/Stash-\346\216\245\345\217\243\345\217\202\350\200\203.md"
++++ "b/native/docs/Stash-\346\216\245\345\217\243\345\217\202\350\200\203.md"
+@@ -107,7 +107,7 @@ direction: SortDirectionEnum   ← ASC / DESC
+ | 工作室 | `findStudios` / `findStudio` | `filter` / `id` |
+ | 标签 | `findTags` / `findTag` | `filter` / `id` |
+ | 合集 | `findGroups` / `findGroup` | `filter` / `id` |
+-| 重复短片 | `findDuplicateScenes` | `distance` |
++| 重复短片 | `findDuplicateScenes` | `distance`；`duration_diff`（秒，Float）已按 v0.31.1 schema 核对存在，但本项目不传，时长差在客户端用 `files.duration` 过滤 |
+ | 媒体库路径 | `configuration { general { stashes { path excludeVideo } } }` | — |
+ | 统计 | `stats { scene_count scenes_size ... }` | — |
+ | 任务队列 | `jobQueue { id status description progress subTasks }` | — |
+@@ -115,6 +115,20 @@ direction: SortDirectionEnum   ← ASC / DESC
+ | 刮削器 | `scrapers { id name }` | — |
+ | 刮削 | `scrapeSingleScene(source, input)` | `source: {scraper_id}` `input: {query}` |
+ 
++### 已核对的 scene_filter 修饰符（v0.31.1）
++
++「待整理」用到、且逐项在 v0.31.1 的 `graphql/schema/types/filters.graphql` 与 `pkg/sqlite` 实现里核对过：
++
++| 条件 | JSON 片段 | 依据 |
++|---|---|---|
++| 未整理 | `"organized":false` | `SceneFilterType.organized: Boolean` |
++| 无演员 | `"performers":{"modifier":"IS_NULL"}` | `MultiCriterionInput`；`joinedMultiCriterionHandlerBuilder` 的 IS_NULL 分支走 LEFT JOIN 后判空 |
++| 无标签 | `"tags":{"modifier":"IS_NULL"}` | `HierarchicalMultiCriterionInput`；同类 IS_NULL 分支 |
++| 未评分 | `"rating100":{"value":0,"modifier":"IS_NULL"}` | `IntCriterionInput` → `scenes.rating100 IS NULL`；`value` 在 schema 里必填，IS_NULL 时被忽略 |
++| 无文件记录 | `"file_count":{"value":0,"modifier":"EQUALS"}` | `file_count: IntCriterionInput`，SQL 用 `(SELECT COUNT(*) FROM scenes_files …)` 与 0 比较 |
++
++**边界**：schema 没有「文件在磁盘上丢失」的标志位，本项只能筛「没有任何文件记录」；文件被手动删掉但记录还在的情况统计不到。另外 `is_missing` 是 String（按属性名筛「缺哪个字段」，如 `"studio"`），**不是**缺文件，别混用。
++
+ ### 变更
+ 
+ | 用途 | 接口 |
+diff --git "a/native/docs/\345\212\237\350\203\275\346\270\205\345\215\225-\345\267\262\345\256\236\347\216\260.md" "b/native/docs/\345\212\237\350\203\275\346\270\205\345\215\225-\345\267\262\345\256\236\347\216\260.md"
+index 9f835a7f312efd51e67d41e9d109c2f56dd5d0c5..172a472050b293125af1f2dee64b5224314a81b5 100644
+--- "a/native/docs/\345\212\237\350\203\275\346\270\205\345\215\225-\345\267\262\345\256\236\347\216\260.md"
++++ "b/native/docs/\345\212\237\350\203\275\346\270\205\345\215\225-\345\267\262\345\256\236\347\216\260.md"
+@@ -1,7 +1,7 @@
+ # StashGo 鸿蒙原生版 — 已实现功能清单
+ 
+ > 项目：`StashSift/native`（bundle `com.gtx2090ti.stashgo.app`，ArkTS/ArkUI，API 26）
+-> 文档时间：2026-12-07
++> 文档时间：2026-12-15
+ > 说明：本清单按「功能模块 → 实现位置」组织，内容来自代码盘点，非产品宣传。
+ 
+ ---
+@@ -16,6 +16,7 @@
+ | 切后台上锁 | 退到后台再回来需要重新验证 | `EntryAbility.needLock / lockNow()` |
+ | 多任务隐私模糊 | 后台时系统多任务卡片内容模糊 | `EntryAbility.applyPrivacy()` → `setWindowPrivacyMode` |
+ | 安全模式 | 隐藏敏感内容（封面/标题打码），设置页可开关 | `AppStorage 'safeMode'` |
++| **档案管理（v1.0.63）** | 设置页档案行点击即切换：`switchTo()` 经 `CacheRegistry` 清空收藏/列表/页面/名字-ID 映射/筛选等进程内缓存后回首页；每行显示内网 / 外网 `/graphql` 实测延迟（3 秒超时）；自动 / 锁定内网 / 锁定外网（锁定对启动探测与请求失败重试都生效，`network_mode` 持久化）；档案可改名（重名拦截）、可删除（删当前自动落到下一个，删空回登录页） | `AppSettings.switchTo()/renameProfile()/setNetworkMode()`、`NetSwitch.probeLatency()`、`SettingsPage` |
+ | 全局错误日志 | 未捕获异常写 hilog，tag `StashGo-Error` | `common/ErrorLog.ets` |
+ 
+ ---
+@@ -26,10 +27,13 @@
+ |---|---|---|
+ | 首页 | 最近添加列表、快捷入口、底部玻璃 Dock | `pages/HomePage.ets` |
+ | 短片列表 | 网格布局、分页加载、关键词搜索 | `pages/SceneListPage.ets` |
++| **短片批量动作（v1.0.60）** | 评分（★1–★5 / 清除，-1 = 不改）、整理状态（已整理 / 未整理，`null` = 不改）、删除（默认只删库内记录，可勾选「同时删除磁盘文件」，勾选后须手输「删除文件」）、导出所选（`exportObjects` → 系统文件选择器保存 zip）；关系类动作仍走后台队列 | `pages/SceneListPage.ets`、`components/BatchEditSheet.ets` |
+ | 排序 | 多字段排序菜单（新增/标题/日期/评分等） | `SceneListPage`、`common/Sorts.ets` |
+ | 筛选 | 独立筛选页：演员/工作室/标签/评分/整理状态等 | `pages/SceneFilterPage.ets` |
+ | **保存筛选器（v1.0.52）** | 当前短片筛选命名保存 / 列出 / 一键应用 / 删除；Preferences 持久化，重名覆盖二次确认 | `settings/SavedFilters.ets`、`SceneFilterPage` |
+ | 收藏页 | 收藏的短片集合 | `pages/FavoritesPage.ets` |
++| **收藏语义（v1.0.61）** | 短片收藏 = `FAVORITE` 标签 + `custom_fields.favorite_at`（与 organized 无关）；标签缺失时首次收藏自动 `tagCreate` 并重试，提示里说明已自动创建；设置页显示收藏标签状态并支持一键初始化（幂等） | `StashApi.ensureFavoriteTag()` / `favoriteTagStatus()`、`SettingsPage` |
++| **待整理体检（v1.0.62）** | 资料库页分项计数：未整理 / 无演员 / 无标签 / 0 分 / 缺文件，一次请求取回；点按进入带 health 预置条件的短片列表，列表顶部显示服务端总数并可清除条件；计数与列表共用 `models/SceneHealth.ets` 的同一份 filter 片段 | `models/SceneHealth.ets`、`LibraryPage.loadHealth()`、`SceneListPage.sfJson()` |
+ | 演员列表 | 列表 + 排序 + 头像 | `pages/PerformerListPage.ets` |
+ | 演员详情 | 资料、参演作品、五星评分、收藏开关 | `pages/PerformerDetailPage.ets` |
+ | **演员编辑（v1.0.7）** | 20 字段整表写回 + 两步式演员合并；合并第 2 步固定高度列表，键盘 `RESIZE` 避让 | `PerformerDetailPage.editCard()` / `mergeCard()` |
+@@ -92,7 +96,7 @@
+ | 任务队列 | 3 秒轮询、状态中文化、按任务号升序、数据无变化不重绘 | `pages/StashTasksPage.ets` |
+ | 任务详情 | 标题、路径、子任务、进行中标识 | 同上 |
+ | 媒体库统计 | 数量 / 大小 / 时长汇总 | `pages/StatsPage.ets` |
+-| 去重 | 查找重复短片并处理 | `pages/DedupePage.ets` |
++| **去重（v1.0.59）** | 指纹距离滑杆（0 = 完全一致）；组内点封面选「保留哪一条」，其余条目显示时长 / 大小（多文件合计）/ 分辨率与所选条目的差异；时长差阈值用已查询的 files 数据本地过滤（拖动即时生效，放宽阈值不用重扫）；「删除其余」带二次确认浮层，可勾选「同时删除磁盘文件」（默认关闭，勾选后须手输「删除文件」）；「合并到所选」以选中条目为目标 | `pages/DedupePage.ets`、`StashApi.findDuplicateScenes()` |
+ | 插件 | 插件列表、启用开关、插件任务列表、运行任务 | `pages/PluginsPage.ets` |
+ | 网络日志 | GraphQL 请求记录 | `pages/NetLogPage.ets` |
+ | **网络诊断（v1.0.52）** | 当前档案 / 内外网地址 / 生效地址；`version()` 三连测速（单次、最小/平均/最大、成败）；按 operation 聚合请求统计（次数、成功率、平均/最大耗时、最近失败） | `pages/DiagnosticsPage.ets`、`StashApi.NetLog.stats()` |
+@@ -143,5 +147,5 @@
+ ## 九、验证状态说明
+ 
+ - **已在真机验证**：列表、详情、编辑保存、五星评分、扫描（增量/选择性）、任务队列、刮削写回、设置页跳转。
+-- **代码完成但未逐项点检**：合并、去重处理、插件任务运行、筛选器高级组合、演员详情编辑。
++- **代码完成但未逐项点检**：合并、去重处理、短片批量评分 / 整理 / 删除 / 导出、插件任务运行、筛选器高级组合、演员详情编辑。
+ - 本文件末尾若与实现不符，以代码为准；发现偏差请直接指出条目。
+diff --git "a/native/docs/\345\212\237\350\203\275\346\270\205\345\215\225-\345\276\205\345\256\236\347\216\260.md" "b/native/docs/\345\212\237\350\203\275\346\270\205\345\215\225-\345\276\205\345\256\236\347\216\260.md"
+index b6181e837e161d6dcf5bb00f7218e18d7e7f884e..61f041b4a24a82b5de65d8ee254432d38d246498 100644
+--- "a/native/docs/\345\212\237\350\203\275\346\270\205\345\215\225-\345\276\205\345\256\236\347\216\260.md"
++++ "b/native/docs/\345\212\237\350\203\275\346\270\205\345\215\225-\345\276\205\345\256\236\347\216\260.md"
+@@ -1,7 +1,7 @@
+ # StashGo 鸿蒙原生版 — 未实现 / 待完善清单
+ 
+ > 对照基准：Flutter 原版 `D:\DSHX\steash\StashGo\lib\pages`（39 个页面）+ Stash 网页端
+-> 更新时间：**2026-12-07**（v1.0.52：网络诊断 / 刮削器包管理 / 保存筛选器 / 中英日多语言 / 图片磁盘缓存 / 滚动位置记忆）
++> 更新时间：**2026-12-15**（v1.0.63：档案管理与双地址延迟徽标 / 网络锁定；v1.0.62：资料库「待整理」体检分项计数 + 预置筛选列表；v1.0.61：收藏标签自动创建 + 设置页状态/初始化；v1.0.60：短片列表批量评分 / 整理 / 删除 / 导出；v1.0.59：去重页升级；v1.0.52：网络诊断 / 刮削器包管理 / 保存筛选器 / 中英日多语言 / 图片磁盘缓存 / 滚动位置记忆）
+ > 状态标记：**未做** = 完全没实现；**部分** = 有雏形但功能不全；**不做** = 已明确排除
+ 
+ ---
+@@ -65,8 +65,9 @@
+ - 页面已展示：分辨率、时长、大小、修改时间（文件级 `mod_time`）、创建时间 / 更新时间（`created_at / updated_at`）、视频编码、音频编码、帧率、码率（Mbps）、phash / oshash
+ - 服务端未提供「文件创建时间」这一独立字段，只有 `mod_time` 与场景级 `created_at`，未硬编
+ 
+-### 13. 去重的「连文件一起删」— **未做**
+-- 有风险，未开放；需要二次确认 + 显式勾选
++### 13. 去重的「连文件一起删」— **已实现（v1.0.59）**
++- 删除确认浮层里显式勾选「同时删除磁盘文件」，默认关闭
++- 勾选后必须手输「删除文件」才允许提交，按钮文案变为「删除（含文件）」；不勾选只删库内记录
+ 
+ ### 14. 手动任选两条短片合并 — **部分**
+ - 详情页支持「与另一条合并」（选择目标），但列表页没有多选合并入口
+diff --git a/native/entry/src/main/ets/api/StashApi.ets b/native/entry/src/main/ets/api/StashApi.ets
+index df9f6a728d20712791b579c1863cdd1ed4b9aa6e..2e4ad204c88c6b13b0e5429199c18db13c5482d5 100644
+--- a/native/entry/src/main/ets/api/StashApi.ets
++++ b/native/entry/src/main/ets/api/StashApi.ets
+@@ -7,6 +7,8 @@ import { BusinessError } from '@kit.BasicServicesKit'
+ import { AppSettings } from '../settings/AppSettings'
+ import { NetSwitch } from '../common/NetSwitch'
+ import { PackageDto, SceneGroupRow, PerformerDto, StudioDto, TagDto, GroupDto, PluginTaskDto, SceneDto, JobDto, StatsDto, ScraperDto, ScrapedSceneDto, ScrapedPerformerDto, PluginDto, FolderOption, PerformerUpdate, TagUpdate, StudioUpdate, GroupUpdate, StashBoxSource, IdentifySource } from '../models/Models'
++import { SceneHealthDef, sceneHealthFilterJson } from '../models/SceneHealth'
++import { CacheRegistry } from '../common/CacheRegistry'
+ 
+ export class ApiException extends Error {
+   constructor(message: string) {
+@@ -15,6 +17,19 @@ export class ApiException extends Error {
+   }
+ }
+ 
++/** 收藏标签（FAVORITE）的状态，用于设置页展示 */
++export class FavoriteTagStatus {
++  exists: boolean = false
++  id: string = ''
++  name: string = ''
++}
++
++/** findScenes 的一页结果：scenes + 服务端返回的命中总数 */
++export class ScenePage {
++  scenes: SceneDto[] = []
++  count: number = 0
++}
++
+ interface VersionInner {
+   version?: string
+ }
+@@ -949,12 +964,79 @@ export class StashApi {
+   /** SJP（8097）配置里的 FAVORITE_TAG，两边必须一致 */
+   private static readonly FAVORITE_TAG_NAME: string = 'FAVORITE'
+   private static favTagId: string = ''
++  /** favTagId 属于哪个服务器地址；切档案后不能复用 */
++  private static favTagBaseUrl: string = ''
++  /** 本次收藏操作是否自动创建了标签（供 UI 提示） */
++  private static favTagJustCreated: boolean = false
++
++  /** 上一次 setSceneFavorite / setScenesFavorite 是否自动创建了 FAVORITE 标签 */
++  favoriteTagWasCreated(): boolean {
++    return StashApi.favTagJustCreated
++  }
++
++  /** 切换服务器档案 / 改服务器配置时清掉跨服务器的静态缓存 */
++  static clearServerCaches(): void {
++    StashApi.idCache.clear()
++    StashApi.favTagId = ''
++    StashApi.favTagBaseUrl = ''
++    StashApi.favTagJustCreated = false
++  }
++
++  /** 收藏标签状态（只读查询，不新建） */
++  async favoriteTagStatus(): Promise<FavoriteTagStatus> {
++    const st: FavoriteTagStatus = new FavoriteTagStatus()
++    st.name = StashApi.FAVORITE_TAG_NAME
++    const id: string = await this.favoriteTagId()
++    st.id = id
++    st.exists = id.length > 0
++    return st
++  }
++
++  /**
++   * 确保 FAVORITE 标签存在：没有就自动创建。
++   * 只在「收藏」方向调用；取消收藏时标签本就不存在则直接视为未收藏。
++   */
++  async ensureFavoriteTag(): Promise<string> {
++    StashApi.favTagJustCreated = false
++    const existing: string = await this.favoriteTagId()
++    if (existing.length > 0) {
++      return existing
++    }
++    const m: string = 'mutation TagCreate($input: TagCreateInput!)' +
++      ' { tagCreate(input: $input) { id name } }'
++    const vars: string = '{"input":{"name":' + JSON.stringify(StashApi.FAVORITE_TAG_NAME) + '}}'
++    const text: string = await this.query(m, vars, 20000)
++    this.throwIfErrors(text)
++    const env = JSON.parse(text) as Record<string, Object>
++    const data = env['data']
++    if (data === undefined || data === null) {
++      throw new ApiException('创建收藏标签失败：服务端未返回结果')
++    }
++    const payload = (data as Record<string, Object>)['tagCreate']
++    if (payload === undefined || payload === null) {
++      throw new ApiException('创建收藏标签失败：服务端未返回标签')
++    }
++    const iv = (payload as Record<string, Object>)['id']
++    const id: string = iv === undefined || iv === null ? '' : iv as string
++    if (id.length === 0) {
++      throw new ApiException('创建收藏标签失败：没有返回标签 ID')
++    }
++    StashApi.favTagId = id
++    StashApi.favTagBaseUrl = this.baseUrl
++    StashApi.favTagJustCreated = true
++    return id
++  }
+ 
+   /** 收藏标签的 id；标签不存在时返回空串（不新建） */
+   async favoriteTagId(): Promise<string> {
+-    if (StashApi.favTagId.length > 0) {
++    if (StashApi.favTagId.length > 0 && StashApi.favTagBaseUrl === this.baseUrl) {
+       return StashApi.favTagId
+     }
++    if (StashApi.favTagId.length > 0) {
++      // 服务器档案已切换，旧服务器上的标签 id 不能复用
++      StashApi.favTagId = ''
++      StashApi.favTagBaseUrl = ''
++    }
+     const gq: string =
+       'query($filter: FindFilterType!) { findTags(filter: $filter) { tags { id name } } }'
+     const vars: string = '{"filter":{"page":1,"per_page":20,"q":' +
+@@ -985,6 +1067,7 @@ export class StashApi {
+         const found: string = iv === undefined || iv === null ? '' : iv as string
+         if (found.length > 0) {
+           StashApi.favTagId = found
++          StashApi.favTagBaseUrl = this.baseUrl
+         }
+         return found
+       }
+@@ -1039,10 +1122,15 @@ export class StashApi {
+ 
+   /** 收藏 / 取消收藏：给这条短片加 / 删 FAVORITE 标签，同时记下/清掉收藏时间 */
+   async setSceneFavorite(sceneId: string, favorite: boolean): Promise<boolean> {
+-    const tagId: string = await this.favoriteTagId()
++    StashApi.favTagJustCreated = false
++    let tagId: string = await this.favoriteTagId()
+     if (tagId.length === 0) {
+-      throw new ApiException('找不到收藏标签「' + StashApi.FAVORITE_TAG_NAME +
+-        '」：先在 Stash 里建一个同名标签（或改 SJP 的 FAVORITE_TAG）')
++      if (!favorite) {
++        // 标签都没有，本来就不可能收藏过，直接算成功
++        return true
++      }
++      // 新库首次收藏：自动建标签后继续，不让用户先去网页端建
++      tagId = await this.ensureFavoriteTag()
+     }
+     const m: string = 'mutation BulkSceneUpdate($input: BulkSceneUpdateInput!)' +
+       ' { bulkSceneUpdate(input: $input) { id } }'
+@@ -1063,12 +1151,16 @@ export class StashApi {
+ 
+   /** 批量收藏 / 取消收藏（多选时用） */
+   async setScenesFavorite(sceneIds: string[], favorite: boolean): Promise<boolean> {
++    StashApi.favTagJustCreated = false
+     if (sceneIds.length === 0) {
+       return true
+     }
+-    const tagId: string = await this.favoriteTagId()
++    let tagId: string = await this.favoriteTagId()
+     if (tagId.length === 0) {
+-      throw new ApiException('找不到收藏标签「' + StashApi.FAVORITE_TAG_NAME + '」')
++      if (!favorite) {
++        return true
++      }
++      tagId = await this.ensureFavoriteTag()
+     }
+     let idArr: string = '['
+     for (let i = 0; i < sceneIds.length; i++) {
+@@ -1291,6 +1383,16 @@ export class StashApi {
+   async findScenesFiltered(
+     page: number, perPage: number, q: string, sort: string, direction: string, sceneFilterJson: string
+   ): Promise<SceneDto[]> {
++    const p: ScenePage = await this.findScenesFilteredCounted(
++      page, perPage, q, sort, direction, sceneFilterJson)
++    return p.scenes
++  }
++
++  /** 同上，但把服务端返回的 count 一起带回来（列表用它显示总数 / 校验计数） */
++  async findScenesFilteredCounted(
++    page: number, perPage: number, q: string, sort: string, direction: string, sceneFilterJson: string
++  ): Promise<ScenePage> {
++    const out: ScenePage = new ScenePage()
+     let gq: string = 'query FindScenes($filter: FindFilterType!, $sf: SceneFilterType) { findScenes(filter: $filter, scene_filter: $sf) { count scenes {'
+     gq = gq + ' id title date rating100 o_counter play_count organized paths { screenshot webp }'
+     gq = gq + ' studio { id name } performers { id name } tags { id name }'
+@@ -1309,13 +1411,58 @@ export class StashApi {
+     const env = JSON.parse(text) as ScenesEnvelope
+     const data: FindScenesData | undefined = env.data
+     if (data === undefined) {
+-      return []
++      return out
+     }
+     const payload: ScenesPayload | undefined = data.findScenes
+     if (payload === undefined || payload.scenes === undefined) {
+-      return []
++      return out
+     }
+-    return payload.scenes
++    out.scenes = payload.scenes
++    out.count = payload.count === undefined ? 0 : payload.count
++    return out
++  }
++
++  /**
++   * 「待整理」分项计数：一次请求取回所有分项。
++   * filter 片段来自 SceneHealth，和列表筛选同源，保证数字与列表一致。
++   */
++  async sceneHealthCounts(defs: SceneHealthDef[]): Promise<number[]> {
++    const out: number[] = []
++    if (defs.length === 0) {
++      return out
++    }
++    let decls: string = '$f: FindFilterType!'
++    let vars: string = '{"f":{"page":1,"per_page":1}'
++    let body: string = ''
++    for (let i = 0; i < defs.length; i++) {
++      const idx: string = i.toString()
++      decls = decls + ', $s' + idx + ': SceneFilterType!'
++      vars = vars + ',"s' + idx + '":' + sceneHealthFilterJson(defs[i].key)
++      if (i > 0) {
++        body = body + ' '
++      }
++      body = body + 'c' + idx + ': findScenes(filter: $f, scene_filter: $s' + idx + ') { count }'
++    }
++    vars = vars + '}'
++    const gq: string = 'query(' + decls + ') { ' + body + ' }'
++    const text: string = await this.query(gq, vars, 20000)
++    this.throwIfErrors(text)
++    const env = JSON.parse(text) as Record<string, Object>
++    const dv = env['data']
++    if (dv === undefined || dv === null) {
++      throw new ApiException('读取待整理计数失败：服务端未返回结果')
++    }
++    const data = dv as Record<string, Object>
++    for (let i = 0; i < defs.length; i++) {
++      const node = data['c' + i.toString()]
++      if (node === undefined || node === null) {
++        out.push(0)
++        continue
++      }
++      const cv = (node as Record<string, Object>)['count']
++      out.push(cv === undefined || cv === null ? 0 : cv as number)
++    }
++    return out
+   }
+ 
+   /** 更新短片（评分 / 标题 / 简介 / 已整理） */
+@@ -2437,12 +2584,17 @@ export class StashApi {
+ 
+   /* ============ 去重 / 合并 / 识别 / 插件 / 标签集合详情 ============ */
+ 
+-  /** 重复短片分组（distance 越小越严格，0 表示完全相同的指纹） */
++  /**
++   * 重复短片分组（distance 越小越严格，0 表示完全相同的指纹）
++   *
++   * 不带 duration_diff：去重页用 files 里的时长在本地过滤，
++   * 这样拖动阈值即时生效、放宽阈值也不用重新扫描。
++   */
+   async findDuplicateScenes(distance: number): Promise<SceneDto[][]> {
+     let gq: string = 'query Dup($d: Int) { findDuplicateScenes(distance: $d) {'
+     gq = gq + ' id title date rating100 play_count o_counter organized paths { screenshot webp }'
+     gq = gq + ' studio { id name } performers { id name } tags { id name }'
+-    gq = gq + ' files { height duration } captions { caption_type } } }'
++    gq = gq + ' files { width height duration size } captions { caption_type } } }'
+     const env = JSON.parse(await this.query(gq, '{"d":' + distance.toString() + '}', 60000)) as DupEnvelope
+     const data: DupData | undefined = env.data
+     if (data === undefined || data.findDuplicateScenes === undefined) {
+@@ -2974,3 +3126,8 @@ interface StudioEnvelope {
+ interface FindStudioData {
+   findStudio?: StudioDto | null
+ }
++
++// 档案切换时 AppSettings 通过 CacheRegistry 统一清理，避免 AppSettings 反向 import 本文件
++CacheRegistry.register((): void => {
++  StashApi.clearServerCaches()
++})
+diff --git a/native/entry/src/main/ets/common/BatchQueue.ets b/native/entry/src/main/ets/common/BatchQueue.ets
+index acbe865720b3b9c1c6d92072f9475b257a0c5005..7cbf252fa47ef03a6506c54ce5709f8bafc22c99 100644
+--- a/native/entry/src/main/ets/common/BatchQueue.ets
++++ b/native/entry/src/main/ets/common/BatchQueue.ets
+@@ -7,6 +7,7 @@
+ import { StashApi } from '../api/StashApi'
+ import { AppSettings } from '../settings/AppSettings'
+ import { bumpScenes } from './DataVersion'
++import { CacheRegistry } from './CacheRegistry'
+ 
+ export class BatchJob {
+   id: string = ''
+@@ -110,6 +111,21 @@ export class BatchQueue {
+     }
+   }
+ 
++  /** 切换（或改配置）服务器档案：立刻停掉所有任务，避免拿旧 id 写新服务器 */
++  abortAll(): void {
++    let changed: boolean = false
++    for (let i = 0; i < this.jobs.length; i++) {
++      if (this.jobs[i].running) {
++        this.jobs[i].running = false
++        this.jobs[i].message = '服务器档案已切换，任务中止'
++        changed = true
++      }
++    }
++    if (changed) {
++      this.publish()
++    }
++  }
++
+   /** 取消（剩下的不再执行） */
+   cancel(id: string): void {
+     for (let i = 0; i < this.jobs.length; i++) {
+@@ -132,3 +148,8 @@ export class BatchQueue {
+     this.publish()
+   }
+ }
++
++// 档案切换 / 改服务器配置时，未完成的批量任务必须中止（它们按 id 写数据）
++CacheRegistry.register((): void => {
++  BatchQueue.instance.abortAll()
++})
+diff --git a/native/entry/src/main/ets/common/NetSwitch.ets b/native/entry/src/main/ets/common/NetSwitch.ets
+index 8164b2d35143b16a4a393fbd3124fc30e8aaf251..2f0685ac40faa28cf296ba55307abf92fa4fb537 100644
+--- a/native/entry/src/main/ets/common/NetSwitch.ets
++++ b/native/entry/src/main/ets/common/NetSwitch.ets
+@@ -14,11 +14,17 @@ export class NetSwitch {
+ 
+   /** 探测某个地址是否可用 */
+   static async probe(base: string, apiKey: string, timeoutMs: number = 3000): Promise<boolean> {
++    return (await NetSwitch.probeLatency(base, apiKey, timeoutMs)) >= 0
++  }
++
++  /** 探测并返回实测往返毫秒；不可达返回 -1（用于档案列表的延迟徽标） */
++  static async probeLatency(base: string, apiKey: string, timeoutMs: number = 3000): Promise<number> {
+     const url: string = base.length > 0 ? base : ''
+     if (url.length === 0) {
+-      return false
++      return -1
+     }
+     const client = http.createHttp()
++    const started: number = Date.now()
+     try {
+       const body: string = '{"query":"query { version { version } }"}'
+       const remoteValidation: http.RemoteValidation = AppSettings.instance.verifyTls ? 'system' : 'skip'
+@@ -35,9 +41,12 @@ export class NetSwitch {
+         remoteValidation: remoteValidation
+       })
+       const code: number = resp.responseCode
+-      return code >= 200 && code < 500
++      if (code < 200 || code >= 500) {
++        return -1
++      }
++      return Date.now() - started
+     } catch (e) {
+-      return false
++      return -1
+     } finally {
+       client.destroy()
+     }
+@@ -46,6 +55,11 @@ export class NetSwitch {
+   /** 依据可达性选择内外网 */
+   static async autoPick(force: boolean = false): Promise<AddrSlot> {
+     const s: AppSettings = AppSettings.instance
++    // 手动锁定时不探测、不改地址（请求失败的重试也不能绕过锁）
++    if (s.networkMode === 'lan' || s.networkMode === 'wan') {
++      s.setSlot(s.networkMode === 'wan' ? AddrSlot.WAN : AddrSlot.LAN)
++      return s.activeSlot
++    }
+     const now: number = Date.now()
+     // 10 秒内不重复探测，避免频繁抖动
+     if (!force && now - NetSwitch.lastPick < 10000) {
+diff --git a/native/entry/src/main/ets/components/BatchEditSheet.ets b/native/entry/src/main/ets/components/BatchEditSheet.ets
+index dc04da9a5cf2af094778c823395cd1f3e96f6ac0..a0501f40d22b28374241bb227950fe7e5270852a 100644
+--- a/native/entry/src/main/ets/components/BatchEditSheet.ets
++++ b/native/entry/src/main/ets/components/BatchEditSheet.ets
+@@ -1,7 +1,8 @@
+ /**
+- * StashSift — 批量编辑面板（收藏 / 评分）
++ * StashSift — 批量编辑面板（收藏 / 评分 / 整理状态）
+  *
+- * favorite: -1 不改、0 取消收藏、1 收藏；rating100: -1 不改、0 清除、20~100 评分。
++ * favorite: -1 不改、0 取消收藏、1 收藏；rating100: -1 不改、0 清除、20~100 评分；
++ * organized: -1 不改、0 标记未整理、1 标记已整理。
+  */
+ import { GlassTheme, currentGlassTheme } from '../common/GlassUtils'
+ import { Pressable } from './Pressable'
+@@ -17,10 +18,15 @@ export struct BatchEditSheet {
+   @Prop allowFavorite: boolean = true
+   /** 是否提供评分项（标签暂不支持评分） */
+   @Prop allowRating: boolean = true
++  /** 是否提供整理状态项（只有短片支持） */
++  @Prop allowOrganized: boolean = false
+   onClose: () => void = () => {}
+   onApply: (favorite: number, rating100: number) => void = () => {}
++  /** 整理状态单独回调：只有 allowOrganized 且真的选了才触发 */
++  onApplyOrganized: (organized: number) => void = () => {}
+   @State favorite: number = -1
+   @State rating100: number = -1
++  @State organized: number = -1
+ 
+   @Builder
+   choiceChip(label: string, active: boolean, onTap: () => void) {
+@@ -114,6 +120,26 @@ export struct BatchEditSheet {
+           }
+           .width('100%')
+           }
++
++          if (this.allowOrganized) {
++            Text('整理状态')
++              .fontSize(12)
++              .fontColor(this.theme.textSecondary)
++              .width('100%')
++              .margin({ top: 10, bottom: 6 })
++            Flex({ wrap: FlexWrap.Wrap }) {
++              this.choiceChip('不改动', this.organized === -1, () => {
++                this.organized = -1
++              })
++              this.choiceChip('标记已整理', this.organized === 1, () => {
++                this.organized = 1
++              })
++              this.choiceChip('标记未整理', this.organized === 0, () => {
++                this.organized = 0
++              })
++            }
++            .width('100%')
++          }
+         }
+         .width('100%')
+         .padding({ left: PAD_PAGE, right: PAD_PAGE })
+@@ -122,7 +148,8 @@ export struct BatchEditSheet {
+       .scrollBar(BarState.Off)
+ 
+       Row() {
+-        Text(this.favorite === -1 && this.rating100 === -1 ? '未选择改动' : '将应用到选中项')
++        Text(this.favorite === -1 && this.rating100 === -1 && this.organized === -1
++          ? '未选择改动' : '将应用到选中项')
+           .fontSize(12)
+           .fontColor(this.theme.textSecondary)
+           .layoutWeight(1)
+@@ -143,10 +170,15 @@ export struct BatchEditSheet {
+           .fontColor(Color.White)
+           .borderRadius(RADIUS_CHIP)
+           .margin({ left: 8 })
+-          .enabled(!this.busy && (this.favorite >= 0 || this.rating100 >= 0))
++          .enabled(!this.busy && (this.favorite >= 0 || this.rating100 >= 0 || this.organized >= 0))
+           .onClick(() => {
+             tapFeedback()
+-            this.onApply(this.favorite, this.rating100)
++            if (this.favorite >= 0 || this.rating100 >= 0) {
++              this.onApply(this.favorite, this.rating100)
++            }
++            if (this.organized >= 0) {
++              this.onApplyOrganized(this.organized)
++            }
+           })
+       }
+       .width('100%')
+diff --git a/native/entry/src/main/ets/models/SceneFilter.ets b/native/entry/src/main/ets/models/SceneFilter.ets
+index 4be9b1a41309fe995a8ec70f2b0aecace37152bc..b3edb44ac4849e1e82c3fb6a4ae339f45bb29761 100644
+--- a/native/entry/src/main/ets/models/SceneFilter.ets
++++ b/native/entry/src/main/ets/models/SceneFilter.ets
+@@ -3,6 +3,7 @@
+  *
+  * 直接产出 findScenes 的 scene_filter JSON 字符串。
+  */
++import { CacheRegistry } from '../common/CacheRegistry'
+ 
+ /** 分辨率档位 */
+ export class ResOption {
+@@ -177,3 +178,8 @@ export function daysAgoDate(days: number): string {
+   const ds: string = day < 10 ? '0' + day.toString() : day.toString()
+   return y.toString() + '-' + ms + '-' + ds
+ }
++
++// 切换服务器档案时清空当前筛选：里面的演员 / 标签 id 属于上一台服务器
++CacheRegistry.register((): void => {
++  SceneFilterState.instance.reset()
++})
+diff --git a/native/entry/src/main/ets/models/SceneHealth.ets b/native/entry/src/main/ets/models/SceneHealth.ets
+new file mode 100644
+index 0000000000000000000000000000000000000000..2e3b18991960f9f4ad5f5037e5e5a13d8696bcc2
+--- /dev/null
++++ b/native/entry/src/main/ets/models/SceneHealth.ets
+@@ -0,0 +1,49 @@
++/**
++ * StashSift — 「待整理」体检项
++ *
++ * filter 片段按 Stash v0.31.1 的 schema 与 pkg/sqlite 实现核对：
++ * - organized：SceneFilterType.organized 是 Boolean
++ * - performers：MultiCriterionInput，IS_NULL 走 LEFT JOIN performers_scenes 后判空
++ * - tags：HierarchicalMultiCriterionInput，IS_NULL 同上
++ * - rating100：IntCriterionInput，IS_NULL → scenes.rating100 IS NULL（0 分即未评分）
++ * - file_count：IntCriterionInput，服务端按 (SELECT COUNT(*) FROM scenes_files …) 比较
++ *
++ * 资料库卡片的计数和短片列表的筛选都用这里的同一份片段，避免数字和列表对不上。
++ */
++export class SceneHealthDef {
++  key: string = ''
++  label: string = ''
++  hint: string = ''
++  /** scene_filter 里的一个 JSON 片段，不含外层花括号 */
++  filter: string = ''
++
++  constructor(key: string, label: string, hint: string, filter: string) {
++    this.key = key
++    this.label = label
++    this.hint = hint
++    this.filter = filter
++  }
++}
++
++export const SCENE_HEALTH_DEFS: SceneHealthDef[] = [
++  new SceneHealthDef('unorganized', '未整理', '还没标记为已整理', '"organized":false'),
++  new SceneHealthDef('noPerformers', '无演员', '一个演员都没有', '"performers":{"modifier":"IS_NULL"}'),
++  new SceneHealthDef('noTags', '无标签', '一个标签都没有', '"tags":{"modifier":"IS_NULL"}'),
++  new SceneHealthDef('unrated', '0 分', '没有评分（未评分）', '"rating100":{"value":0,"modifier":"IS_NULL"}'),
++  new SceneHealthDef('noFiles', '缺文件', '没有文件记录', '"file_count":{"value":0,"modifier":"EQUALS"}')
++]
++
++export function sceneHealthDef(key: string): SceneHealthDef | null {
++  for (let i = 0; i < SCENE_HEALTH_DEFS.length; i++) {
++    if (SCENE_HEALTH_DEFS[i].key === key) {
++      return SCENE_HEALTH_DEFS[i]
++    }
++  }
++  return null
++}
++
++/** 供 findScenes 直接使用的 scene_filter JSON（带花括号） */
++export function sceneHealthFilterJson(key: string): string {
++  const d: SceneHealthDef | null = sceneHealthDef(key)
++  return d === null ? '{}' : '{' + d.filter + '}'
++}
+diff --git a/native/entry/src/main/ets/pages/DedupePage.ets b/native/entry/src/main/ets/pages/DedupePage.ets
+index 44974b961a0bcf136652b3c692db2744d33837d8..6df973575593db75edc07f23daf1d251d9bc5094 100644
+--- a/native/entry/src/main/ets/pages/DedupePage.ets
++++ b/native/entry/src/main/ets/pages/DedupePage.ets
+@@ -1,5 +1,9 @@
+ /**
+  * StashSift — 去重 / 合并（基于 phash 距离）
++ *
++ * 扫描结果按组展示：组内点封面选「保留哪一条」，其余条目显示与它的
++ * 时长 / 大小 / 分辨率差异；时长差用 files 里的数据在本地过滤，
++ * 拖动阈值即时生效（不重新请求服务端）。
+  */
+ import { router } from '@kit.ArkUI'
+ import { StashApi } from '../api/StashApi'
+@@ -7,18 +11,43 @@ import { AppSettings } from '../settings/AppSettings'
+ import { Scene, SceneDto } from '../models/Models'
+ import { AuthImage } from '../components/AuthImage'
+ import { GlassNavBar } from '../components/GlassNavBar'
+-import { GlassStyle, GlassTheme, GlassBackdrop, currentGlassTheme, currentBackdrop } from '../common/GlassUtils'
+-import { RADIUS_CARD, RADIUS_CHIP, PAD_PAGE, GAP_M, GAP_S } from '../common/Responsive'
++import {
++  GlassStyle, GlassTheme, GlassBackdrop, currentGlassTheme, currentBackdrop, HMS_ERROR
++} from '../common/GlassUtils'
++import { RADIUS_CARD, RADIUS_CHIP, RADIUS_S, PAD_PAGE, GAP_M, GAP_S } from '../common/Responsive'
+ import { L10n } from '../settings/L10n'
+ import { Pressable } from '../components/Pressable'
+ 
++/** 一组重复短片：keepId 是用户选中的「保留」条目 */
++class DupGroup {
++  key: string = ''
++  scenes: Scene[] = []
++  keepId: string = ''
++
++  constructor(key: string, scenes: Scene[], keepId: string) {
++    this.key = key
++    this.scenes = scenes
++    this.keepId = keepId
++  }
++}
++
+ @Entry
+ @Component
+ struct DedupePage {
+-  @State groups: Scene[][] = []
++  @State groups: DupGroup[] = []
++  /** 指纹距离：0 = 完全一致，越大越宽松 */
+   @State distance: number = 0
+-  @State loading: boolean = false
++  /** 时长差上限（秒），0 = 不限 */
++  @State maxDurDiff: number = 0
++  @State scanned: boolean = false
++  @State busy: boolean = false
+   @State message: string = ''
++  /** 非空表示删除确认浮层打开（值是组 key） */
++  @State confirmKey: string = ''
++  /** 确认浮层里「同时删除磁盘文件」，默认关闭 */
++  @State deleteFiles: boolean = false
++  /** 删文件时必须手输的确认词 */
++  @State typedConfirm: string = ''
+   @State theme: GlassTheme = currentGlassTheme()
+   @State bd: GlassBackdrop = currentBackdrop()
+   @StorageProp('langVersion') langVersion: number = 0
+@@ -36,94 +65,428 @@ struct DedupePage {
+   }
+ 
+   private async scan(): Promise<void> {
+-    this.loading = true
+-    this.message = ''
++    this.busy = true
++    this.message = '正在扫描…'
+     try {
+       const api = new StashApi(AppSettings.instance.baseUrl, AppSettings.instance.apiKey)
+       const raw: SceneDto[][] = await api.findDuplicateScenes(this.distance)
+-      const out: Scene[][] = []
++      const out: DupGroup[] = []
+       for (let i = 0; i < raw.length; i++) {
+-        out.push(Scene.listFromDto(raw[i]))
++        const scenes: Scene[] = Scene.listFromDto(raw[i])
++        if (scenes.length < 2) {
++          continue
++        }
++        out.push(new DupGroup(scenes[0].id, scenes, scenes[0].id))
+       }
+       this.groups = out
+-      this.message = out.length === 0 ? '没有找到重复项（距离越小越严格）' : ('找到 ' + out.length.toString() + ' 组重复')
++      this.scanned = true
++      this.message = out.length === 0
++        ? '没有找到重复项（调大指纹距离再试）'
++        : ('找到 ' + out.length.toString() + ' 组重复')
+     } catch (e) {
+       this.message = '扫描失败：' + (e as Error).message
+     }
+-    this.loading = false
++    this.busy = false
+   }
+ 
+-  /** 保留第一个，删除其余 */
+-  private async keepFirst(g: Scene[]): Promise<void> {
+-    if (g.length < 2) {
++  /** 组内时长跨度（秒）；没有可用的时长数据时返回 0，避免误过滤 */
++  private groupSpread(g: DupGroup): number {
++    let min: number = -1
++    let max: number = -1
++    for (let i = 0; i < g.scenes.length; i++) {
++      const d: number = g.scenes[i].duration
++      if (d <= 0) {
++        continue
++      }
++      if (min < 0 || d < min) {
++        min = d
++      }
++      if (max < 0 || d > max) {
++        max = d
++      }
++    }
++    if (min < 0) {
++      return 0
++    }
++    return max - min
++  }
++
++  /** 本地时长差过滤：只隐藏跨度超阈值的组，不重新请求服务端 */
++  private visibleGroups(): DupGroup[] {
++    if (this.maxDurDiff <= 0) {
++      return this.groups
++    }
++    const out: DupGroup[] = []
++    for (let i = 0; i < this.groups.length; i++) {
++      if (this.groupSpread(this.groups[i]) <= this.maxDurDiff) {
++        out.push(this.groups[i])
++      }
++    }
++    return out
++  }
++
++  private hiddenCount(): number {
++    return this.groups.length - this.visibleGroups().length
++  }
++
++  private groupOfKey(key: string): DupGroup | null {
++    for (let i = 0; i < this.groups.length; i++) {
++      if (this.groups[i].key === key) {
++        return this.groups[i]
++      }
++    }
++    return null
++  }
++
++  private keepOf(g: DupGroup): Scene | null {
++    for (let i = 0; i < g.scenes.length; i++) {
++      if (g.scenes[i].id === g.keepId) {
++        return g.scenes[i]
++      }
++    }
++    return null
++  }
++
++  /** 改组内保留项；重建数组，保证 ForEach（key 含 keepId）能刷新 */
++  private selectKeep(g: DupGroup, id: string): void {
++    const out: DupGroup[] = []
++    for (let i = 0; i < this.groups.length; i++) {
++      const cur: DupGroup = this.groups[i]
++      if (cur.key === g.key) {
++        out.push(new DupGroup(cur.key, cur.scenes, id))
++      } else {
++        out.push(cur)
++      }
++    }
++    this.groups = out
++  }
++
++  private titleOf(s: Scene): string {
++    return s.title.length === 0 ? '（无标题）' : s.title
++  }
++
++  private durText(sec: number): string {
++    if (sec <= 0) {
++      return '—'
++    }
++    const total: number = Math.round(sec)
++    const h: number = Math.floor(total / 3600)
++    const m: number = Math.floor((total % 3600) / 60)
++    const s: number = total % 60
++    const ss: string = s < 10 ? '0' + s.toString() : s.toString()
++    if (h > 0) {
++      const mm: string = m < 10 ? '0' + m.toString() : m.toString()
++      return h.toString() + ':' + mm + ':' + ss
++    }
++    return m.toString() + ':' + ss
++  }
++
++  private sizeText(bytes: number): string {
++    if (bytes <= 0) {
++      return '—'
++    }
++    const gb: number = bytes / (1024 * 1024 * 1024)
++    if (gb >= 1) {
++      return gb.toFixed(2) + ' GB'
++    }
++    const mb: number = bytes / (1024 * 1024)
++    if (mb >= 1) {
++      return mb.toFixed(1) + ' MB'
++    }
++    return (bytes / 1024).toFixed(0) + ' KB'
++  }
++
++  /** 短片所有文件的体积合计（多文件短片不只看首个文件） */
++  private filesSizeOf(s: Scene): number {
++    let total: number = 0
++    for (let i = 0; i < s.files.length; i++) {
++      total = total + s.files[i].size
++    }
++    return total
++  }
++
++  private resText(s: Scene): string {
++    if (s.files.length === 0) {
++      return '—'
++    }
++    const w: number = s.files[0].width
++    const h: number = s.files[0].height
++    if (w <= 0 || h <= 0) {
++      return '—'
++    }
++    return w.toString() + '×' + h.toString()
++  }
++
++  /** 与「保留」条目相比的差异摘要 */
++  private diffText(keep: Scene, s: Scene): string {
++    const parts: string[] = []
++    if (keep.duration > 0 && s.duration > 0) {
++      const d: number = s.duration - keep.duration
++      parts.push(d === 0 ? '时长相同'
++        : ('时长 ' + (d > 0 ? '+' : '-') + this.durText(Math.abs(d))))
++    }
++    const keepSize: number = this.filesSizeOf(keep)
++    const dsz: number = this.filesSizeOf(s) - keepSize
++    if (keepSize > 0 && dsz !== 0) {
++      parts.push('大小 ' + (dsz > 0 ? '+' : '-') + this.sizeText(Math.abs(dsz)))
++    }
++    const keepRes: string = this.resText(keep)
++    const res: string = this.resText(s)
++    if (keepRes !== '—' && res !== '—' && keepRes !== res) {
++      parts.push('分辨率不同')
++    }
++    return parts.length === 0 ? '与所选一致' : parts.join(' · ')
++  }
++
++  /** 与组内当前保留项比较（保留项可能还没选中） */
++  private diffOf(g: DupGroup, s: Scene): string {
++    if (s.id === g.keepId) {
++      return '当前保留'
++    }
++    const keep: Scene | null = this.keepOf(g)
++    if (keep === null) {
++      return '与所选一致'
++    }
++    return this.diffText(keep, s)
++  }
++
++  private keepTitleOf(g: DupGroup): string {
++    const keep: Scene | null = this.keepOf(g)
++    return keep === null ? '—' : this.titleOf(keep)
++  }
++
++  private openConfirm(g: DupGroup): void {
++    this.confirmKey = g.key
++    this.deleteFiles = false
++    this.typedConfirm = ''
++  }
++
++  private closeConfirm(): void {
++    this.confirmKey = ''
++    this.deleteFiles = false
++    this.typedConfirm = ''
++  }
++
++  private canDelete(): boolean {
++    if (!this.deleteFiles) {
++      return true
++    }
++    return this.typedConfirm.trim() === '删除文件'
++  }
++
++  /** 删除组内除保留项以外的所有条目 */
++  private async doDelete(): Promise<void> {
++    const g: DupGroup | null = this.groupOfKey(this.confirmKey)
++    if (g === null) {
+       return
+     }
+     const ids: string[] = []
+-    for (let i = 1; i < g.length; i++) {
+-      ids.push(g[i].id)
++    for (let i = 0; i < g.scenes.length; i++) {
++      if (g.scenes[i].id !== g.keepId) {
++        ids.push(g.scenes[i].id)
++      }
++    }
++    if (ids.length === 0) {
++      this.closeConfirm()
++      return
+     }
++    const withFile: boolean = this.deleteFiles
++    this.busy = true
+     try {
+       const api = new StashApi(AppSettings.instance.baseUrl, AppSettings.instance.apiKey)
+-      await api.destroyScenes(ids, false)
+-      this.message = '已删除 ' + ids.length.toString() + ' 个重复项（文件保留）'
++      await api.destroyScenes(ids, withFile)
++      this.closeConfirm()
+       await this.scan()
++      this.message = '已删除 ' + ids.length.toString() + ' 条重复项' +
++        (withFile ? '（含磁盘文件）' : '（文件保留）')
+     } catch (e) {
+       this.message = '删除失败：' + (e as Error).message
+     }
++    this.busy = false
+   }
+ 
+-  /** 其余合并到第一个 */
+-  private async mergeIntoFirst(g: Scene[]): Promise<void> {
+-    if (g.length < 2) {
+-      return
+-    }
++  /** 其余条目合并到选中的保留项 */
++  private async mergeIntoKept(g: DupGroup): Promise<void> {
+     const ids: string[] = []
+-    for (let i = 1; i < g.length; i++) {
+-      ids.push(g[i].id)
++    for (let i = 0; i < g.scenes.length; i++) {
++      if (g.scenes[i].id !== g.keepId) {
++        ids.push(g.scenes[i].id)
++      }
++    }
++    if (ids.length === 0) {
++      return
+     }
++    this.busy = true
+     try {
+       const api = new StashApi(AppSettings.instance.baseUrl, AppSettings.instance.apiKey)
+-      await api.mergeScenes(ids, g[0].id, true, true)
+-      this.message = '已合并 ' + ids.length.toString() + ' 个到第一个'
++      await api.mergeScenes(ids, g.keepId, true, true)
+       await this.scan()
++      this.message = '已合并 ' + ids.length.toString() + ' 条到所选保留项'
+     } catch (e) {
+       this.message = '合并失败：' + (e as Error).message
+     }
++    this.busy = false
++  }
++
++  @Builder
++  sliderCard() {
++    Column() {
++      Row() {
++        Text('指纹距离').fontSize(13).fontColor(this.theme.textPrimary)
++        Blank()
++        Text(this.distance === 0 ? '完全一致' : this.distance.toString())
++          .fontSize(12).fontColor(this.theme.brandColor)
++      }
++      .width('100%')
++
++      Slider({
++        value: this.distance,
++        min: 0,
++        max: 20,
++        step: 1,
++        style: SliderStyle.OutSet
++      })
++        .width('100%')
++        .trackThickness(4)
++        .selectedColor(this.theme.brandColor)
++        .trackColor(this.theme.chipBg)
++        .blockColor(this.theme.brandColor)
++        .onChange((v: number) => {
++          this.distance = Math.round(v)
++        })
++
++      Text('0 = 完全一致；调大后会多出相似但不完全相同的条目')
++        .fontSize(10).fontColor(this.theme.textSecondary)
++        .width('100%').margin({ bottom: GAP_M })
++
++      Row() {
++        Text('时长差').fontSize(13).fontColor(this.theme.textPrimary)
++        Blank()
++        Text(this.maxDurDiff <= 0 ? '不限' : ('≤ ' + this.maxDurDiff.toString() + ' 秒'))
++          .fontSize(12).fontColor(this.theme.brandColor)
++      }
++      .width('100%')
++
++      Slider({
++        value: this.maxDurDiff,
++        min: 0,
++        max: 300,
++        step: 5,
++        style: SliderStyle.OutSet
++      })
++        .width('100%')
++        .trackThickness(4)
++        .selectedColor(this.theme.brandColor)
++        .trackColor(this.theme.chipBg)
++        .blockColor(this.theme.brandColor)
++        .onChange((v: number) => {
++          this.maxDurDiff = Math.round(v)
++        })
++
++      Text('0 = 不限；组内时长跨度超过阈值就整组隐藏（本地过滤，拖动即时生效）')
++        .fontSize(10).fontColor(this.theme.textSecondary)
++        .width('100%')
++
++      Row() {
++        Pressable({
++          onTap: () => {
++            if (!this.busy) {
++              this.scan()
++            }
++          },
++          haptic: true
++        }) {
++          Text(this.busy ? '处理中…' : '开始扫描')
++            .fontSize(12).fontColor(this.busy ? this.theme.textSecondary : Color.White)
++            .backgroundColor(this.busy ? this.theme.chipBg : this.theme.brandColor)
++            .borderRadius(RADIUS_CHIP)
++            .padding({ left: 14, right: 14, top: 7, bottom: 7 })
++        }
++      }
++      .width('100%').justifyContent(FlexAlign.End).margin({ top: GAP_M })
++    }
++    .width('100%').padding(GAP_M)
++    .backgroundColor(this.theme.cardBg).borderRadius(RADIUS_CARD)
++    .border({ width: 1, color: this.theme.cardBorder })
++    .backgroundEffect({ radius: 20, saturation: 1.35 })
++    .margin({ left: PAD_PAGE, right: PAD_PAGE, bottom: GAP_S })
+   }
+ 
+   @Builder
+-  chip(label: string, active: boolean, onTap: () => void) {
+-    Pressable({ onTap: onTap, haptic: true }) {
+-      Text(label)
+-        .fontSize(12)
+-        .fontColor(active ? Color.White : this.theme.textSecondary)
+-        .backgroundColor(active ? this.theme.brandColor : this.theme.chipBg)
+-        .borderRadius(RADIUS_CHIP)
+-        .padding({ left: 12, right: 12, top: 7, bottom: 7 })
+-        .margin({ right: GAP_S, bottom: GAP_S })
++  dupItem(g: DupGroup, s: Scene) {
++    Pressable({
++      onTap: () => {
++        this.selectKeep(g, s.id)
++      },
++      haptic: true,
++      longPressEnabled: true,
++      onLongPress: () => {
++        router.pushUrl({ url: 'pages/SceneDetailPage', params: { 'id': s.id } })
++      }
++    }) {
++      Column() {
++        Stack({ alignContent: Alignment.TopEnd }) {
++          Column() {
++            AuthImage({ rawPath: s.poster })
++          }
++          .width('100%').aspectRatio(16 / 9).clip(true)
++
++          if (g.keepId === s.id) {
++            Text('保留')
++              .fontSize(10).fontColor(Color.White)
++              .backgroundColor(this.theme.brandColor)
++              .borderRadius(RADIUS_CHIP)
++              .padding({ left: 6, right: 6, top: 2, bottom: 2 })
++              .margin({ top: 4, right: 4 })
++          }
++        }
++        .width('100%')
++        .borderRadius(RADIUS_S)
++        .border({
++          width: g.keepId === s.id ? 2 : 1,
++          color: g.keepId === s.id ? this.theme.brandColor : this.theme.cardBorder
++        })
++        .clip(true)
++
++        Text(this.titleOf(s))
++          .fontSize(11).fontColor(this.theme.textPrimary)
++          .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
++          .width('100%').margin({ top: 4 })
++
++        Text(this.durText(s.duration) + ' · ' + this.sizeText(this.filesSizeOf(s)))
++          .fontSize(10).fontColor(this.theme.textSecondary)
++          .width('100%').maxLines(1).margin({ top: 2 })
++
++        Text(this.resText(s))
++          .fontSize(10).fontColor(this.theme.textSecondary)
++          .width('100%').maxLines(1)
++
++        Text(this.diffOf(g, s))
++          .fontSize(10)
++          .fontColor(g.keepId === s.id ? this.theme.textSecondary : this.theme.brandColor)
++          .width('100%').maxLines(2).margin({ top: 2 })
++      }
++      .width(156)
++      .margin({ right: GAP_S })
+     }
+   }
+ 
+   @Builder
+-  groupCard(g: Scene[]) {
++  groupCard(g: DupGroup, idx: number) {
+     Column() {
++      Row() {
++        Text('第 ' + (idx + 1).toString() + ' 组')
++          .fontSize(13).fontWeight(FontWeight.Bold).fontColor(this.theme.textPrimary)
++        Blank()
++        Text(g.scenes.length.toString() + ' 条')
++          .fontSize(11).fontColor(this.theme.textSecondary)
++      }
++      .width('100%').margin({ bottom: GAP_S })
++
+       Scroll() {
+         Row() {
+-          ForEach(g, (s: Scene) => {
+-            Pressable({
+-              onTap: () => {
+-                router.pushUrl({ url: 'pages/SceneDetailPage', params: { 'id': s.id } })
+-              }
+-            }) {
+-              Column() {
+-                Column() { AuthImage({ rawPath: s.poster }) }.width(140).aspectRatio(16 / 9).clip(true)
+-                Text(s.title.length === 0 ? '（无标题）' : s.title)
+-                  .fontSize(10).fontColor(this.theme.textSecondary)
+-                  .maxLines(2).width(140).margin({ top: 4 })
+-                  .textOverflow({ overflow: TextOverflow.Ellipsis })
+-              }
+-              .margin({ right: GAP_S })
+-            }
++          ForEach(g.scenes, (s: Scene) => {
++            this.dupItem(g, s)
+           }, (s: Scene) => s.id)
+         }
+       }
+@@ -132,27 +495,42 @@ struct DedupePage {
+       .width('100%')
+ 
+       Row() {
++        Text('保留：' + this.keepTitleOf(g))
++          .fontSize(11).fontColor(this.theme.textSecondary)
++          .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
++          .layoutWeight(1).margin({ right: GAP_S })
++
+         Pressable({
+-          onTap: () => { this.keepFirst(g) },
++          onTap: () => {
++            if (!this.busy) {
++              this.mergeIntoKept(g)
++            }
++          },
+           haptic: true
+         }) {
+-          Text('保留第一个，删其余')
+-            .fontSize(12).fontColor(this.theme.textPrimary)
+-            .backgroundColor(this.theme.chipBg).borderRadius(RADIUS_CHIP)
++          Text('合并到所选')
++            .fontSize(12).fontColor(Color.White)
++            .backgroundColor(this.theme.brandColor)
++            .borderRadius(RADIUS_CHIP)
+             .padding({ left: 12, right: 12, top: 7, bottom: 7 })
+             .margin({ right: GAP_S })
+         }
+         Pressable({
+-          onTap: () => { this.mergeIntoFirst(g) },
++          onTap: () => {
++            if (!this.busy) {
++              this.openConfirm(g)
++            }
++          },
+           haptic: true
+         }) {
+-          Text('合并到第一个')
+-            .fontSize(12).fontColor(Color.White)
+-            .backgroundColor(this.theme.brandColor).borderRadius(RADIUS_CHIP)
++          Text('删除其余')
++            .fontSize(12).fontColor(HMS_ERROR)
++            .backgroundColor(this.theme.chipBg)
++            .borderRadius(RADIUS_CHIP)
+             .padding({ left: 12, right: 12, top: 7, bottom: 7 })
+         }
+       }
+-      .width('100%').margin({ top: GAP_S })
++      .width('100%').margin({ top: GAP_M })
+     }
+     .width('100%').padding(GAP_M)
+     .backgroundColor(this.theme.cardBg).borderRadius(RADIUS_CARD)
+@@ -160,50 +538,153 @@ struct DedupePage {
+     .backgroundEffect({ radius: 20, saturation: 1.35 }).margin({ bottom: GAP_S })
+   }
+ 
+-  build() {
++  @Builder
++  confirmPanel() {
+     Column() {
+-      // 语言切换广播：读取 langVersion 让本页在切语言时重建
+-      Text(this.langVersion >= 0 ? '' : '').fontSize(0).height(0).width(0)
+-      GlassNavBar({
+-        title: L10n.translate('去重'),
+-        subtitle: this.message,
+-        theme: this.theme, style: GlassStyle.REGULAR
+-      })
++      Text('删除重复项')
++        .fontSize(16).fontWeight(FontWeight.Bold).fontColor(this.theme.textPrimary)
++        .width('100%')
+ 
+-      Flex({ wrap: FlexWrap.Wrap }) {
+-        this.chip('完全一致 (0)', this.distance === 0, () => { this.distance = 0 })
+-        this.chip('距离 5', this.distance === 5, () => { this.distance = 5 })
+-        this.chip('距离 10', this.distance === 10, () => { this.distance = 10 })
+-        this.chip('距离 20', this.distance === 20, () => { this.distance = 20 })
+-        Pressable({
+-          onTap: () => { this.scan() },
+-          haptic: true
+-        }) {
+-          Text(this.loading ? '扫描中…' : '开始扫描')
+-            .fontSize(12).fontColor(Color.White)
+-            .backgroundColor(this.theme.brandColor).borderRadius(RADIUS_CHIP)
+-            .padding({ left: 14, right: 14, top: 7, bottom: 7 })
+-        }
+-      }
+-      .width('100%').padding({ left: PAD_PAGE, right: PAD_PAGE, bottom: GAP_S })
++      Text(this.confirmKey.length === 0 ? '' : this.confirmSummary())
++        .fontSize(12).fontColor(this.theme.textSecondary)
++        .width('100%').margin({ top: GAP_S })
+ 
+-      if (this.groups.length === 0) {
++      Row() {
+         Column() {
+-          Text(this.loading ? '正在扫描…' : (this.message.length > 0 ? this.message : '选择距离后点「开始扫描」'))
+-            .fontSize(13).fontColor(this.theme.textSecondary)
++          Text('同时删除磁盘文件').fontSize(13).fontColor(this.theme.textPrimary)
++          Text('默认只删库内记录，文件留在磁盘上')
++            .fontSize(10).fontColor(this.theme.textSecondary).margin({ top: 2 })
+         }
+-        .layoutWeight(1).width('100%').justifyContent(FlexAlign.Center)
+-      } else {
+-        List({ space: 0 }) {
+-          ForEach(this.groups, (g: Scene[]) => {
+-            ListItem() {
+-              this.groupCard(g)
++        .alignItems(HorizontalAlign.Start).layoutWeight(1)
++
++        Toggle({ type: ToggleType.Switch, isOn: this.deleteFiles })
++          .selectedColor(HMS_ERROR)
++          .onChange((on: boolean) => {
++            this.deleteFiles = on
++            this.typedConfirm = ''
++          })
++      }
++      .width('100%').margin({ top: GAP_M })
++
++      if (this.deleteFiles) {
++        Text('文件将被永久删除，无法恢复。请输入「删除文件」确认：')
++          .fontSize(11).fontColor(HMS_ERROR)
++          .width('100%').margin({ top: GAP_S })
++
++        TextInput({ text: this.typedConfirm, placeholder: '删除文件' })
++          .fontSize(14).height(40).width('100%')
++          .backgroundColor(this.theme.chipBg)
++          .fontColor(this.theme.textPrimary)
++          .placeholderColor(this.theme.textSecondary)
++          .borderRadius(RADIUS_CHIP)
++          .padding({ left: 10, right: 10 })
++          .margin({ top: GAP_S })
++          .onChange((v: string) => {
++            this.typedConfirm = v
++          })
++      }
++
++      Row() {
++        Button('取消')
++          .layoutWeight(1).height(40).fontSize(14)
++          .backgroundColor(this.theme.chipBg)
++          .fontColor(this.theme.textPrimary)
++          .borderRadius(RADIUS_CHIP)
++          .enabled(!this.busy)
++          .onClick(() => {
++            this.closeConfirm()
++          })
++        Blank().width(GAP_S)
++        Button(this.deleteFiles ? '删除（含文件）' : '删除')
++          .layoutWeight(1).height(40).fontSize(14)
++          .backgroundColor(HMS_ERROR)
++          .fontColor(Color.White)
++          .borderRadius(RADIUS_CHIP)
++          .enabled(!this.busy && this.canDelete())
++          .opacity(this.canDelete() ? 1 : 0.4)
++          .onClick(() => {
++            if (this.canDelete() && !this.busy) {
++              this.doDelete()
+             }
+-          }, (g: Scene[]) => g.length > 0 ? g[0].id : '')
++          })
++      }
++      .width('100%').margin({ top: GAP_M })
++    }
++    .width('86%').padding(20)
++    .backgroundColor(this.theme.surfaceBg)
++    .borderRadius(RADIUS_CARD)
++    .border({ width: 1, color: this.theme.cardBorder })
++    .shadow({ radius: 30, color: this.theme.cardShadow })
++  }
++
++  /** 确认浮层的摘要文案（组可能已被重新扫描替换，取不到就退回空串） */
++  private confirmSummary(): string {
++    const g: DupGroup | null = this.groupOfKey(this.confirmKey)
++    if (g === null) {
++      return ''
++    }
++    const keep: Scene | null = this.keepOf(g)
++    const keepTitle: string = keep === null ? '—' : this.titleOf(keep)
++    return '保留《' + keepTitle + '》，删除其余 ' + (g.scenes.length - 1).toString() + ' 条'
++  }
++
++  build() {
++    Stack({ alignContent: Alignment.Center }) {
++      Column() {
++        // 语言切换广播：读取 langVersion 让本页在切语言时重建
++        Text(this.langVersion >= 0 ? '' : '').fontSize(0).height(0).width(0)
++        GlassNavBar({
++          title: L10n.translate('去重'),
++          subtitle: this.message,
++          theme: this.theme, style: GlassStyle.REGULAR
++        })
++
++        this.sliderCard()
++
++        if (this.groups.length > 0) {
++          Text('共 ' + this.groups.length.toString() + ' 组 · 显示 ' +
++            this.visibleGroups().length.toString() + ' 组' +
++            (this.hiddenCount() > 0 ? ('（时长差隐藏 ' + this.hiddenCount().toString() + ' 组）') : '') +
++            '　点封面选保留，长按看详情')
++            .fontSize(11).fontColor(this.theme.textSecondary)
++            .width('100%').padding({ left: PAD_PAGE, right: PAD_PAGE, bottom: GAP_S })
++        }
++
++        if (this.visibleGroups().length === 0) {
++          Column() {
++            Text(this.busy ? '正在扫描…'
++              : (this.scanned
++                ? (this.groups.length > 0 ? '当前时长差下没有可显示的组，调大阈值试试' : '没有找到重复项')
++                : '调好距离后点「开始扫描」'))
++              .fontSize(13).fontColor(this.theme.textSecondary)
++          }
++          .layoutWeight(1).width('100%').justifyContent(FlexAlign.Center)
++        } else {
++          List({ space: 0 }) {
++            ForEach(this.visibleGroups(), (g: DupGroup, idx: number) => {
++              ListItem() {
++                this.groupCard(g, idx)
++              }
++            }, (g: DupGroup) => g.key + '|' + g.keepId)
++          }
++          .layoutWeight(1).width('100%')
++          .padding({ left: PAD_PAGE, right: PAD_PAGE, bottom: 24 })
++          .scrollBar(BarState.Off)
++        }
++      }
++      .width('100%').height('100%')
++
++      if (this.confirmKey.length > 0) {
++        Column() {
++          this.confirmPanel()
+         }
+-        .layoutWeight(1).width('100%')
+-        .padding({ left: PAD_PAGE, right: PAD_PAGE, bottom: 24 })
+-        .scrollBar(BarState.Off)
++        .width('100%').height('100%')
++        .justifyContent(FlexAlign.Center)
++        .alignItems(HorizontalAlign.Center)
++        .backgroundColor('#66000000')
++        .onClick(() => {
++          // 吞掉浮层背景上的点击，避免误触到下层列表
++        })
+       }
+     }
+     .width('100%').height('100%')
+diff --git a/native/entry/src/main/ets/pages/FavoritesPage.ets b/native/entry/src/main/ets/pages/FavoritesPage.ets
+index 9757f85cf7f616903e52a4636aa71e1268a90518..193a08796c59d9d72a81d192a7ca05b184aab3a3 100644
+--- a/native/entry/src/main/ets/pages/FavoritesPage.ets
++++ b/native/entry/src/main/ets/pages/FavoritesPage.ets
+@@ -1,6 +1,8 @@
+ /**
+  * StashSift — 收藏页（短片 / 演员 / 工作室）
+  *
++ * 短片页签的「收藏」= 打上 FAVORITE 标签 + custom_fields.favorite_at，
++ * 与「已整理（organized）」是两套独立标记；标签缺失时首次收藏会自动创建。
+  * 短片页签与「短片」列表页保持同一套网格卡片样式。
+  * 三个页签各有独立的排序字段与方向，互不影响。
+  */
+diff --git a/native/entry/src/main/ets/pages/LibraryPage.ets b/native/entry/src/main/ets/pages/LibraryPage.ets
+index ba5840699bf90f81f6852db26822254574c05413..61548b1b194267d7ad9b587d97f738b7915a0199 100644
+--- a/native/entry/src/main/ets/pages/LibraryPage.ets
++++ b/native/entry/src/main/ets/pages/LibraryPage.ets
+@@ -8,12 +8,19 @@ import { GlassDock } from '../components/GlassDock'
+ import { GlassStyle, GlassTheme, GLASS_THEME_LIGHT, GlassBackdrop, currentGlassTheme, currentBackdrop, buildMaterial } from '../common/GlassUtils'
+ import { L10n } from '../settings/L10n'
+ import { Pressable } from '../components/Pressable'
++import { StashApi } from '../api/StashApi'
++import { AppSettings } from '../settings/AppSettings'
++import { SceneFilterState } from '../models/SceneFilter'
++import { SCENE_HEALTH_DEFS, SceneHealthDef } from '../models/SceneHealth'
+ 
+ @Entry
+ @Component
+ struct LibraryPage {
+   @State theme: GlassTheme = currentGlassTheme()
+   @State bd: GlassBackdrop = currentBackdrop()
++  @State healthCounts: number[] = []
++  @State healthLoading: boolean = false
++  @State healthError: string = ''
+   @StorageProp('langVersion') langVersion: number = 0
+   private entries: string[] = ['演员', '工作室', '标签', '集合', '去重']
+   private routes: string[] = [
+@@ -35,6 +42,42 @@ struct LibraryPage {
+   onPageShow(): void {
+     this.theme = currentGlassTheme()
+     this.bd = currentBackdrop()
++    // 从待整理列表返回时数量可能已变化，顺便刷新
++    this.loadHealth()
++  }
++
++  /** 一请求取回五个分项计数，filter 与短片列表同源 */
++  private async loadHealth(): Promise<void> {
++    if (this.healthLoading) {
++      return
++    }
++    this.healthLoading = true
++    this.healthError = ''
++    try {
++      const api = new StashApi(AppSettings.instance.baseUrl, AppSettings.instance.apiKey)
++      this.healthCounts = await api.sceneHealthCounts(SCENE_HEALTH_DEFS)
++    } catch (e) {
++      this.healthError = (e as Error).message
++      this.healthCounts = []
++    }
++    this.healthLoading = false
++  }
++
++  private countValue(idx: number): number {
++    return idx >= 0 && idx < this.healthCounts.length ? this.healthCounts[idx] : -1
++  }
++
++  private countText(idx: number): string {
++    if (this.healthCounts.length === 0) {
++      return this.healthLoading ? '…' : '—'
++    }
++    return this.countValue(idx).toString()
++  }
++
++  /** 进入带预置条件的短片列表：清掉常规筛选，保证列表 = 卡片数字 */
++  private openHealth(key: string): void {
++    SceneFilterState.instance.reset()
++    router.pushUrl({ url: 'pages/SceneListPage', params: { health: key } })
+   }
+   build() {
+     Stack({ alignContent: Alignment.Bottom }) {
+@@ -49,6 +92,69 @@ struct LibraryPage {
+ 
+       Scroll() {
+         Column() {
++          // 待整理体检：分项计数，点按进入带预置条件的短片列表
++          Column() {
++            GlassCard({ style: GlassStyle.REGULAR, title: L10n.translate('待整理'), theme: this.theme }) {
++              Column() {
++                if (this.healthError.length > 0) {
++                  Row() {
++                    Text('计数加载失败：' + this.healthError)
++                      .fontSize(11)
++                      .fontColor('#FFE84026')
++                      .maxLines(2)
++                      .layoutWeight(1)
++                    Text('重试')
++                      .fontSize(12)
++                      .fontColor(this.theme.brandColor)
++                      .margin({ left: 8 })
++                      .onClick(() => {
++                        this.loadHealth()
++                      })
++                  }
++                  .width('100%')
++                  .margin({ bottom: 4 })
++                }
++
++                ForEach(SCENE_HEALTH_DEFS, (def: SceneHealthDef, idx: number) => {
++                  Pressable({
++                    onTap: () => {
++                      this.openHealth(def.key)
++                    },
++                    pressScale: 0.98,
++                    pressOpacity: 0.8
++                  }) {
++                    Row() {
++                      Column() {
++                        Text(L10n.translate(def.label))
++                          .fontSize(14)
++                          .fontColor(this.theme.textPrimary)
++                        Text(L10n.translate(def.hint))
++                          .fontSize(11)
++                          .fontColor(this.theme.textSecondary)
++                          .margin({ top: 2 })
++                      }
++                      .alignItems(HorizontalAlign.Start)
++                      .layoutWeight(1)
++
++                      Text(this.countText(idx))
++                        .fontSize(18)
++                        .fontColor(this.countValue(idx) > 0 ? this.theme.brandColor : this.theme.textSecondary)
++                        .margin({ right: 8 })
++                      Text('›')
++                        .fontSize(18)
++                        .fontColor(this.theme.textSecondary)
++                    }
++                    .width('100%')
++                    .padding({ top: 8, bottom: 8 })
++                  }
++                }, (def: SceneHealthDef) => def.key)
++              }
++              .width('100%')
++            }
++          }
++          .width('100%')
++          .margin({ bottom: 12 })
++
+           ForEach(this.entries, (name: string, idx: number) => {
+             Pressable({
+               onTap: () => {
+diff --git a/native/entry/src/main/ets/pages/SceneDetailPage.ets b/native/entry/src/main/ets/pages/SceneDetailPage.ets
+index d2144a7dc6b969fb1799ad1acecbaac404296e9d..e8741eebe595550c17859b6e16c6297a1e661574 100644
+--- a/native/entry/src/main/ets/pages/SceneDetailPage.ets
++++ b/native/entry/src/main/ets/pages/SceneDetailPage.ets
+@@ -756,7 +756,7 @@ struct SceneDetailPage {
+     this.isFav = this.favTagId.length > 0 && this.scene.tagIds.indexOf(this.favTagId) >= 0
+   }
+ 
+-  /** 切换收藏：直接切「已整理」标记 */
++  /** 收藏 = FAVORITE 标签 + custom_fields.favorite_at（与「已整理」无关） */
+   /* ---------------- stash-box 识别 ---------------- */
+ 
+   /** 打开 stash-box 源选择（源列表来自服务端配置） */
+@@ -1335,14 +1335,22 @@ struct SceneDetailPage {
+     this.isFav = next            // 立即翻转，不等接口（乐观更新）
+     try {
+       // 对齐 SJP：收藏 = FAVORITE 标签（整理是另一个独立标记，不在这里动）
+-      const ok: boolean = await this.api().setSceneFavorite(this.sceneId, next)
++      const api: StashApi = this.api()
++      const ok: boolean = await api.setSceneFavorite(this.sceneId, next)
+       if (!ok) {
+         this.isFav = prev        // 失败回滚
+         this.say('操作失败：服务端未返回结果')
+         return
+       }
++      const created: boolean = api.favoriteTagWasCreated()
++      if (created) {
++        // 首次收藏自动建了标签：同步到本页，标签列表与后续判断才会生效
++        this.favTagId = await api.favoriteTagId()
++      }
+       bumpScenes()
+-      this.say(next ? '已收藏' : '已取消收藏')
++      this.say(next
++        ? ('已收藏' + (created ? '（已自动创建 FAVORITE 标签）' : ''))
++        : '已取消收藏')
+       await this.refreshQuiet()
+       // 服务端已确认成功：仍以本次结果为准，
+       // 避免 refreshQuiet → loadFavState() 用旧标签把状态打回「未收藏」
+diff --git a/native/entry/src/main/ets/pages/SceneListPage.ets b/native/entry/src/main/ets/pages/SceneListPage.ets
+index f629ac8622d9e948af35ef5da272849a57e24379..a48c5f4c638ea9473333ff757ebe431a9c3a11c8 100644
+--- a/native/entry/src/main/ets/pages/SceneListPage.ets
++++ b/native/entry/src/main/ets/pages/SceneListPage.ets
+@@ -2,16 +2,20 @@
+  * StashSift — 短片列表（对齐原版 UI：工具行 + 搜索行 + 双列封面网格）
+  */
+ import { router } from '@kit.ArkUI'
+-import { StashApi } from '../api/StashApi'
++import { common } from '@kit.AbilityKit'
++import { StashApi, ScenePage } from '../api/StashApi'
+ import { AppSettings } from '../settings/AppSettings'
+-import { Scene, SceneDto, SceneFile } from '../models/Models'
++import { Scene, SceneFile } from '../models/Models'
+ import { AuthImage } from '../components/AuthImage'
+ import { GlassNavBar } from '../components/GlassNavBar'
+ import { GlassDock } from '../components/GlassDock'
+-import { GlassStyle, GlassTheme, GLASS_THEME_LIGHT, GLASS_THEME_DARK, GlassBackdrop, currentGlassTheme, currentBackdrop, buildMaterial } from '../common/GlassUtils'
++import { BatchEditSheet } from '../components/BatchEditSheet'
++import { Exporter, ExportSaveResult } from '../common/Exporter'
++import { GlassStyle, GlassTheme, GLASS_THEME_LIGHT, GLASS_THEME_DARK, GlassBackdrop, currentGlassTheme, currentBackdrop, buildMaterial, HMS_ERROR } from '../common/GlassUtils'
+ import { L10n } from '../settings/L10n'
+ import { bumpScenes, scenesVersion } from '../common/DataVersion'
+ import { SceneFilterState } from '../models/SceneFilter'
++import { SceneHealthDef, sceneHealthDef, sceneHealthFilterJson } from '../models/SceneHealth'
+ import { LayoutSpec, layoutFor, columnsTemplate, RADIUS_XS, RADIUS_S, RADIUS_CHIP, RADIUS_CARD, PAD_PAGE, GAP_S, GAP_M, DOCK_H, DOCK_MARGIN, RADIUS_DOCK } from '../common/Responsive'
+ import { BatchQueue, BatchJob } from '../common/BatchQueue'
+ import { SceneGroupRow } from '../models/Models'
+@@ -57,12 +61,26 @@ struct SceneListPage {
+   @State sortMenuOpen: boolean = false
+   @State onlyOrganized: boolean = false
+   @State errorText: string = ''
++  /** 从资料库「待整理」卡片进入时的预置条件；空串 = 无 */
++  @State healthKey: string = ''
++  /** 当前条件下的命中总数（-1 = 还没拿到） */
++  @State totalCount: number = -1
+   @State selectMode: boolean = false
+   @State selected: string[] = []
+   @State busy: boolean = false
+   @StorageProp('batchActive') batchActive: number = 0
+   @StorageProp('batchVersion') batchVersion: number = 0
+   @State panel: string = ''
++  /** 批量编辑面板：'rate' 评分 / 'organize' 整理状态 */
++  @State editMode: string = ''
++  /** 批量删除确认浮层 */
++  @State deleteOpen: boolean = false
++  /** 删除时是否连磁盘文件一起删（默认关闭） */
++  @State deleteFiles: boolean = false
++  /** 删文件时必须手输的确认词 */
++  @State typedConfirm: string = ''
++  /** 删除失败原因（显示在确认浮层里，避免被遮罩挡住看不到） */
++  @State deleteError: string = ''
+   @State optItems: BatchOption[] = []
+   @State optPicked: string[] = []
+   @State optLoading: boolean = false
+@@ -116,12 +134,53 @@ struct SceneListPage {
+ 
+   aboutToAppear(): void {
+     this.applyRouteKeyword();
++    this.applyRouteHealth();
+     this.lastFilterVersion = this.filterVersion
+-    // 先把上一次成功拉到的数据灌进来秒开，再走统一刷新入口：
+-    // 新鲜就跳过网络，过期就后台静默刷新。
+-    this.hydrateFromCache()
++    // 待整理条件必须拿到服务端总数，跳过缓存直接拉；普通进入仍走缓存秒开
++    if (this.healthKey.length === 0) {
++      this.hydrateFromCache()
++    }
+     ScrollMemory.restore(this.scroller, 'sceneList')
+-    this.refreshCurrent(false)
++    this.refreshCurrent(this.healthKey.length > 0)
++  }
++
++  /** 从资料库「待整理」进入时带 health 参数（复用同一路由，不新增页面） */
++  private applyRouteHealth(): void {
++    const raw: Record<string, Object> | undefined = router.getParams() as Record<string, Object> | undefined
++    if (raw === undefined) {
++      return
++    }
++    const v: Object | undefined = raw['health']
++    if (v === undefined || v === null) {
++      return
++    }
++    const key: string = v as string
++    if (sceneHealthDef(key) !== null) {
++      this.healthKey = key
++    }
++  }
++
++  /** 待整理条件的中文名 */
++  private healthLabel(): string {
++    const d: SceneHealthDef | null = sceneHealthDef(this.healthKey)
++    return d === null ? this.healthKey : d.label
++  }
++
++  /** 待整理条件 + 常规筛选合并后的 scene_filter；计数与列表共用同一份 */
++  private sfJson(): string {
++    const base: string = SceneFilterState.instance.toJson()
++    if (this.healthKey.length === 0) {
++      return base
++    }
++    const h: string = sceneHealthFilterJson(this.healthKey)
++    const inner: string = h.substring(1, h.length - 1)
++    if (inner.length === 0) {
++      return base
++    }
++    if (base.length <= 2) {
++      return h
++    }
++    return '{' + inner + ',' + base.substring(1)
+   }
+ 
+   /** 用进程内缓存恢复列表与分页位置（缓存里没有就保持空，首屏再转圈） */
+@@ -139,7 +198,7 @@ struct SceneListPage {
+   private scenesSortKey(): string {
+     const so: SortOption = this.sorts[this.sortIndex]
+     return so.field + ':' + this.sortDir + ':' + this.keyword.trim() + ':' +
+-      SceneFilterState.instance.toJson()
++      this.sfJson()
+   }
+ 
+   /* ---------------- 统一刷新入口 ---------------- */
+@@ -221,11 +280,12 @@ struct SceneListPage {
+       let fetched: number = 1
+       let full: boolean = true
+       for (let p = 1; p <= pages; p++) {
+-        const raw: SceneDto[] = await api.findScenesFiltered(
+-          p, 24, this.keyword.trim(), so.field, this.sortDir,
+-          SceneFilterState.instance.toJson()
+-        )
+-        const list: Scene[] = Scene.listFromDto(raw)
++        const pg: ScenePage = await api.findScenesFilteredCounted(
++          p, 24, this.keyword.trim(), so.field, this.sortDir, this.sfJson())
++        const list: Scene[] = Scene.listFromDto(pg.scenes)
++        if (p === 1) {
++          this.totalCount = pg.count
++        }
+         for (let i = 0; i < list.length; i++) {
+           out.push(list[i])
+         }
+@@ -290,11 +350,12 @@ struct SceneListPage {
+         this.favTagId = await api.favoriteTagId()
+       }
+       const so: SortOption = this.sorts[this.sortIndex]
+-      const raw: SceneDto[] = await api.findScenesFiltered(
+-        this.page, 24, this.keyword.trim(), so.field, this.sortDir,
+-        SceneFilterState.instance.toJson()
+-      )
+-      const list: Scene[] = Scene.listFromDto(raw)
++      const pg: ScenePage = await api.findScenesFilteredCounted(
++        this.page, 24, this.keyword.trim(), so.field, this.sortDir, this.sfJson())
++      const list: Scene[] = Scene.listFromDto(pg.scenes)
++      if (this.page === 1) {
++        this.totalCount = pg.count
++      }
+       const merged: Scene[] = this.scenes.slice()
+       for (let i = 0; i < list.length; i++) {
+         merged.push(list[i])
+@@ -970,12 +1031,18 @@ private sortMenu(): MenuElement[] {
+         this.favTagId = await api.favoriteTagId()
+       }
+       const ok: boolean = await api.setScenesFavorite(ids, target)
++      const created: boolean = ok && target && api.favoriteTagWasCreated()
++      if (ok && created) {
++        // 首次收藏刚自动建了标签：同步 id，卡片上的星标才会立刻亮
++        this.favTagId = await api.favoriteTagId()
++      }
+       if (ok) {
+         // 收藏变化要让收藏页的 sceneVersion 失配，下次进入 / 返回时刷新
+         bumpScenes()
+       }
+       this.toast = ok
+-        ? ('已' + (target ? '收藏 ' : '取消收藏 ') + ids.length.toString() + ' 条')
++        ? ('已' + (target ? '收藏 ' : '取消收藏 ') + ids.length.toString() + ' 条' +
++          (created ? '（已自动创建 FAVORITE 标签）' : ''))
+         : '操作失败：服务端没有返回结果'
+     } catch (e) {
+       this.toast = '操作失败：' + (e as Error).message
+@@ -986,6 +1053,132 @@ private sortMenu(): MenuElement[] {
+     // bumpScenes() 已让本页 sceneVersion 失配并触发一次静默刷新，这里不再 reload（避免重复拉两次）
+   }
+ 
++  /** 批量评分：organized 传 null = 不改，避免把整理状态覆盖成 false */
++  private async applyBatchRating(rating100: number): Promise<void> {
++    if (rating100 < 0 || this.selected.length === 0 || this.busy) {
++      return
++    }
++    const ids: string[] = this.selected.slice()
++    this.busy = true
++    let done: boolean = false
++    try {
++      const api = new StashApi(AppSettings.instance.baseUrl, AppSettings.instance.apiKey)
++      done = await api.bulkUpdateScenes(ids, null, rating100)
++      this.toast = done
++        ? ('已设置评分：' + ids.length.toString() + ' 条')
++        : '操作失败：服务端没有返回结果'
++    } catch (e) {
++      this.toast = '设置评分失败：' + (e as Error).message
++    }
++    this.busy = false
++    this.editMode = ''
++    if (done) {
++      bumpScenes()
++      this.selectMode = false
++      this.selected = []
++    }
++  }
++
++  /** 批量整理状态：rating100 传 -1 = 不改评分 */
++  private async applyBatchOrganized(organized: number): Promise<void> {
++    if (organized < 0 || this.selected.length === 0 || this.busy) {
++      return
++    }
++    const ids: string[] = this.selected.slice()
++    const target: boolean = organized === 1
++    this.busy = true
++    let done: boolean = false
++    try {
++      const api = new StashApi(AppSettings.instance.baseUrl, AppSettings.instance.apiKey)
++      done = await api.bulkUpdateScenes(ids, target, -1)
++      this.toast = done
++        ? ((target ? '已标记整理：' : '已取消整理：') + ids.length.toString() + ' 条')
++        : '操作失败：服务端没有返回结果'
++    } catch (e) {
++      this.toast = '修改整理状态失败：' + (e as Error).message
++    }
++    this.busy = false
++    this.editMode = ''
++    if (done) {
++      bumpScenes()
++      this.selectMode = false
++      this.selected = []
++    }
++  }
++
++  private openDeleteConfirm(): void {
++    this.deleteFiles = false
++    this.typedConfirm = ''
++    this.deleteError = ''
++    this.deleteOpen = true
++  }
++
++  private closeDeleteConfirm(): void {
++    this.deleteOpen = false
++    this.deleteFiles = false
++    this.typedConfirm = ''
++    this.deleteError = ''
++  }
++
++  private canDelete(): boolean {
++    if (!this.deleteFiles) {
++      return true
++    }
++    return this.typedConfirm.trim() === '删除文件'
++  }
++
++  /** 批量删除：delete_file 由「同时删除磁盘文件」开关决定，默认不动文件 */
++  private async doDeleteSelected(): Promise<void> {
++    if (this.selected.length === 0 || this.busy || !this.canDelete()) {
++      return
++    }
++    const ids: string[] = this.selected.slice()
++    const withFile: boolean = this.deleteFiles
++    this.busy = true
++    let done: boolean = false
++    try {
++      const api = new StashApi(AppSettings.instance.baseUrl, AppSettings.instance.apiKey)
++      done = await api.destroyScenes(ids, withFile)
++      this.toast = done
++        ? ('已删除 ' + ids.length.toString() + ' 条' + (withFile ? '（含磁盘文件）' : '（文件保留）'))
++        : '操作失败：服务端没有返回结果'
++    } catch (e) {
++      this.deleteError = '删除失败：' + (e as Error).message
++      this.toast = this.deleteError
++    }
++    this.busy = false
++    if (done) {
++      this.closeDeleteConfirm()
++      this.selectMode = false
++      this.selected = []
++      bumpScenes()
++    }
++  }
++
++  /** 导出所选短片（与四个列表页同一套 exportObjects + 文件保存流程） */
++  private async exportSelected(): Promise<void> {
++    if (this.selected.length === 0 || this.busy) {
++      return
++    }
++    const ids: string[] = this.selected.slice()
++    this.busy = true
++    try {
++      const api = new StashApi(AppSettings.instance.baseUrl, AppSettings.instance.apiKey)
++      const result: string = await api.exportObjects(['SCENE'], ids, true)
++      if (result.length === 0) {
++        throw new Error('服务端没有返回导出文件')
++      }
++      const url: string = Exporter.resolveUrl(AppSettings.instance.baseUrl, result)
++      const ctx = getContext(this) as common.UIAbilityContext
++      const saved: ExportSaveResult = await Exporter.downloadAndSave(ctx, url,
++        'stashsift-scenes-' + Date.now().toString() + '.zip')
++      this.toast = saved.ok ? ('已保存到：' + saved.path) : ('保存失败：' + saved.message)
++    } catch (e) {
++      this.toast = '导出失败：' + (e as Error).message
++    }
++    this.busy = false
++  }
++
+   build() {
+     Stack({ alignContent: Alignment.Bottom }) {
+       // 语言切换广播：读取 langVersion 让本页在切语言时重建
+@@ -1149,6 +1342,37 @@ private sortMenu(): MenuElement[] {
+           .margin({ top: 8, bottom: 6 })
+         }
+ 
++        // 待整理条件（从资料库卡片进入）：筛选页不展示它，这里给一个清除入口
++        if (this.healthKey.length > 0) {
++          Row() {
++            Row() {
++              Text('待整理 · ' + this.healthLabel() +
++                (this.totalCount >= 0 ? (' · 共 ' + this.totalCount.toString() + ' 条') : ''))
++                .fontSize(12)
++                .fontColor(this.theme.brandColor)
++                .maxLines(1)
++                .layoutWeight(1)
++              Text('清除')
++                .fontSize(12)
++                .fontColor(this.theme.textSecondary)
++                .margin({ left: GAP_S })
++            }
++            .layoutWeight(1)
++            .padding({ left: GAP_M, right: GAP_M, top: 7, bottom: 7 })
++            .backgroundColor(this.theme.chipBg)
++            .borderRadius(RADIUS_CHIP)
++            .onClick(() => {
++              tapFeedback()
++              this.healthKey = ''
++              this.totalCount = -1
++              this.reload()
++            })
++          }
++          .width('100%')
++          .padding({ left: PAD_PAGE, right: PAD_PAGE })
++          .margin({ bottom: 6 })
++        }
++
+         // 网格（Refresh 的直接子节点必须是可滚动组件，所以只包 Grid，不包空态）
+         if (!this.loading && this.scenes.length === 0) {
+           Column() {
+@@ -1228,6 +1452,8 @@ private sortMenu(): MenuElement[] {
+             .fontColor('#FF64BB5C')
+             .width('100%')
+             .textAlign(TextAlign.Center)
++            .maxLines(2)
++            .textOverflow({ overflow: TextOverflow.Ellipsis })
+             .padding({ top: 4, bottom: 4 })
+         }
+ 
+@@ -1247,6 +1473,12 @@ private sortMenu(): MenuElement[] {
+                   this.batchBtn(this.favBtnLabel(), () => {
+                     this.batchToggleFav()
+                   })
++                  this.batchBtn('评分', () => {
++                    this.editMode = 'rate'
++                  })
++                  this.batchBtn('整理', () => {
++                    this.editMode = 'organize'
++                  })
+                   this.batchBtn('标签', () => {
+                     this.openPanel('tag')
+                   })
+@@ -1262,6 +1494,12 @@ private sortMenu(): MenuElement[] {
+                   this.batchBtn('合并', () => {
+                     this.openPanel('merge')
+                   })
++                  this.batchBtn('导出', () => {
++                    this.exportSelected()
++                  })
++                  this.batchBtnDanger('删除', () => {
++                    this.openDeleteConfirm()
++                  })
+                 }
+                 .height(44)
+                 .alignItems(VerticalAlign.Center)
+@@ -1293,6 +1531,151 @@ private sortMenu(): MenuElement[] {
+       if (this.panel.length > 0) {
+         this.panelSheet()
+       }
++
++      // 批量评分 / 整理状态：复用批量编辑面板（收藏项关掉，短片批量收藏走顶部的收藏按钮）
++      if (this.editMode.length > 0) {
++        Column() {
++          BatchEditSheet({
++            count: this.selected.length,
++            theme: this.theme,
++            busy: this.busy,
++            allowFavorite: false,
++            allowRating: this.editMode === 'rate',
++            allowOrganized: this.editMode === 'organize',
++            onClose: () => {
++              this.editMode = ''
++            },
++            onApply: (favorite: number, rating100: number) => {
++              this.applyBatchRating(rating100)
++            },
++            onApplyOrganized: (organized: number) => {
++              this.applyBatchOrganized(organized)
++            }
++          })
++        }
++        .width('100%')
++        .height('100%')
++        .justifyContent(FlexAlign.End)
++        .backgroundColor('#66000000')
++        .onClick(() => {
++        })
++      }
++
++      // 批量删除确认：默认只删库内记录，勾选删文件后必须手输确认
++      if (this.deleteOpen) {
++        Column() {
++          Column() {
++            Text('删除所选短片')
++              .fontSize(16)
++              .fontWeight(FontWeight.Bold)
++              .fontColor(this.theme.textPrimary)
++              .width('100%')
++
++            Text('将删除 ' + this.selected.length.toString() + ' 条短片记录')
++              .fontSize(12)
++              .fontColor(this.theme.textSecondary)
++              .width('100%')
++              .margin({ top: GAP_S })
++
++            Row() {
++              Column() {
++                Text('同时删除磁盘文件').fontSize(13).fontColor(this.theme.textPrimary)
++                Text('默认只删库内记录，文件留在磁盘上')
++                  .fontSize(10)
++                  .fontColor(this.theme.textSecondary)
++                  .margin({ top: 2 })
++              }
++              .alignItems(HorizontalAlign.Start)
++              .layoutWeight(1)
++
++              Toggle({ type: ToggleType.Switch, isOn: this.deleteFiles })
++                .selectedColor(HMS_ERROR)
++                .onChange((on: boolean) => {
++                  this.deleteFiles = on
++                  this.typedConfirm = ''
++                  this.deleteError = ''
++                })
++            }
++            .width('100%')
++            .margin({ top: GAP_M })
++
++            if (this.deleteFiles) {
++              Text('文件将被永久删除，无法恢复。请输入「删除文件」确认：')
++                .fontSize(11)
++                .fontColor(HMS_ERROR)
++                .width('100%')
++                .margin({ top: GAP_S })
++
++              TextInput({ text: this.typedConfirm, placeholder: '删除文件' })
++                .fontSize(14)
++                .height(40)
++                .width('100%')
++                .backgroundColor(this.theme.chipBg)
++                .fontColor(this.theme.textPrimary)
++                .placeholderColor(this.theme.textSecondary)
++                .borderRadius(RADIUS_CHIP)
++                .padding({ left: 10, right: 10 })
++                .margin({ top: GAP_S })
++                .onChange((v: string) => {
++                  this.typedConfirm = v
++                })
++            }
++
++            if (this.deleteError.length > 0) {
++              Text(this.deleteError)
++                .fontSize(11)
++                .fontColor(HMS_ERROR)
++                .width('100%')
++                .margin({ top: GAP_S })
++            }
++
++            Row() {
++              Button('取消')
++                .layoutWeight(1)
++                .height(40)
++                .fontSize(14)
++                .backgroundColor(this.theme.chipBg)
++                .fontColor(this.theme.textPrimary)
++                .borderRadius(RADIUS_CHIP)
++                .enabled(!this.busy)
++                .onClick(() => {
++                  tapFeedback()
++                  this.closeDeleteConfirm()
++                })
++              Blank().width(GAP_S)
++              Button(this.deleteFiles ? '删除（含文件）' : '删除')
++                .layoutWeight(1)
++                .height(40)
++                .fontSize(14)
++                .backgroundColor(HMS_ERROR)
++                .fontColor(Color.White)
++                .borderRadius(RADIUS_CHIP)
++                .enabled(!this.busy && this.canDelete())
++                .opacity(this.canDelete() ? 1 : 0.4)
++                .onClick(() => {
++                  if (this.canDelete() && !this.busy) {
++                    this.doDeleteSelected()
++                  }
++                })
++            }
++            .width('100%')
++            .margin({ top: GAP_M })
++          }
++          .width('86%')
++          .padding(20)
++          .backgroundColor(this.theme.surfaceBg)
++          .borderRadius(RADIUS_CARD)
++          .border({ width: 1, color: this.theme.cardBorder })
++          .shadow({ radius: 30, color: this.theme.cardShadow })
++        }
++        .width('100%')
++        .height('100%')
++        .justifyContent(FlexAlign.Center)
++        .alignItems(HorizontalAlign.Center)
++        .backgroundColor('#66000000')
++        .onClick(() => {
++        })
++      }
+     }
+     .width('100%')
+     .height('100%')
+@@ -1317,6 +1700,22 @@ private sortMenu(): MenuElement[] {
+         .textAlign(TextAlign.Center)
+     }
+   }
++  /** 破坏性动作（删除）用红色文字区分 */
++  @Builder
++  batchBtnDanger(label: string, onTap: () => void) {
++    Pressable({ onTap: onTap, haptic: true }) {
++      Text(label)
++        .fontSize(11)
++        .fontColor(HMS_ERROR)
++        .backgroundColor(this.theme.chipBg)
++        .borderRadius(RADIUS_CHIP)
++        .padding({ left: 10, right: 10, top: 5, bottom: 5 })
++        .margin({ right: 6 })
++        .height(28)
++        .textAlign(TextAlign.Center)
++    }
++  }
++
+   @Builder
+   panelSheet() {
+     Column() {
+diff --git a/native/entry/src/main/ets/pages/SettingsPage.ets b/native/entry/src/main/ets/pages/SettingsPage.ets
+index 863016408fb624ba195b5ddd0d05c5aae2c826be..3a6834ef08b10fc9871632a64c8e19a55b7ce262 100644
+--- a/native/entry/src/main/ets/pages/SettingsPage.ets
++++ b/native/entry/src/main/ets/pages/SettingsPage.ets
+@@ -5,7 +5,7 @@ import { router, window, promptAction } from '@kit.ArkUI'
+ import { common, bundleManager } from '@kit.AbilityKit'
+ import { AppSettings, Appearance } from '../settings/AppSettings'
+ import { Profile } from '../models/Models'
+-import { StashApi } from '../api/StashApi'
++import { StashApi, FavoriteTagStatus } from '../api/StashApi'
+ import { NetSwitch } from '../common/NetSwitch'
+ import { GlassCard } from '../components/GlassCard'
+ import { GlassNavBar } from '../components/GlassNavBar'
+@@ -15,6 +15,23 @@ import { openInBrowser } from '../common/Browser'
+ import { tapFeedback } from '../common/Haptics'
+ import { Pressable } from '../components/Pressable'
+ 
++/** 档案行：两个地址各带实测延迟（-2 未测 / -1 不可达 / >=0 毫秒） */
++class ProfileRow {
++  name: string = ''
++  lan: string = ''
++  wan: string = ''
++  lanMs: number = -2
++  wanMs: number = -2
++  current: boolean = false
++
++  constructor(name: string, lan: string, wan: string, current: boolean) {
++    this.name = name
++    this.lan = lan
++    this.wan = wan
++    this.current = current
++  }
++}
++
+ @Entry
+ @Component
+ struct SettingsPage {
+@@ -22,14 +39,24 @@ struct SettingsPage {
+   @State language: string = 'system'
+   @State safeMode: boolean = false
+   @State bioLock: boolean = false
+-  @State autoSwitch: boolean = true
+-  @State profileNames: string[] = []
+-  @State profileDescs: string[] = []
++  @State profiles: ProfileRow[] = []
++  @State networkMode: string = 'auto'
++  @State activeAddr: string = ''
++  @State activeIsLan: boolean = true
++  @State probing: boolean = false
++  @State profileBusy: boolean = false
++  @State renameTarget: string = ''
++  @State renameText: string = ''
++  private probeGen: number = 0
++  private pendingProbes: number = 0
+   @State scanning: boolean = false
+   @State theme: GlassTheme = currentGlassTheme()
+   @State bd: GlassBackdrop = currentBackdrop()
+   @State versionName: string = ''
+   @State versionCode: number = 0
++  @State favTagExists: boolean = false
++  @State favTagText: string = '检测中…'
++  @State favTagChecking: boolean = false
+   private readonly githubUrl: string = 'https://github.com/GTX2090ti/StashSift'
+ 
+   aboutToAppear(): void {
+@@ -45,22 +72,208 @@ struct SettingsPage {
+     this.language = AppSettings.instance.language
+     this.safeMode = AppSettings.instance.safeMode
+     this.bioLock = AppSettings.instance.biometricLock
+-    const names: string[] = []
+-    const descs: string[] = []
+-    for (let i = 0; i < AppSettings.instance.profiles.length; i++) {
+-      const p: Profile = AppSettings.instance.profiles[i]
+-      names.push(p.name)
+-      const parts: string[] = []
+-      if (p.lanUrl.length > 0) {
+-        parts.push(p.lanUrl)
++    this.loadProfiles()
++    this.loadFavoriteTag()
++  }
++
++  /** 从 AppSettings 重建档案行并开始测速 */
++  private loadProfiles(): void {
++    const src: Profile[] = AppSettings.instance.profiles
++    const rows: ProfileRow[] = []
++    for (let i = 0; i < src.length; i++) {
++      rows.push(new ProfileRow(src[i].name, src[i].lanUrl, src[i].wanUrl,
++        src[i].name === AppSettings.instance.currentProfileName))
++    }
++    this.profiles = rows
++    this.refreshNetwork()
++    this.probeAll(rows, src)
++  }
++
++  private refreshNetwork(): void {
++    this.networkMode = AppSettings.instance.networkMode
++    this.activeAddr = AppSettings.instance.baseUrl
++    this.activeIsLan = AppSettings.instance.isLan()
++  }
++
++  /** 并发探测每个档案的内网 / 外网，结果回填对应行（用代号丢弃过期结果） */
++  private probeAll(rows: ProfileRow[], src: Profile[]): void {
++    this.probeGen = this.probeGen + 1
++    const gen: number = this.probeGen
++    this.pendingProbes = 0
++    this.probing = rows.length > 0
++    for (let i = 0; i < rows.length; i++) {
++      if (rows[i].lan.length > 0) {
++        this.pendingProbes = this.pendingProbes + 1
++        this.runProbe(gen, i, 'lan', rows[i].lan, src[i].apiKey)
+       }
+-      if (p.wanUrl.length > 0) {
+-        parts.push(p.wanUrl)
++      if (rows[i].wan.length > 0) {
++        this.pendingProbes = this.pendingProbes + 1
++        this.runProbe(gen, i, 'wan', rows[i].wan, src[i].apiKey)
+       }
+-      descs.push(parts.join('  ·  '))
+     }
+-    this.profileNames = names
+-    this.profileDescs = descs
++    if (this.pendingProbes === 0) {
++      this.probing = false
++    }
++  }
++
++  private async runProbe(gen: number, idx: number, slot: string, url: string, key: string): Promise<void> {
++    const ms: number = await NetSwitch.probeLatency(url, key, 3000)
++    if (gen !== this.probeGen) {
++      return
++    }
++    const arr: ProfileRow[] = this.profiles.slice()
++    if (idx < arr.length) {
++      if (slot === 'lan') {
++        arr[idx].lanMs = ms
++      } else {
++        arr[idx].wanMs = ms
++      }
++      this.profiles = arr
++    }
++    this.pendingProbes = this.pendingProbes - 1
++    if (this.pendingProbes <= 0) {
++      this.probing = false
++    }
++  }
++
++  private msText(ms: number): string {
++    if (ms === -2) {
++      return '测速中…'
++    }
++    if (ms < 0) {
++      return '不可达'
++    }
++    return ms.toString() + ' ms'
++  }
++
++  private msColor(ms: number): string {
++    return ms >= 0 ? this.theme.brandColor : this.theme.textSecondary
++  }
++
++  /** 切换档案：清缓存后回首页 */
++  private async switchProfile(name: string): Promise<void> {
++    if (this.profileBusy || name === AppSettings.instance.currentProfileName) {
++      return
++    }
++    this.profileBusy = true
++    try {
++      await AppSettings.instance.switchTo(name)
++      await NetSwitch.autoPick(true)
++      promptAction.showToast({ message: '已切换到「' + name + '」', duration: 1500 })
++      router.clear()
++      router.replaceUrl({ url: 'pages/HomePage' })
++    } catch (e) {
++      promptAction.showToast({ message: '切换失败：' + (e as Error).message, duration: 2500 })
++    }
++    this.profileBusy = false
++  }
++
++  private startRename(name: string): void {
++    this.renameTarget = name
++    this.renameText = name
++  }
++
++  private async confirmRename(): Promise<void> {
++    const target: string = this.renameTarget
++    const name: string = this.renameText.trim()
++    if (name.length === 0) {
++      promptAction.showToast({ message: '请输入档案名称', duration: 1500 })
++      return
++    }
++    const ok: boolean = await AppSettings.instance.renameProfile(target, name)
++    if (!ok) {
++      promptAction.showToast({ message: '改名失败：名称已存在', duration: 2000 })
++      return
++    }
++    this.renameTarget = ''
++    this.renameText = ''
++    this.loadProfiles()
++    promptAction.showToast({ message: '已改名为「' + name + '」', duration: 1500 })
++  }
++
++  private confirmDelete(name: string): void {
++    AlertDialog.show({
++      title: '删除档案',
++      message: '删除档案「' + name + '」？只删除本机保存的地址与 ApiKey，不影响服务器数据。',
++      primaryButton: { value: '取消', action: () => { } },
++      secondaryButton: {
++        value: '删除',
++        fontColor: '#FF3B30',
++        action: () => {
++          this.doDelete(name)
++        }
++      }
++    })
++  }
++
++  private async doDelete(name: string): Promise<void> {
++    await AppSettings.instance.removeProfile(name)
++    if (AppSettings.instance.profiles.length === 0) {
++      router.clear()
++      router.replaceUrl({ url: 'pages/LoginPage' })
++      return
++    }
++    this.loadProfiles()
++    promptAction.showToast({ message: '已删除「' + name + '」', duration: 1500 })
++  }
++
++  /** 网络策略：auto / 锁定内网 / 锁定外网 */
++  private async setPolicy(mode: string): Promise<void> {
++    if (mode === 'lan' && AppSettings.instance.lanUrl.length === 0) {
++      promptAction.showToast({ message: '当前档案没有配置内网地址', duration: 2000 })
++      return
++    }
++    if (mode === 'wan' && AppSettings.instance.wanUrl.length === 0) {
++      promptAction.showToast({ message: '当前档案没有配置外网地址', duration: 2000 })
++      return
++    }
++    await AppSettings.instance.setNetworkMode(mode)
++    if (mode === 'auto') {
++      await NetSwitch.autoPick(true)
++    }
++    this.refreshNetwork()
++    promptAction.showToast({
++      message: mode === 'auto' ? '已恢复自动选择' : (mode === 'lan' ? '已锁定内网' : '已锁定外网'),
++      duration: 1500
++    })
++  }
++
++  /** 查询收藏标签是否存在（只读，不新建） */
++  private async loadFavoriteTag(): Promise<void> {
++    this.favTagChecking = true
++    this.favTagText = '检测中…'
++    try {
++      const api = new StashApi(AppSettings.instance.baseUrl, AppSettings.instance.apiKey)
++      const st: FavoriteTagStatus = await api.favoriteTagStatus()
++      this.favTagExists = st.exists
++      this.favTagText = st.exists ? '已就绪' : '未创建'
++    } catch (e) {
++      this.favTagExists = false
++      this.favTagText = '检测失败'
++    }
++    this.favTagChecking = false
++  }
++
++  /** 一键初始化：不存在就创建 FAVORITE 标签（幂等） */
++  private async initFavoriteTag(): Promise<void> {
++    if (this.favTagChecking) {
++      return
++    }
++    this.favTagChecking = true
++    try {
++      const api = new StashApi(AppSettings.instance.baseUrl, AppSettings.instance.apiKey)
++      await api.ensureFavoriteTag()
++      this.favTagExists = true
++      this.favTagText = '已就绪'
++      promptAction.showToast({
++        message: api.favoriteTagWasCreated() ? '已创建收藏标签「FAVORITE」' : '收藏标签已存在',
++        duration: 2500
++      })
++    } catch (e) {
++      promptAction.showToast({ message: '创建失败：' + (e as Error).message, duration: 3000 })
++      this.favTagText = '未创建'
++    }
++    this.favTagChecking = false
+   }
+ 
+   private async setAppearance(a: Appearance): Promise<void> {
+@@ -332,27 +545,52 @@ struct SettingsPage {
+           }
+           .width('100%')
+           .margin({ bottom: 12 })
+-          // 内外网自动切换
++          // 网络策略：自动 / 锁定内网 / 锁定外网
+           Column() {
+             GlassCard({ style: GlassStyle.THIN, theme: this.theme }) {
+               Column() {
++                Text(L10n.translate('网络策略'))
++                  .fontSize(14)
++                  .fontColor(this.theme.textPrimary)
++                  .width('100%')
+                 Row() {
+-                  Text(L10n.translate('自动切换内外网'))
+-                    .fontSize(14)
+-                    .fontColor(this.theme.textPrimary)
+-                  Blank()
+-                  Toggle({ type: ToggleType.Switch, isOn: this.autoSwitch })
+-                    .onChange((isOn: boolean) => {
+-                      this.autoSwitch = isOn
+-                      if (isOn) {
+-                        NetSwitch.autoPick(true)
+-                      }
++                  Button(L10n.translate('自动'))
++                    .layoutWeight(1)
++                    .height(32)
++                    .fontSize(12)
++                    .backgroundColor(this.networkMode === 'auto' ? this.theme.brandColor : this.theme.chipBg)
++                    .fontColor(this.networkMode === 'auto' ? Color.White : this.theme.textPrimary)
++                    .borderRadius(8)
++                    .onClick(() => {
++                      this.setPolicy('auto')
++                    })
++                  Blank().width(8)
++                  Button(L10n.translate('锁定内网'))
++                    .layoutWeight(1)
++                    .height(32)
++                    .fontSize(12)
++                    .backgroundColor(this.networkMode === 'lan' ? this.theme.brandColor : this.theme.chipBg)
++                    .fontColor(this.networkMode === 'lan' ? Color.White : this.theme.textPrimary)
++                    .borderRadius(8)
++                    .onClick(() => {
++                      this.setPolicy('lan')
++                    })
++                  Blank().width(8)
++                  Button(L10n.translate('锁定外网'))
++                    .layoutWeight(1)
++                    .height(32)
++                    .fontSize(12)
++                    .backgroundColor(this.networkMode === 'wan' ? this.theme.brandColor : this.theme.chipBg)
++                    .fontColor(this.networkMode === 'wan' ? Color.White : this.theme.textPrimary)
++                    .borderRadius(8)
++                    .onClick(() => {
++                      this.setPolicy('wan')
+                     })
+                 }
+                 .width('100%')
+-                Text(this.autoSwitch
+-                  ? (L10n.translate('当前生效地址') + '：' + (AppSettings.instance.isLan() ? L10n.translate('内网') : L10n.translate('外网')))
+-                  : L10n.translate('已关闭自动切换，使用上次选择的地址'))
++                .margin({ top: 8 })
++                Text('当前地址：' + (this.activeIsLan ? '内网' : '外网') + ' ' +
++                  (this.activeAddr.length > 0 ? this.activeAddr : '未配置'))
+                   .fontSize(11)
+                   .fontColor(this.theme.textSecondary)
+                   .width('100%')
+@@ -378,33 +616,162 @@ struct SettingsPage {
+           .margin({ bottom: 12 })
+ 
+ 
+-          if (this.profileNames.length > 0) {
+-            Column() {
+-              GlassCard({ style: GlassStyle.REGULAR, title: L10n.translate('已有档案'), theme: this.theme }) {
+-                Column() {
+-                  ForEach(this.profileNames, (name: string, idx: number) => {
+-                    Row() {
++          // 收藏标签：短片收藏依赖 FAVORITE 标签，缺失时这里可以一键初始化
++          Column() {
++            GlassCard({ style: GlassStyle.THIN, theme: this.theme }) {
++              Column() {
++                Row() {
++                  Column() {
++                    Text(L10n.translate('收藏标签'))
++                      .fontSize(14)
++                      .fontColor(this.theme.textPrimary)
++                    Text('收藏 = FAVORITE 标签 + favorite_at；新库首次收藏会自动创建')
++                      .fontSize(10)
++                      .fontColor(this.theme.textSecondary)
++                      .margin({ top: 2 })
++                  }
++                  .alignItems(HorizontalAlign.Start)
++                  .layoutWeight(1)
++
++                  Text(this.favTagChecking ? '检测中…' : this.favTagText)
++                    .fontSize(12)
++                    .fontColor(this.favTagExists ? this.theme.brandColor : this.theme.textSecondary)
++                }
++                .width('100%')
++
++                Button(this.favTagExists ? L10n.translate('重新检测') : L10n.translate('一键初始化'))
++                  .height(34)
++                  .fontSize(12)
++                  .width('100%')
++                  .backgroundColor(this.favTagExists ? this.theme.chipBg : this.theme.brandColor)
++                  .fontColor(this.favTagExists ? this.theme.textPrimary : Color.White)
++                  .borderRadius(8)
++                  .margin({ top: 10 })
++                  .enabled(!this.favTagChecking)
++                  .onClick(() => {
++                    tapFeedback()
++                    if (this.favTagExists) {
++                      this.loadFavoriteTag()
++                    } else {
++                      this.initFavoriteTag()
++                    }
++                  })
++              }
++              .width('100%')
++              .alignItems(HorizontalAlign.Start)
++            }
++          }
++          .width('100%')
++          .margin({ bottom: 12 })
++
++          // 服务器档案：点击切换；显示两个地址的实测延迟；可改名 / 删除
++          Column() {
++            GlassCard({ style: GlassStyle.REGULAR, title: L10n.translate('服务器档案'), theme: this.theme }) {
++              Column() {
++                if (this.profiles.length === 0) {
++                  Text(L10n.translate('还没有档案'))
++                    .fontSize(12)
++                    .fontColor(this.theme.textSecondary)
++                    .width('100%')
++                }
++                ForEach(this.profiles, (p: ProfileRow) => {
++                  Row() {
++                    if (this.renameTarget === p.name) {
++                      TextInput({ text: this.renameText, placeholder: '档案名称' })
++                        .fontSize(14)
++                        .layoutWeight(1)
++                        .height(36)
++                        .backgroundColor(this.theme.chipBg)
++                        .borderRadius(8)
++                        .onChange((v: string) => {
++                          this.renameText = v
++                        })
++                      Text(L10n.translate('保存'))
++                        .fontSize(13)
++                        .fontColor(this.theme.brandColor)
++                        .margin({ left: 10 })
++                        .onClick(() => {
++                          this.confirmRename()
++                        })
++                      Text(L10n.translate('取消'))
++                        .fontSize(13)
++                        .fontColor(this.theme.textSecondary)
++                        .margin({ left: 10 })
++                        .onClick(() => {
++                          this.renameTarget = ''
++                          this.renameText = ''
++                        })
++                    } else {
+                       Column() {
+-                        Text(name)
+-                          .fontSize(14)
+-                          .fontColor(this.theme.textPrimary)
+-                        Text(this.profileDescs[idx])
+-                          .fontSize(12)
+-                          .fontColor(this.theme.textSecondary)
++                        Row() {
++                          Text(p.name)
++                            .fontSize(14)
++                            .fontColor(this.theme.textPrimary)
++                          if (p.current) {
++                            Text('当前')
++                              .fontSize(9)
++                              .fontColor(Color.White)
++                              .backgroundColor(this.theme.brandColor)
++                              .borderRadius(4)
++                              .padding({ left: 5, right: 5, top: 1, bottom: 1 })
++                              .margin({ left: 6 })
++                          }
++                        }
++                        Text('内网 ' + (p.lan.length > 0 ? p.lan : '未配置') + ' · ' + this.msText(p.lanMs))
++                          .fontSize(10)
++                          .fontColor(this.msColor(p.lanMs))
++                          .maxLines(1)
++                          .margin({ top: 2 })
++                        Text('外网 ' + (p.wan.length > 0 ? p.wan : '未配置') + ' · ' + this.msText(p.wanMs))
++                          .fontSize(10)
++                          .fontColor(this.msColor(p.wanMs))
++                          .maxLines(1)
++                          .margin({ top: 1 })
+                       }
+                       .alignItems(HorizontalAlign.Start)
+                       .layoutWeight(1)
++                      .onClick(() => {
++                        this.switchProfile(p.name)
++                      })
++
++                      Column() {
++                        Text(L10n.translate('改名'))
++                          .fontSize(12)
++                          .fontColor(this.theme.brandColor)
++                          .padding({ top: 2, bottom: 2 })
++                          .onClick(() => {
++                            this.startRename(p.name)
++                          })
++                        Text(L10n.translate('删除'))
++                          .fontSize(12)
++                          .fontColor('#FF3B30')
++                          .padding({ top: 2, bottom: 2 })
++                          .margin({ top: 4 })
++                          .onClick(() => {
++                            this.confirmDelete(p.name)
++                          })
++                      }
++                      .margin({ left: 8 })
+                     }
+-                    .width('100%')
+-                    .padding({ top: 6, bottom: 6 })
+-                  }, (name: string) => name)
+-                }
+-                .width('100%')
++                  }
++                  .width('100%')
++                  .padding({ top: 8, bottom: 8 })
++                }, (p: ProfileRow) => p.name + ':' + p.lanMs.toString() + ':' + p.wanMs.toString() +
++                  ':' + (p.current ? '1' : '0') + ':' + (this.renameTarget === p.name ? 'edit' : 'view'))
++
++                Text(this.probing
++                  ? '正在测速…'
++                  : '延迟为 /graphql 实测（3 秒超时）；点击档案切换并回到首页')
++                  .fontSize(10)
++                  .fontColor(this.theme.textSecondary)
++                  .width('100%')
++                  .margin({ top: 4 })
+               }
++              .width('100%')
+             }
+-            .width('100%')
+-            .margin({ bottom: 12 })
+           }
++          .width('100%')
++          .margin({ bottom: 12 })
+ 
+           Row() {
+             Button(L10n.translate('服务器设置'))
+diff --git a/native/entry/src/main/ets/settings/AppSettings.ets b/native/entry/src/main/ets/settings/AppSettings.ets
+index 3480864d081fd8fda5bb81b54de5d5cfdc59be80..d1f4e8570bcf9a5b96fba3dcf1a7fbef37b9af86 100644
+--- a/native/entry/src/main/ets/settings/AppSettings.ets
++++ b/native/entry/src/main/ets/settings/AppSettings.ets
+@@ -31,6 +31,8 @@ export class AppSettings {
+   /** 界面语言：system / zh / en / ja（由 EntryAbility 同步给 L10n） */
+   language: string = 'system'
+   activeSlot: AddrSlot = AddrSlot.LAN
++  /** 网络策略：auto 自动 / lan 锁定内网 / wan 锁定外网 */
++  networkMode: string = 'auto'
+   safeMode: boolean = false
+   biometricLock: boolean = false
+   /** 普通 GraphQL 请求的默认超时（秒）；长任务（>=60s）仍用调用方自己的值 */
+@@ -119,6 +121,47 @@ export class AppSettings {
+     this.activeSlot = slot
+   }
+ 
++  /** 设置网络策略：auto / lan / wan；锁定后自动探测不再改地址 */
++  async setNetworkMode(mode: string): Promise<void> {
++    if (mode !== 'auto' && mode !== 'lan' && mode !== 'wan') {
++      return
++    }
++    this.networkMode = mode
++    if (mode === 'lan') {
++      this.activeSlot = AddrSlot.LAN
++    } else if (mode === 'wan') {
++      this.activeSlot = AddrSlot.WAN
++    }
++    await this.flush()
++  }
++
++  /** 档案改名：重名或空名返回 false；当前档案同步改名 */
++  async renameProfile(oldName: string, newName: string): Promise<boolean> {
++    const name: string = newName.trim()
++    if (name.length === 0) {
++      return false
++    }
++    if (name === oldName) {
++      return true
++    }
++    for (let i = 0; i < this.profiles.length; i++) {
++      if (this.profiles[i].name === name) {
++        return false
++      }
++    }
++    for (let i = 0; i < this.profiles.length; i++) {
++      if (this.profiles[i].name === oldName) {
++        this.profiles[i].name = name
++        if (this.currentProfileName === oldName) {
++          this.currentProfileName = name
++        }
++        await this.flush()
++        return true
++      }
++    }
++    return false
++  }
++
+   /** 当前是否在用内网 */
+   isLan(): boolean {
+     return this.activeSlot === AddrSlot.LAN
+@@ -195,6 +238,9 @@ export class AppSettings {
+       }
+       const slot: preferences.ValueType = await this.prefs.get('active_slot', 'lan')
+       this.activeSlot = (slot as string) === 'wan' ? AddrSlot.WAN : AddrSlot.LAN
++      const mode: preferences.ValueType = await this.prefs.get('network_mode', 'auto')
++      const modeStr: string = mode as string
++      this.networkMode = (modeStr === 'lan' || modeStr === 'wan') ? modeStr : 'auto'
+       const lang: preferences.ValueType = await this.prefs.get('language', 'system')
+       const langStr: string = lang as string
+       this.language = (langStr === 'zh' || langStr === 'en' || langStr === 'ja') ? langStr : 'system'
+@@ -304,6 +350,7 @@ export class AppSettings {
+       await this.prefs.put('appearance', this.appearance)
+       await this.prefs.put('language', this.language)
+       await this.prefs.put('active_slot', this.activeSlot)
++      await this.prefs.put('network_mode', this.networkMode)
+       await this.prefs.put('safe_mode', this.safeMode)
+       await this.prefs.put('biometric_lock', this.biometricLock)
+       await this.prefs.put('request_timeout_sec', this.requestTimeoutSec)
