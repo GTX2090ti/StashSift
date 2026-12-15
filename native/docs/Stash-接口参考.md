@@ -107,7 +107,7 @@ direction: SortDirectionEnum   ← ASC / DESC
 | 工作室 | `findStudios` / `findStudio` | `filter` / `id` |
 | 标签 | `findTags` / `findTag` | `filter` / `id` |
 | 合集 | `findGroups` / `findGroup` | `filter` / `id` |
-| 重复短片 | `findDuplicateScenes` | `distance` |
+| 重复短片 | `findDuplicateScenes` | `distance`；`duration_diff`（秒，Float）已按 v0.31.1 schema 核对存在，但本项目不传，时长差在客户端用 `files.duration` 过滤 |
 | 媒体库路径 | `configuration { general { stashes { path excludeVideo } } }` | — |
 | 统计 | `stats { scene_count scenes_size ... }` | — |
 | 任务队列 | `jobQueue { id status description progress subTasks }` | — |

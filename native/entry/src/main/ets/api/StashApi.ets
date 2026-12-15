@@ -2437,12 +2437,17 @@ export class StashApi {
 
   /* ============ 去重 / 合并 / 识别 / 插件 / 标签集合详情 ============ */
 
-  /** 重复短片分组（distance 越小越严格，0 表示完全相同的指纹） */
+  /**
+   * 重复短片分组（distance 越小越严格，0 表示完全相同的指纹）
+   *
+   * 不带 duration_diff：去重页用 files 里的时长在本地过滤，
+   * 这样拖动阈值即时生效、放宽阈值也不用重新扫描。
+   */
   async findDuplicateScenes(distance: number): Promise<SceneDto[][]> {
     let gq: string = 'query Dup($d: Int) { findDuplicateScenes(distance: $d) {'
     gq = gq + ' id title date rating100 play_count o_counter organized paths { screenshot webp }'
     gq = gq + ' studio { id name } performers { id name } tags { id name }'
-    gq = gq + ' files { height duration } captions { caption_type } } }'
+    gq = gq + ' files { width height duration size } captions { caption_type } } }'
     const env = JSON.parse(await this.query(gq, '{"d":' + distance.toString() + '}', 60000)) as DupEnvelope
     const data: DupData | undefined = env.data
     if (data === undefined || data.findDuplicateScenes === undefined) {
