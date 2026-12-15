@@ -983,12 +983,18 @@ private sortMenu(): MenuElement[] {
         this.favTagId = await api.favoriteTagId()
       }
       const ok: boolean = await api.setScenesFavorite(ids, target)
+      const created: boolean = ok && target && api.favoriteTagWasCreated()
+      if (ok && created) {
+        // 首次收藏刚自动建了标签：同步 id，卡片上的星标才会立刻亮
+        this.favTagId = await api.favoriteTagId()
+      }
       if (ok) {
         // 收藏变化要让收藏页的 sceneVersion 失配，下次进入 / 返回时刷新
         bumpScenes()
       }
       this.toast = ok
-        ? ('已' + (target ? '收藏 ' : '取消收藏 ') + ids.length.toString() + ' 条')
+        ? ('已' + (target ? '收藏 ' : '取消收藏 ') + ids.length.toString() + ' 条' +
+          (created ? '（已自动创建 FAVORITE 标签）' : ''))
         : '操作失败：服务端没有返回结果'
     } catch (e) {
       this.toast = '操作失败：' + (e as Error).message

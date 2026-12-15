@@ -15,6 +15,13 @@ export class ApiException extends Error {
   }
 }
 
+/** 收藏标签（FAVORITE）的状态，用于设置页展示 */
+export class FavoriteTagStatus {
+  exists: boolean = false
+  id: string = ''
+  name: string = ''
+}
+
 interface VersionInner {
   version?: string
 }
@@ -949,11 +956,70 @@ export class StashApi {
   /** SJP（8097）配置里的 FAVORITE_TAG，两边必须一致 */
   private static readonly FAVORITE_TAG_NAME: string = 'FAVORITE'
   private static favTagId: string = ''
+  /** favTagId 属于哪个服务器地址；切档案后不能复用 */
+  private static favTagBaseUrl: string = ''
+  /** 本次收藏操作是否自动创建了标签（供 UI 提示） */
+  private static favTagJustCreated: boolean = false
+
+  /** 上一次 setSceneFavorite / setScenesFavorite 是否自动创建了 FAVORITE 标签 */
+  favoriteTagWasCreated(): boolean {
+    return StashApi.favTagJustCreated
+  }
+
+  /** 收藏标签状态（只读查询，不新建） */
+  async favoriteTagStatus(): Promise<FavoriteTagStatus> {
+    const st: FavoriteTagStatus = new FavoriteTagStatus()
+    st.name = StashApi.FAVORITE_TAG_NAME
+    const id: string = await this.favoriteTagId()
+    st.id = id
+    st.exists = id.length > 0
+    return st
+  }
+
+  /**
+   * 确保 FAVORITE 标签存在：没有就自动创建。
+   * 只在「收藏」方向调用；取消收藏时标签本就不存在则直接视为未收藏。
+   */
+  async ensureFavoriteTag(): Promise<string> {
+    StashApi.favTagJustCreated = false
+    const existing: string = await this.favoriteTagId()
+    if (existing.length > 0) {
+      return existing
+    }
+    const m: string = 'mutation TagCreate($input: TagCreateInput!)' +
+      ' { tagCreate(input: $input) { id name } }'
+    const vars: string = '{"input":{"name":' + JSON.stringify(StashApi.FAVORITE_TAG_NAME) + '}}'
+    const text: string = await this.query(m, vars, 20000)
+    this.throwIfErrors(text)
+    const env = JSON.parse(text) as Record<string, Object>
+    const data = env['data']
+    if (data === undefined || data === null) {
+      throw new ApiException('创建收藏标签失败：服务端未返回结果')
+    }
+    const payload = (data as Record<string, Object>)['tagCreate']
+    if (payload === undefined || payload === null) {
+      throw new ApiException('创建收藏标签失败：服务端未返回标签')
+    }
+    const iv = (payload as Record<string, Object>)['id']
+    const id: string = iv === undefined || iv === null ? '' : iv as string
+    if (id.length === 0) {
+      throw new ApiException('创建收藏标签失败：没有返回标签 ID')
+    }
+    StashApi.favTagId = id
+    StashApi.favTagBaseUrl = this.baseUrl
+    StashApi.favTagJustCreated = true
+    return id
+  }
 
   /** 收藏标签的 id；标签不存在时返回空串（不新建） */
   async favoriteTagId(): Promise<string> {
-    if (StashApi.favTagId.length > 0) {
+    if (StashApi.favTagId.length > 0 && StashApi.favTagBaseUrl === this.baseUrl) {
       return StashApi.favTagId
+    }
+    if (StashApi.favTagId.length > 0) {
+      // 服务器档案已切换，旧服务器上的标签 id 不能复用
+      StashApi.favTagId = ''
+      StashApi.favTagBaseUrl = ''
     }
     const gq: string =
       'query($filter: FindFilterType!) { findTags(filter: $filter) { tags { id name } } }'
@@ -985,6 +1051,7 @@ export class StashApi {
         const found: string = iv === undefined || iv === null ? '' : iv as string
         if (found.length > 0) {
           StashApi.favTagId = found
+          StashApi.favTagBaseUrl = this.baseUrl
         }
         return found
       }
@@ -1039,10 +1106,15 @@ export class StashApi {
 
   /** 收藏 / 取消收藏：给这条短片加 / 删 FAVORITE 标签，同时记下/清掉收藏时间 */
   async setSceneFavorite(sceneId: string, favorite: boolean): Promise<boolean> {
-    const tagId: string = await this.favoriteTagId()
+    StashApi.favTagJustCreated = false
+    let tagId: string = await this.favoriteTagId()
     if (tagId.length === 0) {
-      throw new ApiException('找不到收藏标签「' + StashApi.FAVORITE_TAG_NAME +
-        '」：先在 Stash 里建一个同名标签（或改 SJP 的 FAVORITE_TAG）')
+      if (!favorite) {
+        // 标签都没有，本来就不可能收藏过，直接算成功
+        return true
+      }
+      // 新库首次收藏：自动建标签后继续，不让用户先去网页端建
+      tagId = await this.ensureFavoriteTag()
     }
     const m: string = 'mutation BulkSceneUpdate($input: BulkSceneUpdateInput!)' +
       ' { bulkSceneUpdate(input: $input) { id } }'
@@ -1063,12 +1135,16 @@ export class StashApi {
 
   /** 批量收藏 / 取消收藏（多选时用） */
   async setScenesFavorite(sceneIds: string[], favorite: boolean): Promise<boolean> {
+    StashApi.favTagJustCreated = false
     if (sceneIds.length === 0) {
       return true
     }
-    const tagId: string = await this.favoriteTagId()
+    let tagId: string = await this.favoriteTagId()
     if (tagId.length === 0) {
-      throw new ApiException('找不到收藏标签「' + StashApi.FAVORITE_TAG_NAME + '」')
+      if (!favorite) {
+        return true
+      }
+      tagId = await this.ensureFavoriteTag()
     }
     let idArr: string = '['
     for (let i = 0; i < sceneIds.length; i++) {

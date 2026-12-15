@@ -5,7 +5,7 @@ import { router, window, promptAction } from '@kit.ArkUI'
 import { common, bundleManager } from '@kit.AbilityKit'
 import { AppSettings, Appearance } from '../settings/AppSettings'
 import { Profile } from '../models/Models'
-import { StashApi } from '../api/StashApi'
+import { StashApi, FavoriteTagStatus } from '../api/StashApi'
 import { NetSwitch } from '../common/NetSwitch'
 import { GlassCard } from '../components/GlassCard'
 import { GlassNavBar } from '../components/GlassNavBar'
@@ -30,6 +30,9 @@ struct SettingsPage {
   @State bd: GlassBackdrop = currentBackdrop()
   @State versionName: string = ''
   @State versionCode: number = 0
+  @State favTagExists: boolean = false
+  @State favTagText: string = '检测中…'
+  @State favTagChecking: boolean = false
   private readonly githubUrl: string = 'https://github.com/GTX2090ti/StashSift'
 
   aboutToAppear(): void {
@@ -61,6 +64,45 @@ struct SettingsPage {
     }
     this.profileNames = names
     this.profileDescs = descs
+    this.loadFavoriteTag()
+  }
+
+  /** 查询收藏标签是否存在（只读，不新建） */
+  private async loadFavoriteTag(): Promise<void> {
+    this.favTagChecking = true
+    this.favTagText = '检测中…'
+    try {
+      const api = new StashApi(AppSettings.instance.baseUrl, AppSettings.instance.apiKey)
+      const st: FavoriteTagStatus = await api.favoriteTagStatus()
+      this.favTagExists = st.exists
+      this.favTagText = st.exists ? '已就绪' : '未创建'
+    } catch (e) {
+      this.favTagExists = false
+      this.favTagText = '检测失败'
+    }
+    this.favTagChecking = false
+  }
+
+  /** 一键初始化：不存在就创建 FAVORITE 标签（幂等） */
+  private async initFavoriteTag(): Promise<void> {
+    if (this.favTagChecking) {
+      return
+    }
+    this.favTagChecking = true
+    try {
+      const api = new StashApi(AppSettings.instance.baseUrl, AppSettings.instance.apiKey)
+      await api.ensureFavoriteTag()
+      this.favTagExists = true
+      this.favTagText = '已就绪'
+      promptAction.showToast({
+        message: api.favoriteTagWasCreated() ? '已创建收藏标签「FAVORITE」' : '收藏标签已存在',
+        duration: 2500
+      })
+    } catch (e) {
+      promptAction.showToast({ message: '创建失败：' + (e as Error).message, duration: 3000 })
+      this.favTagText = '未创建'
+    }
+    this.favTagChecking = false
   }
 
   private async setAppearance(a: Appearance): Promise<void> {
@@ -377,6 +419,54 @@ struct SettingsPage {
           .width('100%')
           .margin({ bottom: 12 })
 
+
+          // 收藏标签：短片收藏依赖 FAVORITE 标签，缺失时这里可以一键初始化
+          Column() {
+            GlassCard({ style: GlassStyle.THIN, theme: this.theme }) {
+              Column() {
+                Row() {
+                  Column() {
+                    Text(L10n.translate('收藏标签'))
+                      .fontSize(14)
+                      .fontColor(this.theme.textPrimary)
+                    Text('收藏 = FAVORITE 标签 + favorite_at；新库首次收藏会自动创建')
+                      .fontSize(10)
+                      .fontColor(this.theme.textSecondary)
+                      .margin({ top: 2 })
+                  }
+                  .alignItems(HorizontalAlign.Start)
+                  .layoutWeight(1)
+
+                  Text(this.favTagChecking ? '检测中…' : this.favTagText)
+                    .fontSize(12)
+                    .fontColor(this.favTagExists ? this.theme.brandColor : this.theme.textSecondary)
+                }
+                .width('100%')
+
+                Button(this.favTagExists ? L10n.translate('重新检测') : L10n.translate('一键初始化'))
+                  .height(34)
+                  .fontSize(12)
+                  .width('100%')
+                  .backgroundColor(this.favTagExists ? this.theme.chipBg : this.theme.brandColor)
+                  .fontColor(this.favTagExists ? this.theme.textPrimary : Color.White)
+                  .borderRadius(8)
+                  .margin({ top: 10 })
+                  .enabled(!this.favTagChecking)
+                  .onClick(() => {
+                    tapFeedback()
+                    if (this.favTagExists) {
+                      this.loadFavoriteTag()
+                    } else {
+                      this.initFavoriteTag()
+                    }
+                  })
+              }
+              .width('100%')
+              .alignItems(HorizontalAlign.Start)
+            }
+          }
+          .width('100%')
+          .margin({ bottom: 12 })
 
           if (this.profileNames.length > 0) {
             Column() {
