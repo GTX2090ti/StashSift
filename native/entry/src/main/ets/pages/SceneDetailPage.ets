@@ -756,7 +756,7 @@ struct SceneDetailPage {
     this.isFav = this.favTagId.length > 0 && this.scene.tagIds.indexOf(this.favTagId) >= 0
   }
 
-  /** 切换收藏：直接切「已整理」标记 */
+  /** 收藏 = FAVORITE 标签 + custom_fields.favorite_at（与「已整理」无关） */
   /* ---------------- stash-box 识别 ---------------- */
 
   /** 打开 stash-box 源选择（源列表来自服务端配置） */
@@ -1335,14 +1335,22 @@ struct SceneDetailPage {
     this.isFav = next            // 立即翻转，不等接口（乐观更新）
     try {
       // 对齐 SJP：收藏 = FAVORITE 标签（整理是另一个独立标记，不在这里动）
-      const ok: boolean = await this.api().setSceneFavorite(this.sceneId, next)
+      const api: StashApi = this.api()
+      const ok: boolean = await api.setSceneFavorite(this.sceneId, next)
       if (!ok) {
         this.isFav = prev        // 失败回滚
         this.say('操作失败：服务端未返回结果')
         return
       }
+      const created: boolean = api.favoriteTagWasCreated()
+      if (created) {
+        // 首次收藏自动建了标签：同步到本页，标签列表与后续判断才会生效
+        this.favTagId = await api.favoriteTagId()
+      }
       bumpScenes()
-      this.say(next ? '已收藏' : '已取消收藏')
+      this.say(next
+        ? ('已收藏' + (created ? '（已自动创建 FAVORITE 标签）' : ''))
+        : '已取消收藏')
       await this.refreshQuiet()
       // 服务端已确认成功：仍以本次结果为准，
       // 避免 refreshQuiet → loadFavState() 用旧标签把状态打回「未收藏」

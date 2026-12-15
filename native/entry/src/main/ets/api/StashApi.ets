@@ -7,12 +7,27 @@ import { BusinessError } from '@kit.BasicServicesKit'
 import { AppSettings } from '../settings/AppSettings'
 import { NetSwitch } from '../common/NetSwitch'
 import { PackageDto, SceneGroupRow, PerformerDto, StudioDto, TagDto, GroupDto, PluginTaskDto, SceneDto, JobDto, StatsDto, ScraperDto, ScrapedSceneDto, ScrapedPerformerDto, PluginDto, FolderOption, PerformerUpdate, TagUpdate, StudioUpdate, GroupUpdate, StashBoxSource, IdentifySource } from '../models/Models'
+import { SceneHealthDef, sceneHealthFilterJson } from '../models/SceneHealth'
+import { CacheRegistry } from '../common/CacheRegistry'
 
 export class ApiException extends Error {
   constructor(message: string) {
     super(message)
     this.name = 'ApiException'
   }
+}
+
+/** 收藏标签（FAVORITE）的状态，用于设置页展示 */
+export class FavoriteTagStatus {
+  exists: boolean = false
+  id: string = ''
+  name: string = ''
+}
+
+/** findScenes 的一页结果：scenes + 服务端返回的命中总数 */
+export class ScenePage {
+  scenes: SceneDto[] = []
+  count: number = 0
 }
 
 interface VersionInner {
@@ -949,11 +964,78 @@ export class StashApi {
   /** SJP（8097）配置里的 FAVORITE_TAG，两边必须一致 */
   private static readonly FAVORITE_TAG_NAME: string = 'FAVORITE'
   private static favTagId: string = ''
+  /** favTagId 属于哪个服务器地址；切档案后不能复用 */
+  private static favTagBaseUrl: string = ''
+  /** 本次收藏操作是否自动创建了标签（供 UI 提示） */
+  private static favTagJustCreated: boolean = false
+
+  /** 上一次 setSceneFavorite / setScenesFavorite 是否自动创建了 FAVORITE 标签 */
+  favoriteTagWasCreated(): boolean {
+    return StashApi.favTagJustCreated
+  }
+
+  /** 切换服务器档案 / 改服务器配置时清掉跨服务器的静态缓存 */
+  static clearServerCaches(): void {
+    StashApi.idCache.clear()
+    StashApi.favTagId = ''
+    StashApi.favTagBaseUrl = ''
+    StashApi.favTagJustCreated = false
+  }
+
+  /** 收藏标签状态（只读查询，不新建） */
+  async favoriteTagStatus(): Promise<FavoriteTagStatus> {
+    const st: FavoriteTagStatus = new FavoriteTagStatus()
+    st.name = StashApi.FAVORITE_TAG_NAME
+    const id: string = await this.favoriteTagId()
+    st.id = id
+    st.exists = id.length > 0
+    return st
+  }
+
+  /**
+   * 确保 FAVORITE 标签存在：没有就自动创建。
+   * 只在「收藏」方向调用；取消收藏时标签本就不存在则直接视为未收藏。
+   */
+  async ensureFavoriteTag(): Promise<string> {
+    StashApi.favTagJustCreated = false
+    const existing: string = await this.favoriteTagId()
+    if (existing.length > 0) {
+      return existing
+    }
+    const m: string = 'mutation TagCreate($input: TagCreateInput!)' +
+      ' { tagCreate(input: $input) { id name } }'
+    const vars: string = '{"input":{"name":' + JSON.stringify(StashApi.FAVORITE_TAG_NAME) + '}}'
+    const text: string = await this.query(m, vars, 20000)
+    this.throwIfErrors(text)
+    const env = JSON.parse(text) as Record<string, Object>
+    const data = env['data']
+    if (data === undefined || data === null) {
+      throw new ApiException('创建收藏标签失败：服务端未返回结果')
+    }
+    const payload = (data as Record<string, Object>)['tagCreate']
+    if (payload === undefined || payload === null) {
+      throw new ApiException('创建收藏标签失败：服务端未返回标签')
+    }
+    const iv = (payload as Record<string, Object>)['id']
+    const id: string = iv === undefined || iv === null ? '' : iv as string
+    if (id.length === 0) {
+      throw new ApiException('创建收藏标签失败：没有返回标签 ID')
+    }
+    StashApi.favTagId = id
+    StashApi.favTagBaseUrl = this.baseUrl
+    StashApi.favTagJustCreated = true
+    return id
+  }
 
   /** 收藏标签的 id；标签不存在时返回空串（不新建） */
   async favoriteTagId(): Promise<string> {
-    if (StashApi.favTagId.length > 0) {
+    if (StashApi.favTagId.length > 0 && StashApi.favTagBaseUrl === this.baseUrl) {
       return StashApi.favTagId
+    }
+    if (StashApi.favTagId.length > 0) {
+      // 服务器档案已切换，旧服务器上的标签 id 不能复用
+      StashApi.favTagId = ''
+      StashApi.favTagBaseUrl = ''
     }
     const gq: string =
       'query($filter: FindFilterType!) { findTags(filter: $filter) { tags { id name } } }'
@@ -985,6 +1067,7 @@ export class StashApi {
         const found: string = iv === undefined || iv === null ? '' : iv as string
         if (found.length > 0) {
           StashApi.favTagId = found
+          StashApi.favTagBaseUrl = this.baseUrl
         }
         return found
       }
@@ -1039,10 +1122,15 @@ export class StashApi {
 
   /** 收藏 / 取消收藏：给这条短片加 / 删 FAVORITE 标签，同时记下/清掉收藏时间 */
   async setSceneFavorite(sceneId: string, favorite: boolean): Promise<boolean> {
-    const tagId: string = await this.favoriteTagId()
+    StashApi.favTagJustCreated = false
+    let tagId: string = await this.favoriteTagId()
     if (tagId.length === 0) {
-      throw new ApiException('找不到收藏标签「' + StashApi.FAVORITE_TAG_NAME +
-        '」：先在 Stash 里建一个同名标签（或改 SJP 的 FAVORITE_TAG）')
+      if (!favorite) {
+        // 标签都没有，本来就不可能收藏过，直接算成功
+        return true
+      }
+      // 新库首次收藏：自动建标签后继续，不让用户先去网页端建
+      tagId = await this.ensureFavoriteTag()
     }
     const m: string = 'mutation BulkSceneUpdate($input: BulkSceneUpdateInput!)' +
       ' { bulkSceneUpdate(input: $input) { id } }'
@@ -1063,12 +1151,16 @@ export class StashApi {
 
   /** 批量收藏 / 取消收藏（多选时用） */
   async setScenesFavorite(sceneIds: string[], favorite: boolean): Promise<boolean> {
+    StashApi.favTagJustCreated = false
     if (sceneIds.length === 0) {
       return true
     }
-    const tagId: string = await this.favoriteTagId()
+    let tagId: string = await this.favoriteTagId()
     if (tagId.length === 0) {
-      throw new ApiException('找不到收藏标签「' + StashApi.FAVORITE_TAG_NAME + '」')
+      if (!favorite) {
+        return true
+      }
+      tagId = await this.ensureFavoriteTag()
     }
     let idArr: string = '['
     for (let i = 0; i < sceneIds.length; i++) {
@@ -1291,6 +1383,16 @@ export class StashApi {
   async findScenesFiltered(
     page: number, perPage: number, q: string, sort: string, direction: string, sceneFilterJson: string
   ): Promise<SceneDto[]> {
+    const p: ScenePage = await this.findScenesFilteredCounted(
+      page, perPage, q, sort, direction, sceneFilterJson)
+    return p.scenes
+  }
+
+  /** 同上，但把服务端返回的 count 一起带回来（列表用它显示总数 / 校验计数） */
+  async findScenesFilteredCounted(
+    page: number, perPage: number, q: string, sort: string, direction: string, sceneFilterJson: string
+  ): Promise<ScenePage> {
+    const out: ScenePage = new ScenePage()
     let gq: string = 'query FindScenes($filter: FindFilterType!, $sf: SceneFilterType) { findScenes(filter: $filter, scene_filter: $sf) { count scenes {'
     gq = gq + ' id title date rating100 o_counter play_count organized paths { screenshot webp }'
     gq = gq + ' studio { id name } performers { id name } tags { id name }'
@@ -1309,13 +1411,58 @@ export class StashApi {
     const env = JSON.parse(text) as ScenesEnvelope
     const data: FindScenesData | undefined = env.data
     if (data === undefined) {
-      return []
+      return out
     }
     const payload: ScenesPayload | undefined = data.findScenes
     if (payload === undefined || payload.scenes === undefined) {
-      return []
+      return out
     }
-    return payload.scenes
+    out.scenes = payload.scenes
+    out.count = payload.count === undefined ? 0 : payload.count
+    return out
+  }
+
+  /**
+   * 「待整理」分项计数：一次请求取回所有分项。
+   * filter 片段来自 SceneHealth，和列表筛选同源，保证数字与列表一致。
+   */
+  async sceneHealthCounts(defs: SceneHealthDef[]): Promise<number[]> {
+    const out: number[] = []
+    if (defs.length === 0) {
+      return out
+    }
+    let decls: string = '$f: FindFilterType!'
+    let vars: string = '{"f":{"page":1,"per_page":1}'
+    let body: string = ''
+    for (let i = 0; i < defs.length; i++) {
+      const idx: string = i.toString()
+      decls = decls + ', $s' + idx + ': SceneFilterType!'
+      vars = vars + ',"s' + idx + '":' + sceneHealthFilterJson(defs[i].key)
+      if (i > 0) {
+        body = body + ' '
+      }
+      body = body + 'c' + idx + ': findScenes(filter: $f, scene_filter: $s' + idx + ') { count }'
+    }
+    vars = vars + '}'
+    const gq: string = 'query(' + decls + ') { ' + body + ' }'
+    const text: string = await this.query(gq, vars, 20000)
+    this.throwIfErrors(text)
+    const env = JSON.parse(text) as Record<string, Object>
+    const dv = env['data']
+    if (dv === undefined || dv === null) {
+      throw new ApiException('读取待整理计数失败：服务端未返回结果')
+    }
+    const data = dv as Record<string, Object>
+    for (let i = 0; i < defs.length; i++) {
+      const node = data['c' + i.toString()]
+      if (node === undefined || node === null) {
+        out.push(0)
+        continue
+      }
+      const cv = (node as Record<string, Object>)['count']
+      out.push(cv === undefined || cv === null ? 0 : cv as number)
+    }
+    return out
   }
 
   /** 更新短片（评分 / 标题 / 简介 / 已整理） */
@@ -2437,12 +2584,17 @@ export class StashApi {
 
   /* ============ 去重 / 合并 / 识别 / 插件 / 标签集合详情 ============ */
 
-  /** 重复短片分组（distance 越小越严格，0 表示完全相同的指纹） */
+  /**
+   * 重复短片分组（distance 越小越严格，0 表示完全相同的指纹）
+   *
+   * 不带 duration_diff：去重页用 files 里的时长在本地过滤，
+   * 这样拖动阈值即时生效、放宽阈值也不用重新扫描。
+   */
   async findDuplicateScenes(distance: number): Promise<SceneDto[][]> {
     let gq: string = 'query Dup($d: Int) { findDuplicateScenes(distance: $d) {'
     gq = gq + ' id title date rating100 play_count o_counter organized paths { screenshot webp }'
     gq = gq + ' studio { id name } performers { id name } tags { id name }'
-    gq = gq + ' files { height duration } captions { caption_type } } }'
+    gq = gq + ' files { width height duration size } captions { caption_type } } }'
     const env = JSON.parse(await this.query(gq, '{"d":' + distance.toString() + '}', 60000)) as DupEnvelope
     const data: DupData | undefined = env.data
     if (data === undefined || data.findDuplicateScenes === undefined) {
@@ -2974,3 +3126,8 @@ interface StudioEnvelope {
 interface FindStudioData {
   findStudio?: StudioDto | null
 }
+
+// 档案切换时 AppSettings 通过 CacheRegistry 统一清理，避免 AppSettings 反向 import 本文件
+CacheRegistry.register((): void => {
+  StashApi.clearServerCaches()
+})

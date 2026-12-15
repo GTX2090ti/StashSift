@@ -107,13 +107,27 @@ direction: SortDirectionEnum   ← ASC / DESC
 | 工作室 | `findStudios` / `findStudio` | `filter` / `id` |
 | 标签 | `findTags` / `findTag` | `filter` / `id` |
 | 合集 | `findGroups` / `findGroup` | `filter` / `id` |
-| 重复短片 | `findDuplicateScenes` | `distance` |
+| 重复短片 | `findDuplicateScenes` | `distance`；`duration_diff`（秒，Float）已按 v0.31.1 schema 核对存在，但本项目不传，时长差在客户端用 `files.duration` 过滤 |
 | 媒体库路径 | `configuration { general { stashes { path excludeVideo } } }` | — |
 | 统计 | `stats { scene_count scenes_size ... }` | — |
 | 任务队列 | `jobQueue { id status description progress subTasks }` | — |
 | 插件 | `plugins` / `listPlugins` / `listPluginTasks` | — |
 | 刮削器 | `scrapers { id name }` | — |
 | 刮削 | `scrapeSingleScene(source, input)` | `source: {scraper_id}` `input: {query}` |
+
+### 已核对的 scene_filter 修饰符（v0.31.1）
+
+「待整理」用到、且逐项在 v0.31.1 的 `graphql/schema/types/filters.graphql` 与 `pkg/sqlite` 实现里核对过：
+
+| 条件 | JSON 片段 | 依据 |
+|---|---|---|
+| 未整理 | `"organized":false` | `SceneFilterType.organized: Boolean` |
+| 无演员 | `"performers":{"modifier":"IS_NULL"}` | `MultiCriterionInput`；`joinedMultiCriterionHandlerBuilder` 的 IS_NULL 分支走 LEFT JOIN 后判空 |
+| 无标签 | `"tags":{"modifier":"IS_NULL"}` | `HierarchicalMultiCriterionInput`；同类 IS_NULL 分支 |
+| 未评分 | `"rating100":{"value":0,"modifier":"IS_NULL"}` | `IntCriterionInput` → `scenes.rating100 IS NULL`；`value` 在 schema 里必填，IS_NULL 时被忽略 |
+| 无文件记录 | `"file_count":{"value":0,"modifier":"EQUALS"}` | `file_count: IntCriterionInput`，SQL 用 `(SELECT COUNT(*) FROM scenes_files …)` 与 0 比较 |
+
+**边界**：schema 没有「文件在磁盘上丢失」的标志位，本项只能筛「没有任何文件记录」；文件被手动删掉但记录还在的情况统计不到。另外 `is_missing` 是 String（按属性名筛「缺哪个字段」，如 `"studio"`），**不是**缺文件，别混用。
 
 ### 变更
 
