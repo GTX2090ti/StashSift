@@ -3,9 +3,9 @@
  */
 import { router } from '@kit.ArkUI'
 import { common } from '@kit.AbilityKit'
-import { StashApi } from '../api/StashApi'
+import { StashApi, ScenePage } from '../api/StashApi'
 import { AppSettings } from '../settings/AppSettings'
-import { Scene, SceneDto, SceneFile } from '../models/Models'
+import { Scene, SceneFile } from '../models/Models'
 import { AuthImage } from '../components/AuthImage'
 import { GlassNavBar } from '../components/GlassNavBar'
 import { GlassDock } from '../components/GlassDock'
@@ -15,6 +15,7 @@ import { GlassStyle, GlassTheme, GLASS_THEME_LIGHT, GLASS_THEME_DARK, GlassBackd
 import { L10n } from '../settings/L10n'
 import { bumpScenes, scenesVersion } from '../common/DataVersion'
 import { SceneFilterState } from '../models/SceneFilter'
+import { SceneHealthDef, sceneHealthDef, sceneHealthFilterJson } from '../models/SceneHealth'
 import { LayoutSpec, layoutFor, columnsTemplate, RADIUS_XS, RADIUS_S, RADIUS_CHIP, RADIUS_CARD, PAD_PAGE, GAP_S, GAP_M, DOCK_H, DOCK_MARGIN, RADIUS_DOCK } from '../common/Responsive'
 import { BatchQueue, BatchJob } from '../common/BatchQueue'
 import { SceneGroupRow } from '../models/Models'
@@ -60,6 +61,10 @@ struct SceneListPage {
   @State sortMenuOpen: boolean = false
   @State onlyOrganized: boolean = false
   @State errorText: string = ''
+  /** 从资料库「待整理」卡片进入时的预置条件；空串 = 无 */
+  @State healthKey: string = ''
+  /** 当前条件下的命中总数（-1 = 还没拿到） */
+  @State totalCount: number = -1
   @State selectMode: boolean = false
   @State selected: string[] = []
   @State busy: boolean = false
@@ -129,12 +134,53 @@ struct SceneListPage {
 
   aboutToAppear(): void {
     this.applyRouteKeyword();
+    this.applyRouteHealth();
     this.lastFilterVersion = this.filterVersion
-    // 先把上一次成功拉到的数据灌进来秒开，再走统一刷新入口：
-    // 新鲜就跳过网络，过期就后台静默刷新。
-    this.hydrateFromCache()
+    // 待整理条件必须拿到服务端总数，跳过缓存直接拉；普通进入仍走缓存秒开
+    if (this.healthKey.length === 0) {
+      this.hydrateFromCache()
+    }
     ScrollMemory.restore(this.scroller, 'sceneList')
-    this.refreshCurrent(false)
+    this.refreshCurrent(this.healthKey.length > 0)
+  }
+
+  /** 从资料库「待整理」进入时带 health 参数（复用同一路由，不新增页面） */
+  private applyRouteHealth(): void {
+    const raw: Record<string, Object> | undefined = router.getParams() as Record<string, Object> | undefined
+    if (raw === undefined) {
+      return
+    }
+    const v: Object | undefined = raw['health']
+    if (v === undefined || v === null) {
+      return
+    }
+    const key: string = v as string
+    if (sceneHealthDef(key) !== null) {
+      this.healthKey = key
+    }
+  }
+
+  /** 待整理条件的中文名 */
+  private healthLabel(): string {
+    const d: SceneHealthDef | null = sceneHealthDef(this.healthKey)
+    return d === null ? this.healthKey : d.label
+  }
+
+  /** 待整理条件 + 常规筛选合并后的 scene_filter；计数与列表共用同一份 */
+  private sfJson(): string {
+    const base: string = SceneFilterState.instance.toJson()
+    if (this.healthKey.length === 0) {
+      return base
+    }
+    const h: string = sceneHealthFilterJson(this.healthKey)
+    const inner: string = h.substring(1, h.length - 1)
+    if (inner.length === 0) {
+      return base
+    }
+    if (base.length <= 2) {
+      return h
+    }
+    return '{' + inner + ',' + base.substring(1)
   }
 
   /** 用进程内缓存恢复列表与分页位置（缓存里没有就保持空，首屏再转圈） */
@@ -152,7 +198,7 @@ struct SceneListPage {
   private scenesSortKey(): string {
     const so: SortOption = this.sorts[this.sortIndex]
     return so.field + ':' + this.sortDir + ':' + this.keyword.trim() + ':' +
-      SceneFilterState.instance.toJson()
+      this.sfJson()
   }
 
   /* ---------------- 统一刷新入口 ---------------- */
@@ -234,11 +280,12 @@ struct SceneListPage {
       let fetched: number = 1
       let full: boolean = true
       for (let p = 1; p <= pages; p++) {
-        const raw: SceneDto[] = await api.findScenesFiltered(
-          p, 24, this.keyword.trim(), so.field, this.sortDir,
-          SceneFilterState.instance.toJson()
-        )
-        const list: Scene[] = Scene.listFromDto(raw)
+        const pg: ScenePage = await api.findScenesFilteredCounted(
+          p, 24, this.keyword.trim(), so.field, this.sortDir, this.sfJson())
+        const list: Scene[] = Scene.listFromDto(pg.scenes)
+        if (p === 1) {
+          this.totalCount = pg.count
+        }
         for (let i = 0; i < list.length; i++) {
           out.push(list[i])
         }
@@ -303,11 +350,12 @@ struct SceneListPage {
         this.favTagId = await api.favoriteTagId()
       }
       const so: SortOption = this.sorts[this.sortIndex]
-      const raw: SceneDto[] = await api.findScenesFiltered(
-        this.page, 24, this.keyword.trim(), so.field, this.sortDir,
-        SceneFilterState.instance.toJson()
-      )
-      const list: Scene[] = Scene.listFromDto(raw)
+      const pg: ScenePage = await api.findScenesFilteredCounted(
+        this.page, 24, this.keyword.trim(), so.field, this.sortDir, this.sfJson())
+      const list: Scene[] = Scene.listFromDto(pg.scenes)
+      if (this.page === 1) {
+        this.totalCount = pg.count
+      }
       const merged: Scene[] = this.scenes.slice()
       for (let i = 0; i < list.length; i++) {
         merged.push(list[i])
@@ -1292,6 +1340,37 @@ private sortMenu(): MenuElement[] {
           .width('100%')
           .padding({ left: PAD_PAGE, right: PAD_PAGE })
           .margin({ top: 8, bottom: 6 })
+        }
+
+        // 待整理条件（从资料库卡片进入）：筛选页不展示它，这里给一个清除入口
+        if (this.healthKey.length > 0) {
+          Row() {
+            Row() {
+              Text('待整理 · ' + this.healthLabel() +
+                (this.totalCount >= 0 ? (' · 共 ' + this.totalCount.toString() + ' 条') : ''))
+                .fontSize(12)
+                .fontColor(this.theme.brandColor)
+                .maxLines(1)
+                .layoutWeight(1)
+              Text('清除')
+                .fontSize(12)
+                .fontColor(this.theme.textSecondary)
+                .margin({ left: GAP_S })
+            }
+            .layoutWeight(1)
+            .padding({ left: GAP_M, right: GAP_M, top: 7, bottom: 7 })
+            .backgroundColor(this.theme.chipBg)
+            .borderRadius(RADIUS_CHIP)
+            .onClick(() => {
+              tapFeedback()
+              this.healthKey = ''
+              this.totalCount = -1
+              this.reload()
+            })
+          }
+          .width('100%')
+          .padding({ left: PAD_PAGE, right: PAD_PAGE })
+          .margin({ bottom: 6 })
         }
 
         // 网格（Refresh 的直接子节点必须是可滚动组件，所以只包 Grid，不包空态）

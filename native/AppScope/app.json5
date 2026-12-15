@@ -2,8 +2,8 @@
   "app": {
     "bundleName": "com.gtx2090ti.stashgo.app",
     "vendor": "STASHGO",
-    "versionCode": 861,
-    "versionName": "1.0.61",
+    "versionCode": 862,
+    "versionName": "1.0.62",
     "icon": "$media:app_icon",
     "label": "$string:app_name"
   }

@@ -7,6 +7,7 @@ import { BusinessError } from '@kit.BasicServicesKit'
 import { AppSettings } from '../settings/AppSettings'
 import { NetSwitch } from '../common/NetSwitch'
 import { PackageDto, SceneGroupRow, PerformerDto, StudioDto, TagDto, GroupDto, PluginTaskDto, SceneDto, JobDto, StatsDto, ScraperDto, ScrapedSceneDto, ScrapedPerformerDto, PluginDto, FolderOption, PerformerUpdate, TagUpdate, StudioUpdate, GroupUpdate, StashBoxSource, IdentifySource } from '../models/Models'
+import { SceneHealthDef, sceneHealthFilterJson } from '../models/SceneHealth'
 
 export class ApiException extends Error {
   constructor(message: string) {
@@ -20,6 +21,12 @@ export class FavoriteTagStatus {
   exists: boolean = false
   id: string = ''
   name: string = ''
+}
+
+/** findScenes 的一页结果：scenes + 服务端返回的命中总数 */
+export class ScenePage {
+  scenes: SceneDto[] = []
+  count: number = 0
 }
 
 interface VersionInner {
@@ -1367,6 +1374,16 @@ export class StashApi {
   async findScenesFiltered(
     page: number, perPage: number, q: string, sort: string, direction: string, sceneFilterJson: string
   ): Promise<SceneDto[]> {
+    const p: ScenePage = await this.findScenesFilteredCounted(
+      page, perPage, q, sort, direction, sceneFilterJson)
+    return p.scenes
+  }
+
+  /** 同上，但把服务端返回的 count 一起带回来（列表用它显示总数 / 校验计数） */
+  async findScenesFilteredCounted(
+    page: number, perPage: number, q: string, sort: string, direction: string, sceneFilterJson: string
+  ): Promise<ScenePage> {
+    const out: ScenePage = new ScenePage()
     let gq: string = 'query FindScenes($filter: FindFilterType!, $sf: SceneFilterType) { findScenes(filter: $filter, scene_filter: $sf) { count scenes {'
     gq = gq + ' id title date rating100 o_counter play_count organized paths { screenshot webp }'
     gq = gq + ' studio { id name } performers { id name } tags { id name }'
@@ -1385,13 +1402,58 @@ export class StashApi {
     const env = JSON.parse(text) as ScenesEnvelope
     const data: FindScenesData | undefined = env.data
     if (data === undefined) {
-      return []
+      return out
     }
     const payload: ScenesPayload | undefined = data.findScenes
     if (payload === undefined || payload.scenes === undefined) {
-      return []
+      return out
     }
-    return payload.scenes
+    out.scenes = payload.scenes
+    out.count = payload.count === undefined ? 0 : payload.count
+    return out
+  }
+
+  /**
+   * 「待整理」分项计数：一次请求取回所有分项。
+   * filter 片段来自 SceneHealth，和列表筛选同源，保证数字与列表一致。
+   */
+  async sceneHealthCounts(defs: SceneHealthDef[]): Promise<number[]> {
+    const out: number[] = []
+    if (defs.length === 0) {
+      return out
+    }
+    let decls: string = '$f: FindFilterType!'
+    let vars: string = '{"f":{"page":1,"per_page":1}'
+    let body: string = ''
+    for (let i = 0; i < defs.length; i++) {
+      const idx: string = i.toString()
+      decls = decls + ', $s' + idx + ': SceneFilterType!'
+      vars = vars + ',"s' + idx + '":' + sceneHealthFilterJson(defs[i].key)
+      if (i > 0) {
+        body = body + ' '
+      }
+      body = body + 'c' + idx + ': findScenes(filter: $f, scene_filter: $s' + idx + ') { count }'
+    }
+    vars = vars + '}'
+    const gq: string = 'query(' + decls + ') { ' + body + ' }'
+    const text: string = await this.query(gq, vars, 20000)
+    this.throwIfErrors(text)
+    const env = JSON.parse(text) as Record<string, Object>
+    const dv = env['data']
+    if (dv === undefined || dv === null) {
+      throw new ApiException('读取待整理计数失败：服务端未返回结果')
+    }
+    const data = dv as Record<string, Object>
+    for (let i = 0; i < defs.length; i++) {
+      const node = data['c' + i.toString()]
+      if (node === undefined || node === null) {
+        out.push(0)
+        continue
+      }
+      const cv = (node as Record<string, Object>)['count']
+      out.push(cv === undefined || cv === null ? 0 : cv as number)
+    }
+    return out
   }
 
   /** 更新短片（评分 / 标题 / 简介 / 已整理） */
