@@ -146,7 +146,7 @@ interface SceneAddPlayEnvelope {
 /* ---------- 刮削器包安装 ---------- */
 
 interface InstalledPackagesData {
-  installedPackages?: PackageDto[]
+  installedPackages?: PackageDto[] | null
 }
 
 interface InstalledPackagesEnvelope {
@@ -154,7 +154,7 @@ interface InstalledPackagesEnvelope {
 }
 
 interface AvailablePackagesData {
-  availablePackages?: PackageDto[]
+  availablePackages?: PackageDto[] | null
 }
 
 interface AvailablePackagesEnvelope {
@@ -173,7 +173,7 @@ interface PackageMutationEnvelope {
 }
 
 interface JobQueueData {
-  jobQueue?: JobDto[]
+  jobQueue?: JobDto[] | null
 }
 
 interface JobQueueEnvelope {
@@ -181,7 +181,7 @@ interface JobQueueEnvelope {
 }
 
 interface StatsData {
-  stats?: StatsDto
+  stats?: StatsDto | null
 }
 
 interface StatsEnvelope {
@@ -237,7 +237,7 @@ interface ScrapePerformerUrlEnvelope {
 }
 
 interface PluginsData {
-  plugins?: PluginDto[]
+  plugins?: PluginDto[] | null
 }
 
 interface PluginsEnvelope {
@@ -346,31 +346,6 @@ export class NetLog {
     })
     out.sort((a: OperationStat, b: OperationStat) => b.count - a.count)
     return out
-  }
-}
-
-/** HTTP 会话 */
-export class ApiSession {
-  static instance: ApiSession = new ApiSession()
-  private client: http.HttpRequest | null = null
-
-  getClient(): http.HttpRequest {
-    if (this.client === null) {
-      this.client = http.createHttp()
-    }
-    return this.client
-  }
-
-  reset(reason: string): void {
-    if (this.client !== null) {
-      try {
-        this.client.destroy()
-      } catch (e) {
-        console.error('[ApiSession] destroy failed')
-      }
-    }
-    this.client = null
-    console.info('[ApiSession] 会话重建: ' + reason)
   }
 }
 
@@ -504,7 +479,8 @@ export class StashApi {
     const body: string = '{"query":' + JSON.stringify(q) + ',"variables":' + vars + '}'
     const op: string = StashApi.operationName(q)
     const started: number = Date.now()
-    const request = ApiSession.instance.getClient()
+    // 每次请求新建 HttpRequest：一个实例同时只能跑一个请求，全 App 共用会在轮询/并发时直接报错
+    const request: http.HttpRequest = http.createHttp()
     const effectiveTimeout: number = this.resolveTimeout(timeoutMs)
     const remoteValidation: http.RemoteValidation = this.tlsVerifyEnabled() ? 'system' : 'skip'
     const options: http.HttpRequestOptions = {
@@ -515,31 +491,36 @@ export class StashApi {
       readTimeout: effectiveTimeout,
       remoteValidation: remoteValidation
     }
-    let resp: http.HttpResponse
     try {
-      resp = await request.request(url, options)
-    } catch (e) {
-      const msg: string = '网络错误: ' + (e as BusinessError).message
+      let resp: http.HttpResponse
+      try {
+        resp = await request.request(url, options)
+      } catch (e) {
+        const msg: string = '网络错误: ' + (e as BusinessError).message
+        NetLog.instance.record({
+          category: 'GraphQL', level: 'ERROR', title: op, message: msg,
+          method: 'POST', url: url, status: 0, ms: Date.now() - started, op: op, ok: false
+        })
+        throw new ApiException(msg)
+      }
+      const text: string = resp.result === undefined || resp.result === null ? '' : resp.result as string
+      if (resp.responseCode !== 200) {
+        const msg: string = 'HTTP ' + resp.responseCode + '：' + text.substring(0, 160)
+        NetLog.instance.record({
+          category: 'GraphQL', level: 'ERROR', title: op, message: msg,
+          method: 'POST', url: url, status: resp.responseCode, ms: Date.now() - started, op: op, ok: false
+        })
+        throw new ApiException(msg)
+      }
       NetLog.instance.record({
-        category: 'GraphQL', level: 'ERROR', title: op, message: msg,
-        method: 'POST', url: url, status: 0, ms: Date.now() - started, op: op, ok: false
+        category: 'GraphQL', level: 'INFO', title: op, message: '',
+        method: 'POST', url: url, status: resp.responseCode, ms: Date.now() - started, op: op, ok: true
       })
-      throw new ApiException(msg)
+      return text
+    } finally {
+      // 请求结束即释放，不留共享实例
+      request.destroy()
     }
-    const text: string = resp.result === undefined || resp.result === null ? '' : resp.result as string
-    if (resp.responseCode !== 200) {
-      const msg: string = 'HTTP ' + resp.responseCode + '：' + text.substring(0, 160)
-      NetLog.instance.record({
-        category: 'GraphQL', level: 'ERROR', title: op, message: msg,
-        method: 'POST', url: url, status: resp.responseCode, ms: Date.now() - started, op: op, ok: false
-      })
-      throw new ApiException(msg)
-    }
-    NetLog.instance.record({
-      category: 'GraphQL', level: 'INFO', title: op, message: '',
-      method: 'POST', url: url, status: resp.responseCode, ms: Date.now() - started, op: op, ok: true
-    })
-    return text
   }
 
   private async query(q: string, vars: string, timeoutMs: number): Promise<string> {
@@ -551,10 +532,10 @@ export class StashApi {
     } catch (e) {
       const msg: string = (e as Error).message
       if (!isMutation) {
-        ApiSession.instance.reset(msg)
         // 内网不可用：自动切到外网，再用新地址重试一次
+        // autoPick 传 false：探测走 NetSwitch 里 10 秒防抖，不再每次失败都强制探测内外网
         try {
-          await NetSwitch.autoPick(true)
+          await NetSwitch.autoPick(false)
           const nb: string = AppSettings.instance.baseUrl
           if (nb.length > 0) {
             this.baseUrl = nb
@@ -2138,8 +2119,8 @@ export class StashApi {
     const text: string = await this.query(gq, '{}', 20000)
     this.throwIfErrors(text)
     const env = JSON.parse(text) as InstalledPackagesEnvelope
-    const data: InstalledPackagesData | undefined = env.data
-    if (data === undefined || data.installedPackages === undefined) {
+    const data: InstalledPackagesData | undefined | null = env.data
+    if (data === undefined || data === null || data.installedPackages === undefined || data.installedPackages === null) {
       return []
     }
     return data.installedPackages
@@ -2152,8 +2133,8 @@ export class StashApi {
     const text: string = await this.query(gq, '{}', 90000)
     this.throwIfErrors(text)
     const env = JSON.parse(text) as AvailablePackagesEnvelope
-    const data: AvailablePackagesData | undefined = env.data
-    if (data === undefined || data.availablePackages === undefined) {
+    const data: AvailablePackagesData | undefined | null = env.data
+    if (data === undefined || data === null || data.availablePackages === undefined || data.availablePackages === null) {
       return []
     }
     return data.availablePackages
@@ -2231,13 +2212,14 @@ export class StashApi {
     return text.length > 0
   }
 
-  /** 任务队列 */
+  /** 任务队列；队列空时服务端返回 jobQueue: null（不是空数组），统一按空数组处理 */
   async jobQueue(): Promise<JobDto[]> {
     const gq: string = 'query { jobQueue { id status description subTasks } }'
     const text: string = await this.query(gq, '{}', 15000)
+    this.throwIfErrors(text)
     const env = JSON.parse(text) as JobQueueEnvelope
-    const data: JobQueueData | undefined = env.data
-    if (data === undefined || data.jobQueue === undefined) {
+    const data: JobQueueData | undefined | null = env.data
+    if (data === undefined || data === null || data.jobQueue === undefined || data.jobQueue === null) {
       return []
     }
     return data.jobQueue
@@ -2251,8 +2233,8 @@ export class StashApi {
       ' total_o_count total_play_duration total_play_count scenes_played } }'
     const text: string = await this.query(gq, '{}', 20000)
     const env = JSON.parse(text) as StatsEnvelope
-    const data: StatsData | undefined = env.data
-    if (data === undefined || data.stats === undefined) {
+    const data: StatsData | undefined | null = env.data
+    if (data === undefined || data === null || data.stats === undefined || data.stats === null) {
       return null
     }
     return data.stats
@@ -2264,8 +2246,8 @@ export class StashApi {
       'query { plugins { id name description version enabled } }'
     const text: string = await this.query(gq, '{}', 15000)
     const env = JSON.parse(text) as PluginsEnvelope
-    const data: PluginsData | undefined = env.data
-    if (data === undefined || data.plugins === undefined) {
+    const data: PluginsData | undefined | null = env.data
+    if (data === undefined || data === null || data.plugins === undefined || data.plugins === null) {
       return []
     }
     return data.plugins
@@ -2596,8 +2578,8 @@ export class StashApi {
     gq = gq + ' studio { id name } performers { id name } tags { id name }'
     gq = gq + ' files { width height duration size } captions { caption_type } } }'
     const env = JSON.parse(await this.query(gq, '{"d":' + distance.toString() + '}', 60000)) as DupEnvelope
-    const data: DupData | undefined = env.data
-    if (data === undefined || data.findDuplicateScenes === undefined) {
+    const data: DupData | undefined | null = env.data
+    if (data === undefined || data === null || data.findDuplicateScenes === undefined || data.findDuplicateScenes === null) {
       return []
     }
     return data.findDuplicateScenes
@@ -2830,11 +2812,12 @@ export class StashApi {
     return out
   }
 
-  /** 任务状态：READY / RUNNING / FINISHED / CANCELLED / FAILED */
+  /** 任务状态：READY / RUNNING / FINISHED / CANCELLED / FAILED；errors 透出，别吞成空串 */
   async jobStatus(jobId: string): Promise<string> {
     const gq: string = 'query($id: ID!) { findJob(input: {id: $id}) { id status error } }'
     const vars: string = '{"id":' + JSON.stringify(jobId) + '}'
     const text: string = await this.query(gq, vars, 15000)
+    this.throwIfErrors(text)
     const env = JSON.parse(text) as Record<string, Object>
     const data = env['data'] as Record<string, Object> | undefined
     if (data === undefined || data === null) {
@@ -2894,8 +2877,8 @@ export class StashApi {
   async listPlugins(): Promise<PluginDto[]> {
     const env = JSON.parse(await this.query(
       'query { plugins { id name description version enabled url } }', '{}', 15000)) as PluginsEnvelope
-    const data: PluginsData | undefined = env.data
-    if (data === undefined || data.plugins === undefined) {
+    const data: PluginsData | undefined | null = env.data
+    if (data === undefined || data === null || data.plugins === undefined || data.plugins === null) {
       return []
     }
     return data.plugins
@@ -2905,8 +2888,8 @@ export class StashApi {
   async listPluginTasks(): Promise<PluginTaskDto[]> {
     const env = JSON.parse(await this.query(
       'query { pluginTasks { name description plugin { id name } } }', '{}', 15000)) as PluginTaskEnvelope
-    const data: PluginTasksData | undefined = env.data
-    if (data === undefined || data.pluginTasks === undefined) {
+    const data: PluginTasksData | undefined | null = env.data
+    if (data === undefined || data === null || data.pluginTasks === undefined || data.pluginTasks === null) {
       return []
     }
     return data.pluginTasks
@@ -3081,7 +3064,7 @@ export class StashApi {
 /* ==================== 去重 / 合并 / 详情 / 插件 的响应外壳 ==================== */
 
 interface DupData {
-  findDuplicateScenes?: SceneDto[][]
+  findDuplicateScenes?: SceneDto[][] | null
 }
 
 interface DupEnvelope {
@@ -3117,7 +3100,7 @@ interface PluginTaskEnvelope {
 }
 
 interface PluginTasksData {
-  pluginTasks?: PluginTaskDto[]
+  pluginTasks?: PluginTaskDto[] | null
 }
 interface StudioEnvelope {
   data?: FindStudioData

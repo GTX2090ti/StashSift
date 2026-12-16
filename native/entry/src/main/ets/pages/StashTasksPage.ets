@@ -16,6 +16,11 @@ import { RADIUS_CARD, RADIUS_CHIP, PAD_PAGE, GAP_M, GAP_S } from '../common/Resp
 import { L10n } from '../settings/L10n'
 import { CacheRegistry } from '../common/CacheRegistry'
 
+/** 轮询间隔阶梯（毫秒），下标 = 连续失败次数：正常 3s；连续失败 1 次 6s、2 次 12s、3 次及以上 30s 封顶 */
+const POLL_BACKOFF_MS: number[] = [3000, 6000, 12000, 30000]
+/** 连续失败达到该次数才提示「加载失败」，单次抖动只记日志 */
+const FAIL_THRESHOLD: number = 3
+
 /** 任务队列缓存：进页面先显示上次的任务列表，再后台刷新 / 轮询 */
 class StashTasksCache {
   static jobs: JobDto[] = []
@@ -46,6 +51,12 @@ struct StashTasksPage {
   @State refreshing: boolean = false
   @State errorText: string = ''
   private timerId: number = -1
+  /** 轮询是否开启（页面可见）；关闭后加载结束也不再排下一次 */
+  private polling: boolean = false
+  /** 连续失败次数：达到 FAIL_THRESHOLD 才设置 errorText */
+  private failStreak: number = 0
+  /** 下一次轮询的间隔（毫秒），按连续失败次数取 POLL_BACKOFF_MS */
+  private pollMs: number = POLL_BACKOFF_MS[0]
   /** 同一时刻只允许一个加载在飞，避免轮询与首屏刷新并发重复请求 */
   private inFlight: boolean = false
   @State theme: GlassTheme = currentGlassTheme()
@@ -69,40 +80,53 @@ struct StashTasksPage {
     this.stopTimer()
   }
 
-  /** 轮询定时器：页面可见时每 3 秒刷新一次 */
+  /** 开启轮询：页面可见时按当前间隔刷新，每次加载结束后再排下一次 */
   private startTimer(): void {
-    if (this.timerId >= 0) {
+    this.polling = true
+    this.scheduleNext()
+  }
+
+  /** 排下一次轮询（先清掉已有定时器，保证同一时刻只有一个） */
+  private scheduleNext(): void {
+    if (!this.polling) {
       return
     }
-    this.timerId = setInterval(() => {
+    if (this.timerId >= 0) {
+      clearTimeout(this.timerId)
+    }
+    this.timerId = setTimeout(() => {
+      this.timerId = -1
       this.load(false)
-    }, 3000)
+    }, this.pollMs)
   }
 
   /** 页面被覆盖 / 销毁时停掉轮询，避免后台一直请求 */
   private stopTimer(): void {
+    this.polling = false
     if (this.timerId >= 0) {
-      clearInterval(this.timerId)
+      clearTimeout(this.timerId)
       this.timerId = -1
     }
   }
 
-  /** 两次任务列表是否完全一致（id + 状态 + 子任务） */
+  /** 两次任务列表是否完全一致（id + 状态 + 子任务）；null 入参按空列表处理 */
   private sameJobs(a: JobDto[], b: JobDto[]): boolean {
-    if (a.length !== b.length) {
+    const la: JobDto[] = a === undefined || a === null ? [] : a
+    const lb: JobDto[] = b === undefined || b === null ? [] : b
+    if (la.length !== lb.length) {
       return false
     }
-    for (let i = 0; i < a.length; i++) {
-      const x: JobDto = a[i]
-      const y: JobDto = b[i]
+    for (let i = 0; i < la.length; i++) {
+      const x: JobDto = la[i]
+      const y: JobDto = lb[i]
       if ((x.id === undefined ? '' : x.id) !== (y.id === undefined ? '' : y.id)) {
         return false
       }
       if ((x.status === undefined ? '' : x.status) !== (y.status === undefined ? '' : y.status)) {
         return false
       }
-      const sx: string[] = x.subTasks === undefined ? [] : x.subTasks
-      const sy: string[] = y.subTasks === undefined ? [] : y.subTasks
+      const sx: string[] = x.subTasks === undefined || x.subTasks === null ? [] : x.subTasks
+      const sy: string[] = y.subTasks === undefined || y.subTasks === null ? [] : y.subTasks
       if (sx.length !== sy.length) {
         return false
       }
@@ -114,8 +138,11 @@ struct StashTasksPage {
     }
     return true
   }
-  /** 按任务号升序：先提交的排上面（进行中的自然在最顶） */
+  /** 按任务号升序：先提交的排上面（进行中的自然在最顶）；null 入参按空列表处理 */
   private sortJobs(list: JobDto[]): JobDto[] {
+    if (list === undefined || list === null) {
+      return []
+    }
     try {
       const out: JobDto[] = list.slice()
       out.sort((a: JobDto, b: JobDto) => {
@@ -135,6 +162,8 @@ struct StashTasksPage {
   }
   private async load(showBar: boolean = false): Promise<void> {
     if (this.inFlight) {
+      // 上一轮还在飞：本次轮询跳过，但要把下一次排上，否则轮询会断
+      this.scheduleNext()
       return
     }
     this.inFlight = true
@@ -144,21 +173,34 @@ struct StashTasksPage {
     }
     try {
       const api = new StashApi(AppSettings.instance.baseUrl, AppSettings.instance.apiKey)
-      const next: JobDto[] = this.sortJobs(await api.jobQueue())
+      // jobQueue() 已保证返回非 null；这里再兜一层，防御未来回归
+      const raw: JobDto[] | null = await api.jobQueue() as JobDto[] | null
+      const next: JobDto[] = this.sortJobs(raw === undefined || raw === null ? [] : raw)
       // 数据没变就不刷新，避免每 3 秒整表重绘（看起来像一直转圈）
       if (!this.sameJobs(this.jobs, next)) {
         this.jobs = next
         StashTasksCache.put(next)
       }
+      // 成功：清零连续失败，轮询恢复 3 秒
+      this.failStreak = 0
+      this.pollMs = POLL_BACKOFF_MS[0]
       this.errorText = ''
     } catch (e) {
       const msg: string = (e as Error).message
-      this.errorText = '加载失败：' + msg
-      hilog.error(0x0000, 'StashSift-Tasks', 'load failed: %{public}s', msg)
+      this.failStreak = this.failStreak + 1
+      // 连续失败达到阈值才提示，单次抖动只记日志
+      if (this.failStreak >= FAIL_THRESHOLD) {
+        this.errorText = '加载失败：' + msg
+      }
+      // 指数退避：3s→6s→12s→30s 封顶
+      this.pollMs = POLL_BACKOFF_MS[Math.min(this.failStreak, POLL_BACKOFF_MS.length - 1)]
+      hilog.error(0x0000, 'StashSift-Tasks', 'load failed (%{public}d): %{public}s', this.failStreak, msg)
     } finally {
       this.loading = false
       this.refreshing = false
       this.inFlight = false
+      // 本次加载结束后排下一次轮询（间隔取上面的退避结果）
+      this.scheduleNext()
     }
   }
 

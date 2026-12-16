@@ -141,19 +141,27 @@ struct ScraperStorePage {
   /**
    * 安装 / 更新 / 卸载都是服务端后台任务，mutation 返回 job id（Stash 0.31 schema: ID!）。
    * 等任务结束（或从队列消失）后再刷新已安装列表。
+   * 拉队列单次抛错不算失败（网络抖动），连续 3 次才判失败；总轮询轮数不变。
    */
   private async waitJob(id: string): Promise<boolean> {
     if (id.length === 0) {
       return true
     }
     let misses: number = 0
+    let errors: number = 0
     for (let i = 0; i < 45; i++) {
       await this.sleep(800)
       let jobs: JobDto[] = []
       try {
         jobs = await this.api().jobQueue()
+        errors = 0
       } catch (e) {
-        return false
+        // 单次抖动不算失败：连续 3 次拉不到队列才判失败
+        errors = errors + 1
+        if (errors >= 3) {
+          return false
+        }
+        continue
       }
       let found: boolean = false
       for (let k = 0; k < jobs.length; k++) {
@@ -184,20 +192,20 @@ struct ScraperStorePage {
     return false
   }
 
-  /** 已装版本（未安装返回空串） */
-  private installedVersion(packageId: string): string {
+  /** 已装版本（未安装返回空串）。跨索引匹配：同一 package_id 可能同时装在多个索引下，按 (id + sourceURL) 匹配 */
+  private installedVersion(packageId: string, sourceURL: string): string {
     for (let i = 0; i < this.installed.length; i++) {
-      if (this.idOf(this.installed[i]) === packageId) {
+      if (this.idOf(this.installed[i]) === packageId && this.str(this.installed[i].sourceURL) === sourceURL) {
         return this.str(this.installed[i].version)
       }
     }
     return ''
   }
 
-  /** 可用列表里同 id 包的版本（找不到返回空串） */
-  private availableVersion(packageId: string): string {
+  /** 可用列表里同 id 同索引包的版本（找不到返回空串） */
+  private availableVersion(packageId: string, sourceURL: string): string {
     for (let i = 0; i < this.available.length; i++) {
-      if (this.idOf(this.available[i]) === packageId) {
+      if (this.idOf(this.available[i]) === packageId && this.str(this.available[i].sourceURL) === sourceURL) {
         return this.str(this.available[i].version)
       }
     }
@@ -258,17 +266,26 @@ struct ScraperStorePage {
     return 'v' + s
   }
 
-  /** 已安装的包是否有可用更新（可用版本更高才算） */
+  /**
+   * 已安装的包是否有可用更新（可用版本更高才算）。
+   * 按 (package_id + sourceURL) 匹配：不同索引可能有同 id 不同版本号的包
+   * （如 avbase 在 GTX2090ti 索引是 v1.0.1、community 索引是 v33858911），
+   * 只跟「同一索引里的可用版本」比，避免把别的索引版本误判成更新。
+   */
   private hasUpdate(p: PackageDto): boolean {
     const id: string = this.idOf(p)
     if (id.length === 0) {
       return false
     }
-    const avail: string = this.availableVersion(id)
+    const src: string = this.str(p.sourceURL)
+    if (src.length === 0) {
+      return false
+    }
+    const avail: string = this.availableVersion(id, src)
     if (avail.length === 0) {
       return false
     }
-    const cur: string = this.installedVersion(id)
+    const cur: string = this.installedVersion(id, src)
     if (cur.length === 0) {
       return false
     }
@@ -425,6 +442,21 @@ struct ScraperStorePage {
     this.busy = false
   }
 
+  /**
+   * 更新时传给服务端的索引地址：优先用可用列表里同 id 同索引那条的 sourceURL
+   * （即本次刷新用的索引地址），找不到同款才退回已安装包自己的 sourceURL。
+   */
+  private updateSource(p: PackageDto): string {
+    const id: string = this.idOf(p)
+    for (let i = 0; i < this.available.length; i++) {
+      if (this.idOf(this.available[i]) === id && this.str(this.available[i].sourceURL) === this.str(p.sourceURL)) {
+        return this.str(this.available[i].sourceURL)
+      }
+    }
+    const own: string = this.sourceOf(p)
+    return own.length > 0 ? own : this.source.trim()
+  }
+
   private async doUpdate(p: PackageDto): Promise<void> {
     if (this.busy) {
       return
@@ -437,7 +469,7 @@ struct ScraperStorePage {
     this.statusError = false
     this.status = L10n.translate('更新') + ' ' + this.nameOf(p) + ' …'
     try {
-      const src: string = this.sourceOf(p).length > 0 ? this.sourceOf(p) : this.source.trim()
+      const src: string = this.updateSource(p)
       const job: string = await this.api().updateScraperPackages([id], src)
       if (job.length === 0) {
         this.statusError = true
@@ -528,8 +560,8 @@ struct ScraperStorePage {
           .textOverflow({ overflow: TextOverflow.Ellipsis })
           .margin({ top: 2 })
         if (this.tab === 1 && this.hasUpdate(p)) {
-          Text(this.versionLabel(this.installedVersion(this.idOf(p))) + ' → ' +
-            this.versionLabel(this.availableVersion(this.idOf(p))))
+          Text(this.versionLabel(this.installedVersion(this.idOf(p), this.str(p.sourceURL))) + ' → ' +
+            this.versionLabel(this.availableVersion(this.idOf(p), this.str(p.sourceURL))))
             .fontSize(10)
             .fontColor(this.theme.textSecondary)
             .width('100%')
@@ -559,7 +591,8 @@ struct ScraperStorePage {
               },
               haptic: true
             }) {
-              Text(L10n.translate('更新到') + ' ' + this.versionLabel(this.availableVersion(this.idOf(p))))
+              Text(L10n.translate('更新到') + ' ' +
+                this.versionLabel(this.availableVersion(this.idOf(p), this.str(p.sourceURL))))
                 .fontSize(11)
                 .fontColor(this.theme.brandColor)
                 .backgroundColor(this.theme.chipBg)
@@ -583,7 +616,7 @@ struct ScraperStorePage {
           }
         }
         .margin({ left: 8 })
-      } else if (this.installedVersion(this.idOf(p)).length > 0) {
+      } else if (this.installedVersion(this.idOf(p), this.str(p.sourceURL)).length > 0) {
         Text(L10n.translate('已安装'))
           .fontSize(11)
           .fontColor(this.theme.textSecondary)
