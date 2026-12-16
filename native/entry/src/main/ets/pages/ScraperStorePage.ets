@@ -143,7 +143,7 @@ struct ScraperStorePage {
     return n.length > 0 ? n : this.idOf(p)
   }
 
-  /** 当前生效的索引源：自定义有效时用它，否则回官方 stable */
+  /** 当前生效的索引源：自定义有效时用它，否则回官方稳定源 */
   private activeSource(): string {
     if (this.sourceMode === 'custom') {
       const c: string = this.customSource.trim()
@@ -188,7 +188,7 @@ struct ScraperStorePage {
       this.sourceMode = 'custom'
       this.sourceDraft = ''
       this.statusError = false
-      this.status = '填写 index.yml 地址后点「应用」'
+      this.status = '填写索引地址（index.yml）后点「应用」'
     }
   }
 
@@ -197,7 +197,7 @@ struct ScraperStorePage {
     const v: string = this.sourceDraft.trim()
     if (v.length === 0) {
       this.statusError = true
-      this.status = '请填写自定义 index.yml 地址'
+      this.status = '请填写自定义索引地址（index.yml）'
       return
     }
     const low: string = v.toLowerCase()
@@ -222,7 +222,7 @@ struct ScraperStorePage {
       this.onSourceChanged()
     } else {
       this.statusError = false
-      this.status = '已使用官方 stable 源'
+      this.status = '已切换为官方稳定源'
     }
   }
 
@@ -420,7 +420,7 @@ struct ScraperStorePage {
       return '连不上索引源（网络被墙或超时）：换一个能访问的索引地址再试。'
     }
     if (low.indexOf('404') >= 0) {
-      return '索引地址 404：确认填的是 index.yml 的完整地址。'
+      return '索引地址 404：请确认填写的是完整的 index.yml 地址。'
     }
     if (low.indexOf('403') >= 0) {
       return '索引源返回 403：被反爬拦截，换镜像源再试。'
@@ -777,7 +777,7 @@ struct ScraperStorePage {
             }
             .width('100%')
             if (this.sourceMode === 'custom') {
-              TextInput({ text: this.sourceDraft, placeholder: 'https://example.com/index.yml' })
+              TextInput({ text: this.sourceDraft, placeholder: '例如 https://example.com/index.yml' })
                 .fontSize(11)
                 .fontColor(this.theme.textPrimary)
                 .placeholderColor(this.theme.textSecondary)
@@ -790,7 +790,7 @@ struct ScraperStorePage {
                   this.sourceDraft = v
                 })
               Row() {
-                Text('仅支持 http/https 的 index.yml 地址')
+                Text('仅支持 http/https 的索引文件地址（index.yml）')
                   .fontSize(10)
                   .fontColor(this.theme.textSecondary)
                   .layoutWeight(1)
@@ -823,7 +823,7 @@ struct ScraperStorePage {
               .margin({ top: 6 })
             } else {
               Row() {
-                Text('CommunityScrapers 官方 stable 源（点「自定义」可换成自己的 index.yml）')
+                Text('CommunityScrapers 官方稳定源（点「自定义」可换成自己的 index.yml）')
                   .fontSize(10)
                   .fontColor(this.theme.textSecondary)
                   .layoutWeight(1)
