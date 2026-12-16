@@ -520,7 +520,7 @@ struct ScraperStorePage {
           .width('100%')
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
-        Text(this.idOf(p) + (this.str(p.version).length > 0 ? '  ·  v' + this.str(p.version) : ''))
+        Text(this.idOf(p) + (this.str(p.version).length > 0 ? '  ·  ' + this.versionLabel(this.str(p.version)) : ''))
           .fontSize(10)
           .fontColor(this.theme.textSecondary)
           .width('100%')
