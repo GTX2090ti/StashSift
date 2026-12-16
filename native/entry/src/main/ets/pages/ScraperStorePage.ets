@@ -333,6 +333,53 @@ struct ScraperStorePage {
     return ''
   }
 
+  /** 索引里同 id 的包；索引缺失或 id 为空返回 null */
+  private indexPackage(p: PackageDto): PackageDto | null {
+    const id: string = this.idOf(p)
+    if (id.length === 0) {
+      return null
+    }
+    const list: PackageDto[] = this.listOf(this.available)
+    for (let i = 0; i < list.length; i++) {
+      if (this.idOf(list[i]) === id) {
+        return list[i]
+      }
+    }
+    return null
+  }
+
+  /** 索引里的新版本；索引没有该包或版本字段为空时返回空串（界面显示「未知」） */
+  private indexVersion(p: PackageDto): string {
+    const q: PackageDto | null = this.indexPackage(p)
+    return q === null ? '' : this.str(q.version).trim()
+  }
+
+  /** 是否可更新：只判断新旧版本是否相等；任一侧未知时一律允许更新，相等视为已是最新 */
+  private hasUpdate(p: PackageDto): boolean {
+    const nv: string = this.indexVersion(p)
+    const ov: string = this.str(p.version).trim()
+    if (nv.length === 0 || ov.length === 0) {
+      return true
+    }
+    return ov !== nv
+  }
+
+  /** 已安装行的版本展示：旧 → 新，缺失侧显示「未知」 */
+  private versionFlow(p: PackageDto): string {
+    const ov: string = this.str(p.version).trim()
+    const nv: string = this.indexVersion(p)
+    return (ov.length > 0 ? 'v' + ov : '未知') + ' → ' + (nv.length > 0 ? 'v' + nv : '未知')
+  }
+
+  /** 行内版本行：已安装页签显示版本对比，可安装页签显示索引版本 */
+  private versionLine(p: PackageDto): string {
+    if (this.tab === 1) {
+      return this.versionFlow(p)
+    }
+    const v: string = this.str(p.version)
+    return v.length > 0 ? 'v' + v : ''
+  }
+
   private async loadAll(): Promise<void> {
     if (this.loading || this.refreshing) {
       return
@@ -607,7 +654,7 @@ struct ScraperStorePage {
           .width('100%')
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
-        Text(this.idOf(p) + (this.str(p.version).length > 0 ? '  ·  v' + this.str(p.version) : ''))
+        Text(this.idOf(p) + (this.versionLine(p).length > 0 ? '  ·  ' + this.versionLine(p) : ''))
           .fontSize(10)
           .fontColor(this.theme.textSecondary)
           .width('100%')
@@ -629,18 +676,28 @@ struct ScraperStorePage {
 
       if (this.tab === 1) {
         Row() {
-          Pressable({
-            onTap: () => {
-              this.doUpdate(p)
-            },
-            haptic: true
-          }) {
-            Text(L10n.translate('更新'))
+          if (this.hasUpdate(p)) {
+            Pressable({
+              onTap: () => {
+                this.doUpdate(p)
+              },
+              haptic: true
+            }) {
+              Text(L10n.translate('更新'))
+                .fontSize(11)
+                .fontColor(this.theme.brandColor)
+                .backgroundColor(this.theme.chipBg)
+                .borderRadius(RADIUS_CHIP)
+                .padding({ left: 10, right: 10, top: 5, bottom: 5 })
+            }
+          } else {
+            Text(L10n.translate('已是最新'))
               .fontSize(11)
-              .fontColor(this.theme.brandColor)
+              .fontColor(this.theme.textSecondary)
               .backgroundColor(this.theme.chipBg)
               .borderRadius(RADIUS_CHIP)
               .padding({ left: 10, right: 10, top: 5, bottom: 5 })
+              .opacity(0.6)
           }
           Pressable({
             onTap: () => {
