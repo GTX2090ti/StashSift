@@ -194,6 +194,87 @@ struct ScraperStorePage {
     return ''
   }
 
+  /** 可用列表里同 id 包的版本（找不到返回空串） */
+  private availableVersion(packageId: string): string {
+    for (let i = 0; i < this.available.length; i++) {
+      if (this.idOf(this.available[i]) === packageId) {
+        return this.str(this.available[i].version)
+      }
+    }
+    return ''
+  }
+
+  /**
+   * 版本比较：>0 表示 a 更新，<0 表示 b 更新，0 相等。
+   * 去开头的 v/V 前缀，按 . 分段，每段取开头的连续数字，缺段按 0（1.2 == 1.2.0）。
+   */
+  private compareVersions(a: string, b: string): number {
+    const pa: number[] = this.versionParts(a)
+    const pb: number[] = this.versionParts(b)
+    const n: number = pa.length > pb.length ? pa.length : pb.length
+    for (let i = 0; i < n; i++) {
+      const x: number = i < pa.length ? pa[i] : 0
+      const y: number = i < pb.length ? pb[i] : 0
+      if (x !== y) {
+        return x > y ? 1 : -1
+      }
+    }
+    return 0
+  }
+
+  /** 版本分段：去 v/V 前缀，按 . 分段，每段取开头的连续数字（整段无数字按 0） */
+  private versionParts(v: string): number[] {
+    let s: string = v.trim()
+    if (s.length > 0 && (s.charAt(0) === 'v' || s.charAt(0) === 'V')) {
+      s = s.substring(1)
+    }
+    const segs: string[] = s.split('.')
+    const out: number[] = []
+    for (let i = 0; i < segs.length; i++) {
+      out.push(this.leadingNumber(segs[i]))
+    }
+    return out
+  }
+
+  /** 取一段开头的连续数字（2-beta -> 2），整段无数字按 0 */
+  private leadingNumber(seg: string): number {
+    let digits: string = ''
+    for (let i = 0; i < seg.length; i++) {
+      const c: string = seg.charAt(i)
+      if (c < '0' || c > '9') {
+        break
+      }
+      digits = digits + c
+    }
+    return digits.length > 0 ? Number.parseInt(digits) : 0
+  }
+
+  /** 显示用版本号：统一带 v 前缀（原本就有 v/V 就不重复加） */
+  private versionLabel(v: string): string {
+    const s: string = v.trim()
+    if (s.length > 0 && (s.charAt(0) === 'v' || s.charAt(0) === 'V')) {
+      return s
+    }
+    return 'v' + s
+  }
+
+  /** 已安装的包是否有可用更新（可用版本更高才算） */
+  private hasUpdate(p: PackageDto): boolean {
+    const id: string = this.idOf(p)
+    if (id.length === 0) {
+      return false
+    }
+    const avail: string = this.availableVersion(id)
+    if (avail.length === 0) {
+      return false
+    }
+    const cur: string = this.installedVersion(id)
+    if (cur.length === 0) {
+      return false
+    }
+    return this.compareVersions(avail, cur) > 0
+  }
+
   private async loadAll(): Promise<void> {
     if (this.loading || this.refreshing) {
       return
@@ -446,6 +527,16 @@ struct ScraperStorePage {
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
           .margin({ top: 2 })
+        if (this.tab === 1 && this.hasUpdate(p)) {
+          Text(this.versionLabel(this.installedVersion(this.idOf(p))) + ' → ' +
+            this.versionLabel(this.availableVersion(this.idOf(p))))
+            .fontSize(10)
+            .fontColor(this.theme.textSecondary)
+            .width('100%')
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .margin({ top: 1 })
+        }
         if (this.sourceHost(p).length > 0) {
           Text(L10n.translate('来源') + ' ' + this.sourceHost(p))
             .fontSize(10)
@@ -461,18 +552,20 @@ struct ScraperStorePage {
 
       if (this.tab === 1) {
         Row() {
-          Pressable({
-            onTap: () => {
-              this.doUpdate(p)
-            },
-            haptic: true
-          }) {
-            Text(L10n.translate('更新'))
-              .fontSize(11)
-              .fontColor(this.theme.brandColor)
-              .backgroundColor(this.theme.chipBg)
-              .borderRadius(RADIUS_CHIP)
-              .padding({ left: 10, right: 10, top: 5, bottom: 5 })
+          if (this.hasUpdate(p)) {
+            Pressable({
+              onTap: () => {
+                this.doUpdate(p)
+              },
+              haptic: true
+            }) {
+              Text(L10n.translate('更新到') + ' ' + this.versionLabel(this.availableVersion(this.idOf(p))))
+                .fontSize(11)
+                .fontColor(this.theme.brandColor)
+                .backgroundColor(this.theme.chipBg)
+                .borderRadius(RADIUS_CHIP)
+                .padding({ left: 10, right: 10, top: 5, bottom: 5 })
+            }
           }
           Pressable({
             onTap: () => {
@@ -486,7 +579,7 @@ struct ScraperStorePage {
               .backgroundColor(this.theme.chipBg)
               .borderRadius(RADIUS_CHIP)
               .padding({ left: 10, right: 10, top: 5, bottom: 5 })
-              .margin({ left: 6 })
+              .margin({ left: this.hasUpdate(p) ? 6 : 0 })
           }
         }
         .margin({ left: 8 })
