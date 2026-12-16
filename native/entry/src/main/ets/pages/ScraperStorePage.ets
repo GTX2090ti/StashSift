@@ -70,7 +70,9 @@ class JobWaitResult {
 struct ScraperStorePage {
   /** 0 = 可安装，1 = 已安装 */
   @State tab: number = 0
-  @State source: string = DEFAULT_SOURCE
+  @State sourceMode: string = 'default'
+  @State customSource: string = ''
+  @State sourceDraft: string = ''
   @State available: PackageDto[] = []
   @State installed: PackageDto[] = []
   @State query: string = ''
@@ -89,6 +91,11 @@ struct ScraperStorePage {
   }
 
   aboutToAppear(): void {
+    // 索引源选择：上次选的自定义源优先，无效则回默认
+    const st: AppSettings = AppSettings.instance
+    this.customSource = st.scraperSourceCustom
+    this.sourceMode = st.scraperSourceMode === 'custom' && this.customSource.length > 0 ? 'custom' : 'default'
+    this.sourceDraft = this.customSource
     // 先把上次成功拉到的已安装 / 可用列表灌进来秒开，再后台静默刷新
     const cachedInstalled: PackageDto[] = this.listOf(ScraperStoreCache.installed)
     const cachedAvailable: PackageDto[] = this.listOf(ScraperStoreCache.available)
@@ -136,13 +143,87 @@ struct ScraperStorePage {
     return n.length > 0 ? n : this.idOf(p)
   }
 
+  /** 当前生效的索引源：自定义有效时用它，否则回官方 stable */
+  private activeSource(): string {
+    if (this.sourceMode === 'custom') {
+      const c: string = this.customSource.trim()
+      if (c.length > 0) {
+        return c
+      }
+    }
+    return DEFAULT_SOURCE
+  }
+
   /** 安装来源：已安装包用服务端 sourceURL，索引列表用当前索引地址 */
   private sourceOf(p: PackageDto): string {
     const s: string = this.str(p.sourceURL)
     if (s.length > 0) {
       return s
     }
-    return this.tab === 1 ? '' : this.source.trim()
+    return this.tab === 1 ? '' : this.activeSource()
+  }
+
+  /** 切换来源后：清掉上一来源的缓存、列表、搜索词与页签，再按新来源重拉 */
+  private onSourceChanged(): void {
+    ScraperStoreCache.clear()
+    this.available = []
+    this.installed = []
+    this.query = ''
+    this.tab = 0
+    this.statusError = false
+    this.status = ''
+    this.loadAll()
+  }
+
+  private selectSourceMode(mode: string): void {
+    if (mode === 'default') {
+      this.useDefaultSource()
+      return
+    }
+    if (this.customSource.length > 0) {
+      this.sourceMode = 'custom'
+      this.sourceDraft = this.customSource
+      this.onSourceChanged()
+    } else {
+      this.sourceMode = 'custom'
+      this.sourceDraft = ''
+      this.statusError = false
+      this.status = '填写 index.yml 地址后点「应用」'
+    }
+  }
+
+  /** 校验并应用自定义源：去首尾空格、必须 http/https、空值不提交 */
+  private applyCustomSource(): void {
+    const v: string = this.sourceDraft.trim()
+    if (v.length === 0) {
+      this.statusError = true
+      this.status = '请填写自定义 index.yml 地址'
+      return
+    }
+    const low: string = v.toLowerCase()
+    if (!low.startsWith('http://') && !low.startsWith('https://')) {
+      this.statusError = true
+      this.status = '地址需以 http:// 或 https:// 开头'
+      return
+    }
+    this.customSource = v
+    this.sourceDraft = v
+    this.sourceMode = 'custom'
+    AppSettings.instance.setScraperSource('custom', v)
+    this.onSourceChanged()
+  }
+
+  private useDefaultSource(): void {
+    const wasCustom: boolean = this.sourceMode === 'custom'
+    this.sourceMode = 'default'
+    this.sourceDraft = this.customSource
+    AppSettings.instance.setScraperSource('default', this.customSource)
+    if (wasCustom) {
+      this.onSourceChanged()
+    } else {
+      this.statusError = false
+      this.status = '已使用官方 stable 源'
+    }
   }
 
   /** 来源只显示主机名，避免长 URL 撑爆一行 */
@@ -267,7 +348,7 @@ struct ScraperStorePage {
     try {
       const installed: PackageDto[] = this.listOf(await this.api().installedScraperPackages())
       this.status = '读取可用列表（索引可能较慢）…'
-      const available: PackageDto[] = this.listOf(await this.api().availableScraperPackages(this.source.trim()))
+      const available: PackageDto[] = this.listOf(await this.api().availableScraperPackages(this.activeSource()))
       // 两个请求都成功再整体替换，失败时保留旧列表
       this.installed = installed
       this.available = available
@@ -344,7 +425,7 @@ struct ScraperStorePage {
     this.statusError = false
     this.status = L10n.translate('安装') + ' ' + this.nameOf(p) + ' …'
     try {
-      const job: string = await this.api().installScraperPackages([id], this.source.trim())
+      const job: string = await this.api().installScraperPackages([id], this.activeSource())
       if (job.length === 0) {
         this.statusError = true
         this.status = L10n.translate('操作失败') + '：服务端没有返回任务'
@@ -379,7 +460,7 @@ struct ScraperStorePage {
     this.statusError = false
     this.status = L10n.translate('卸载') + ' ' + this.nameOf(p) + ' …'
     try {
-      const src: string = this.sourceOf(p).length > 0 ? this.sourceOf(p) : this.source.trim()
+      const src: string = this.sourceOf(p).length > 0 ? this.sourceOf(p) : this.activeSource()
       const job: string = await this.api().uninstallScraperPackages([id], src)
       if (job.length === 0) {
         this.statusError = true
@@ -491,6 +572,26 @@ struct ScraperStorePage {
         .backgroundColor(this.tab === t ? this.theme.brandColor : this.theme.chipBg)
         .borderRadius(8)
         .padding({ top: 9, bottom: 9 })
+        .width('100%')
+    }
+  }
+
+  @Builder
+  sourceChip(mode: string, label: string) {
+    Pressable({
+      onTap: () => {
+        this.selectSourceMode(mode)
+      },
+      haptic: true,
+      weight: 1
+    }) {
+      Text(label)
+        .fontSize(12)
+        .fontColor(this.sourceMode === mode ? Color.White : this.theme.textSecondary)
+        .textAlign(TextAlign.Center)
+        .backgroundColor(this.sourceMode === mode ? this.theme.brandColor : this.theme.chipBg)
+        .borderRadius(RADIUS_CHIP)
+        .padding({ top: 7, bottom: 7 })
         .width('100%')
     }
   }
@@ -613,38 +714,78 @@ struct ScraperStorePage {
 
         GlassCard({ style: GlassStyle.THIN, title: L10n.translate('索引源'), theme: this.theme }) {
           Column() {
-            TextInput({ text: this.source, placeholder: 'index.yml 地址' })
-              .fontSize(11)
-              .fontColor(this.theme.textPrimary)
-              .placeholderColor(this.theme.textSecondary)
-              .backgroundColor(this.theme.chipBg)
-              .borderRadius(RADIUS_CHIP)
-              .height(38)
-              .width('100%')
-              .onChange((v: string) => {
-                this.source = v
-              })
-            Row() {
-              Text('官方源连不上时，换一个能访问的 index.yml 镜像地址')
-                .fontSize(10)
-                .fontColor(this.theme.textSecondary)
-                .layoutWeight(1)
-                .maxLines(2)
-              Pressable({
-                onTap: () => {
-                  this.source = DEFAULT_SOURCE
-                },
-                haptic: true
-              }) {
-                Text('重置')
-                  .fontSize(11)
-                  .fontColor(this.theme.brandColor)
-                  .margin({ left: 8 })
-              }
+            Row({ space: 6 }) {
+              this.sourceChip('default', '默认源')
+              this.sourceChip('custom', '自定义')
             }
             .width('100%')
-            .alignItems(VerticalAlign.Center)
-            .margin({ top: 6 })
+            if (this.sourceMode === 'custom') {
+              TextInput({ text: this.sourceDraft, placeholder: 'https://example.com/index.yml' })
+                .fontSize(11)
+                .fontColor(this.theme.textPrimary)
+                .placeholderColor(this.theme.textSecondary)
+                .backgroundColor(this.theme.chipBg)
+                .borderRadius(RADIUS_CHIP)
+                .height(38)
+                .width('100%')
+                .margin({ top: 8 })
+                .onChange((v: string) => {
+                  this.sourceDraft = v
+                })
+              Row() {
+                Text('仅支持 http/https 的 index.yml 地址')
+                  .fontSize(10)
+                  .fontColor(this.theme.textSecondary)
+                  .layoutWeight(1)
+                  .maxLines(2)
+                Pressable({
+                  onTap: () => {
+                    this.applyCustomSource()
+                  },
+                  haptic: true
+                }) {
+                  Text('应用')
+                    .fontSize(11)
+                    .fontColor(this.theme.brandColor)
+                    .margin({ left: 8 })
+                }
+                Pressable({
+                  onTap: () => {
+                    this.useDefaultSource()
+                  },
+                  haptic: true
+                }) {
+                  Text('恢复默认')
+                    .fontSize(11)
+                    .fontColor(this.theme.textSecondary)
+                    .margin({ left: 10 })
+                }
+              }
+              .width('100%')
+              .alignItems(VerticalAlign.Center)
+              .margin({ top: 6 })
+            } else {
+              Row() {
+                Text('CommunityScrapers 官方 stable 源（点「自定义」可换成自己的 index.yml）')
+                  .fontSize(10)
+                  .fontColor(this.theme.textSecondary)
+                  .layoutWeight(1)
+                  .maxLines(2)
+                Pressable({
+                  onTap: () => {
+                    this.useDefaultSource()
+                  },
+                  haptic: true
+                }) {
+                  Text('恢复默认')
+                    .fontSize(11)
+                    .fontColor(this.theme.brandColor)
+                    .margin({ left: 8 })
+                }
+              }
+              .width('100%')
+              .alignItems(VerticalAlign.Center)
+            }
           }
           .width('100%')
         }

@@ -33,6 +33,10 @@ export class AppSettings {
   activeSlot: AddrSlot = AddrSlot.LAN
   /** 网络策略：auto 自动 / lan 锁定内网 / wan 锁定外网 */
   networkMode: string = 'auto'
+  /** 刮削器索引源：default 官方 CommunityScrapers / custom 自定义 index.yml */
+  scraperSourceMode: string = 'default'
+  /** 自定义索引源地址（已去首尾空格） */
+  scraperSourceCustom: string = ''
   safeMode: boolean = false
   biometricLock: boolean = false
   /** 普通 GraphQL 请求的默认超时（秒）；长任务（>=60s）仍用调用方自己的值 */
@@ -119,6 +123,19 @@ export class AppSettings {
   /** 手动指定内外网（自动切换用） */
   setSlot(slot: AddrSlot): void {
     this.activeSlot = slot
+  }
+
+  /** 保存刮削器索引源选择：default 官方 / custom 自定义；custom 为空时强制回默认 */
+  async setScraperSource(mode: string, custom: string): Promise<void> {
+    const c: string = custom.trim()
+    if (mode === 'custom' && c.length > 0) {
+      this.scraperSourceMode = 'custom'
+      this.scraperSourceCustom = c
+    } else {
+      this.scraperSourceMode = 'default'
+      this.scraperSourceCustom = c
+    }
+    await this.flush()
   }
 
   /** 设置网络策略：auto / lan / wan；锁定后自动探测不再改地址 */
@@ -241,6 +258,14 @@ export class AppSettings {
       const mode: preferences.ValueType = await this.prefs.get('network_mode', 'auto')
       const modeStr: string = mode as string
       this.networkMode = (modeStr === 'lan' || modeStr === 'wan') ? modeStr : 'auto'
+      const ssm: preferences.ValueType = await this.prefs.get('scraper_source_mode', 'default')
+      this.scraperSourceMode = (ssm as string) === 'custom' ? 'custom' : 'default'
+      const ssc: preferences.ValueType = await this.prefs.get('scraper_source_custom', '')
+      this.scraperSourceCustom = (ssc as string).trim()
+      // 自定义档没有地址时回退默认，避免下次进入请求空索引
+      if (this.scraperSourceMode === 'custom' && this.scraperSourceCustom.length === 0) {
+        this.scraperSourceMode = 'default'
+      }
       const lang: preferences.ValueType = await this.prefs.get('language', 'system')
       const langStr: string = lang as string
       this.language = (langStr === 'zh' || langStr === 'en' || langStr === 'ja') ? langStr : 'system'
@@ -351,6 +376,8 @@ export class AppSettings {
       await this.prefs.put('language', this.language)
       await this.prefs.put('active_slot', this.activeSlot)
       await this.prefs.put('network_mode', this.networkMode)
+      await this.prefs.put('scraper_source_mode', this.scraperSourceMode)
+      await this.prefs.put('scraper_source_custom', this.scraperSourceCustom)
       await this.prefs.put('safe_mode', this.safeMode)
       await this.prefs.put('biometric_lock', this.biometricLock)
       await this.prefs.put('request_timeout_sec', this.requestTimeoutSec)
