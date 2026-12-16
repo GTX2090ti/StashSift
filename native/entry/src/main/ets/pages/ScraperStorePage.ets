@@ -54,6 +54,17 @@ CacheRegistry.register((): void => {
   ScraperStoreCache.clear()
 })
 
+/** waitJob 的结果：done 完成 / failed 任务失败（带服务端原因）/ timeout 仍在运行 */
+class JobWaitResult {
+  state: string = 'timeout'
+  error: string = ''
+
+  constructor(state: string, error: string) {
+    this.state = state
+    this.error = error
+  }
+}
+
 @Entry
 @Component
 struct ScraperStorePage {
@@ -139,12 +150,12 @@ struct ScraperStorePage {
   }
 
   /**
-   * 安装 / 更新 / 卸载都是服务端后台任务，mutation 返回 job id（Stash 0.31 schema: ID!）。
-   * 等任务结束（或从队列消失）后再刷新已安装列表。
+   * 安装 / 更新 / 卸载都是服务端后台任务，mutation 返回 job id（Stash 0.31.1 schema: ID!）。
+   * 返回三种状态：done / failed（附 Job.error 原文）/ timeout（仍在跑，不能当成失败）。
    */
-  private async waitJob(id: string): Promise<boolean> {
+  private async waitJob(id: string): Promise<JobWaitResult> {
     if (id.length === 0) {
-      return true
+      return new JobWaitResult('done', '')
     }
     let misses: number = 0
     for (let i = 0; i < 45; i++) {
@@ -153,7 +164,8 @@ struct ScraperStorePage {
       try {
         jobs = await this.api().jobQueue()
       } catch (e) {
-        return false
+        // 轮询失败只代表状态未知，不等于任务失败
+        return new JobWaitResult('timeout', '')
       }
       let found: boolean = false
       for (let k = 0; k < jobs.length; k++) {
@@ -165,23 +177,47 @@ struct ScraperStorePage {
         found = true
         const st: string = j.status === undefined || j.status === null ? '' : j.status
         if (st === 'FINISHED') {
-          return true
+          return new JobWaitResult('done', '')
         }
-        if (st === 'FAILED' || st === 'CANCELLED' || st === 'STOPPED') {
-          return false
+        if (st === 'FAILED' || st === 'CANCELLED') {
+          // v0.31.1 的 Job.error 是失败原因；为空时退回 description
+          const err: string = j.error === undefined || j.error === null ? '' : j.error
+          const desc: string = j.description === undefined || j.description === null ? '' : j.description
+          return new JobWaitResult('failed', err.length > 0 ? err : desc)
         }
+        // STOPPING 是中间态，继续等
       }
       if (!found) {
         misses = misses + 1
         // 连续两次都看不到任务：视为已结束（有些版本完成后立即从队列移除）
         if (misses >= 2) {
-          return true
+          return new JobWaitResult('done', '')
         }
       } else {
         misses = 0
       }
     }
-    return false
+    return new JobWaitResult('timeout', '')
+  }
+
+  /** 服务端失败原因（没有就给兜底文案） */
+  private reasonOf(r: JobWaitResult): string {
+    const s: string = r.error.trim()
+    return s.length > 0 ? s : '服务端未提供失败原因'
+  }
+
+  /** 任务结束后的统一提示：完成 / 失败（带原因）/ 仍在运行 */
+  private applyJobResult(r: JobWaitResult, job: string, name: string, successText: string): void {
+    if (r.state === 'done') {
+      this.statusError = false
+      this.status = successText
+    } else if (r.state === 'failed') {
+      this.statusError = true
+      this.status = L10n.translate('操作失败') + '：' + name + '（任务 #' + job + '）：' + this.reasonOf(r)
+    } else {
+      this.statusError = false
+      this.status = '任务仍在运行（#' + job + '），可稍后到任务页查看结果'
+    }
   }
 
   /** 已装版本（未安装返回空串） */
@@ -291,15 +327,15 @@ struct ScraperStorePage {
         this.status = L10n.translate('操作失败') + '：服务端没有返回任务'
       } else {
         this.status = L10n.translate('已提交') + '（#' + job + '），' + L10n.translate('等待完成…')
-        const ok: boolean = await this.waitJob(job)
-        this.installed = await this.api().installedScraperPackages()
-        bumpScrapers()
-        if (ok) {
-          this.status = L10n.translate('已安装') + ' ' + this.nameOf(p)
-        } else {
-          this.statusError = true
-          this.status = L10n.translate('操作失败') + '：' + this.nameOf(p) + '（任务 #' + job + '）'
+        const r: JobWaitResult = await this.waitJob(job)
+        try {
+          this.installed = await this.api().installedScraperPackages()
+        } catch (e) {
+          // 刷新失败不覆盖任务结果提示
+          hilog.warn(0x0000, 'StashSift-Store', 'refresh after job failed: %{public}s', (e as Error).message)
         }
+        bumpScrapers()
+        this.applyJobResult(r, job, this.nameOf(p), L10n.translate('已安装') + ' ' + this.nameOf(p))
       }
     } catch (e) {
       this.statusError = true
@@ -327,15 +363,16 @@ struct ScraperStorePage {
         this.status = L10n.translate('操作失败') + '：服务端没有返回任务'
       } else {
         this.status = L10n.translate('已提交') + '（#' + job + '），' + L10n.translate('等待完成…')
-        const ok: boolean = await this.waitJob(job)
-        this.installed = await this.api().installedScraperPackages()
-        bumpScrapers()
-        if (ok) {
-          this.status = L10n.translate('卸载') + ' ' + this.nameOf(p) + ' · ' + L10n.translate('操作完成')
-        } else {
-          this.statusError = true
-          this.status = L10n.translate('操作失败') + '：' + this.nameOf(p) + '（任务 #' + job + '）'
+        const r: JobWaitResult = await this.waitJob(job)
+        try {
+          this.installed = await this.api().installedScraperPackages()
+        } catch (e) {
+          // 刷新失败不覆盖任务结果提示
+          hilog.warn(0x0000, 'StashSift-Store', 'refresh after job failed: %{public}s', (e as Error).message)
         }
+        bumpScrapers()
+        this.applyJobResult(r, job, this.nameOf(p),
+          L10n.translate('卸载') + ' ' + this.nameOf(p) + ' · ' + L10n.translate('操作完成'))
       }
     } catch (e) {
       this.statusError = true
@@ -352,26 +389,33 @@ struct ScraperStorePage {
     if (id.length === 0) {
       return
     }
+    // 更新必须知道包来自哪个索引；没有 sourceURL 就不发请求，避免空/错源失败
+    const src: string = this.sourceOf(p)
+    if (src.length === 0) {
+      this.statusError = true
+      this.status = '该包没有来源地址，无法更新，请卸载后从索引源重新安装'
+      return
+    }
     this.busy = true
     this.statusError = false
     this.status = L10n.translate('更新') + ' ' + this.nameOf(p) + ' …'
     try {
-      const src: string = this.sourceOf(p).length > 0 ? this.sourceOf(p) : this.source.trim()
       const job: string = await this.api().updateScraperPackages([id], src)
       if (job.length === 0) {
         this.statusError = true
         this.status = L10n.translate('操作失败') + '：服务端没有返回任务'
       } else {
         this.status = L10n.translate('已提交') + '（#' + job + '），' + L10n.translate('等待完成…')
-        const ok: boolean = await this.waitJob(job)
-        this.installed = await this.api().installedScraperPackages()
-        bumpScrapers()
-        if (ok) {
-          this.status = L10n.translate('更新') + ' ' + this.nameOf(p) + ' · ' + L10n.translate('操作完成')
-        } else {
-          this.statusError = true
-          this.status = L10n.translate('操作失败') + '：' + this.nameOf(p) + '（任务 #' + job + '）'
+        const r: JobWaitResult = await this.waitJob(job)
+        try {
+          this.installed = await this.api().installedScraperPackages()
+        } catch (e) {
+          // 刷新失败不覆盖任务结果提示
+          hilog.warn(0x0000, 'StashSift-Store', 'refresh after job failed: %{public}s', (e as Error).message)
         }
+        bumpScrapers()
+        this.applyJobResult(r, job, this.nameOf(p),
+          L10n.translate('更新') + ' ' + this.nameOf(p) + ' · ' + L10n.translate('操作完成'))
       }
     } catch (e) {
       this.statusError = true
@@ -604,7 +648,7 @@ struct ScraperStorePage {
             .fontColor(this.statusError ? '#FFE84026' : '#FF64BB5C')
             .width('100%')
             .margin({ top: 8 })
-            .maxLines(3)
+            .maxLines(4)
         }
         if (this.matchedCount() > MAX_ROWS) {
           Text('匹配 ' + this.matchedCount().toString() + ' 个，只显示前 ' +

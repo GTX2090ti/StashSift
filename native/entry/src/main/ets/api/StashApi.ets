@@ -2233,7 +2233,7 @@ export class StashApi {
 
   /** 任务队列 */
   async jobQueue(): Promise<JobDto[]> {
-    const gq: string = 'query { jobQueue { id status description subTasks } }'
+    const gq: string = 'query { jobQueue { id status description subTasks error } }'
     const text: string = await this.query(gq, '{}', 15000)
     const env = JSON.parse(text) as JobQueueEnvelope
     const data: JobQueueData | undefined = env.data

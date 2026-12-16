@@ -673,6 +673,8 @@ export interface JobDto {
   status?: string
   description?: string
   subTasks?: string[]
+  /** 任务失败时服务端给出的原因（Job.error，v0.31.1 起） */
+  error?: string
 }
 
 /** 统计结果 */
