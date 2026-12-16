@@ -90,18 +90,34 @@ struct ScraperStorePage {
 
   aboutToAppear(): void {
     // 先把上次成功拉到的已安装 / 可用列表灌进来秒开，再后台静默刷新
-    if (ScraperStoreCache.installed.length > 0) {
-      this.installed = ScraperStoreCache.installed.slice()
+    const cachedInstalled: PackageDto[] = this.listOf(ScraperStoreCache.installed)
+    const cachedAvailable: PackageDto[] = this.listOf(ScraperStoreCache.available)
+    if (cachedInstalled.length > 0) {
+      this.installed = cachedInstalled.slice()
     }
-    if (ScraperStoreCache.available.length > 0) {
-      this.available = ScraperStoreCache.available.slice()
+    if (cachedAvailable.length > 0) {
+      this.available = cachedAvailable.slice()
     }
     this.loadAll()
   }
 
+  /** 运行时兜底：服务端把数组字段返回 null 时当空数组，数组内的空元素也丢掉 */
+  private listOf(v: PackageDto[]): PackageDto[] {
+    const out: PackageDto[] = []
+    if (!Array.isArray(v)) {
+      return out
+    }
+    for (let i = 0; i < v.length; i++) {
+      if (v[i]) {
+        out.push(v[i])
+      }
+    }
+    return out
+  }
+
   /** 手里是否已有可显示的内容（决定首屏要不要整页加载态） */
   private hasOldData(): boolean {
-    return this.installed.length > 0 || this.available.length > 0
+    return this.listOf(this.installed).length > 0 || this.listOf(this.available).length > 0
   }
 
   private str(v: Object | undefined | null): string {
@@ -162,7 +178,9 @@ struct ScraperStorePage {
       await this.sleep(800)
       let jobs: JobDto[] = []
       try {
-        jobs = await this.api().jobQueue()
+        const raw: JobDto[] = await this.api().jobQueue()
+        // jobQueue 理论上非空；服务端异常/旧版本返回 null 时兜底为空数组
+        jobs = Array.isArray(raw) ? raw : []
       } catch (e) {
         // 轮询失败只代表状态未知，不等于任务失败
         return new JobWaitResult('timeout', '')
@@ -170,6 +188,9 @@ struct ScraperStorePage {
       let found: boolean = false
       for (let k = 0; k < jobs.length; k++) {
         const j: JobDto = jobs[k]
+        if (!j) {
+          continue
+        }
         const jid: string = j.id === undefined || j.id === null ? '' : j.id
         if (jid !== id) {
           continue
@@ -202,7 +223,7 @@ struct ScraperStorePage {
 
   /** 服务端失败原因（没有就给兜底文案） */
   private reasonOf(r: JobWaitResult): string {
-    const s: string = r.error.trim()
+    const s: string = r.error ? r.error.trim() : ''
     return s.length > 0 ? s : '服务端未提供失败原因'
   }
 
@@ -222,9 +243,10 @@ struct ScraperStorePage {
 
   /** 已装版本（未安装返回空串） */
   private installedVersion(packageId: string): string {
-    for (let i = 0; i < this.installed.length; i++) {
-      if (this.idOf(this.installed[i]) === packageId) {
-        return this.str(this.installed[i].version)
+    const list: PackageDto[] = this.listOf(this.installed)
+    for (let i = 0; i < list.length; i++) {
+      if (this.idOf(list[i]) === packageId) {
+        return this.str(list[i].version)
       }
     }
     return ''
@@ -243,15 +265,15 @@ struct ScraperStorePage {
     this.status = '读取已安装…'
     this.statusError = false
     try {
-      const installed: PackageDto[] = await this.api().installedScraperPackages()
+      const installed: PackageDto[] = this.listOf(await this.api().installedScraperPackages())
       this.status = '读取可用列表（索引可能较慢）…'
-      const available: PackageDto[] = await this.api().availableScraperPackages(this.source.trim())
+      const available: PackageDto[] = this.listOf(await this.api().availableScraperPackages(this.source.trim()))
       // 两个请求都成功再整体替换，失败时保留旧列表
       this.installed = installed
       this.available = available
       ScraperStoreCache.put(installed, available)
-      this.status = '已安装 ' + this.installed.length.toString() +
-        ' 个，可用 ' + this.available.length.toString() + ' 个'
+      this.status = '已安装 ' + installed.length.toString() +
+        ' 个，可用 ' + available.length.toString() + ' 个'
     } catch (e) {
       const msg: string = (e as Error).message
       hilog.warn(0x0000, 'StashSift-Store', 'load failed: %{public}s', msg)
@@ -264,7 +286,8 @@ struct ScraperStorePage {
   }
 
   private humanError(raw: string): string {
-    const low: string = raw.toLowerCase()
+    const msg: string = raw ? raw : ''
+    const low: string = msg.toLowerCase()
     if (low.indexOf('eof') >= 0 || low.indexOf('timeout') >= 0 || low.indexOf('超时') >= 0) {
       return '连不上索引源（网络被墙或超时）：换一个能访问的索引地址再试。'
     }
@@ -274,13 +297,13 @@ struct ScraperStorePage {
     if (low.indexOf('403') >= 0) {
       return '索引源返回 403：被反爬拦截，换镜像源再试。'
     }
-    return '加载失败：' + raw
+    return '加载失败：' + msg
   }
 
   /** 搜索过滤 + 截断 */
   private rows(): PackageDto[] {
     const q: string = this.query.trim().toLowerCase()
-    const src: PackageDto[] = this.tab === 0 ? this.available : this.installed
+    const src: PackageDto[] = this.listOf(this.tab === 0 ? this.available : this.installed)
     const out: PackageDto[] = []
     for (let i = 0; i < src.length && out.length < MAX_ROWS; i++) {
       const id: string = this.idOf(src[i]).toLowerCase()
@@ -295,9 +318,9 @@ struct ScraperStorePage {
   private matchedCount(): number {
     const q: string = this.query.trim().toLowerCase()
     if (q.length === 0) {
-      return this.tab === 0 ? this.available.length : this.installed.length
+      return this.listOf(this.tab === 0 ? this.available : this.installed).length
     }
-    const src: PackageDto[] = this.tab === 0 ? this.available : this.installed
+    const src: PackageDto[] = this.listOf(this.tab === 0 ? this.available : this.installed)
     let n: number = 0
     for (let i = 0; i < src.length; i++) {
       const id: string = this.idOf(src[i]).toLowerCase()
@@ -329,7 +352,7 @@ struct ScraperStorePage {
         this.status = L10n.translate('已提交') + '（#' + job + '），' + L10n.translate('等待完成…')
         const r: JobWaitResult = await this.waitJob(job)
         try {
-          this.installed = await this.api().installedScraperPackages()
+          this.installed = this.listOf(await this.api().installedScraperPackages())
         } catch (e) {
           // 刷新失败不覆盖任务结果提示
           hilog.warn(0x0000, 'StashSift-Store', 'refresh after job failed: %{public}s', (e as Error).message)
@@ -365,7 +388,7 @@ struct ScraperStorePage {
         this.status = L10n.translate('已提交') + '（#' + job + '），' + L10n.translate('等待完成…')
         const r: JobWaitResult = await this.waitJob(job)
         try {
-          this.installed = await this.api().installedScraperPackages()
+          this.installed = this.listOf(await this.api().installedScraperPackages())
         } catch (e) {
           // 刷新失败不覆盖任务结果提示
           hilog.warn(0x0000, 'StashSift-Store', 'refresh after job failed: %{public}s', (e as Error).message)
@@ -408,7 +431,7 @@ struct ScraperStorePage {
         this.status = L10n.translate('已提交') + '（#' + job + '），' + L10n.translate('等待完成…')
         const r: JobWaitResult = await this.waitJob(job)
         try {
-          this.installed = await this.api().installedScraperPackages()
+          this.installed = this.listOf(await this.api().installedScraperPackages())
         } catch (e) {
           // 刷新失败不覆盖任务结果提示
           hilog.warn(0x0000, 'StashSift-Store', 'refresh after job failed: %{public}s', (e as Error).message)
@@ -571,8 +594,8 @@ struct ScraperStorePage {
       Text(this.langVersion >= 0 ? '' : '').fontSize(0).height(0).width(0)
       GlassNavBar({
         title: '刮削器安装',
-        subtitle: '已安装 ' + this.installed.length.toString() + ' 个 · 可用 ' +
-          this.available.length.toString() + ' 个',
+        subtitle: '已安装 ' + this.listOf(this.installed).length.toString() + ' 个 · 可用 ' +
+          this.listOf(this.available).length.toString() + ' 个',
         theme: this.theme,
         style: GlassStyle.REGULAR
       })

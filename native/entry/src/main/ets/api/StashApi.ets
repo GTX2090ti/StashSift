@@ -2139,10 +2139,11 @@ export class StashApi {
     this.throwIfErrors(text)
     const env = JSON.parse(text) as InstalledPackagesEnvelope
     const data: InstalledPackagesData | undefined = env.data
-    if (data === undefined || data.installedPackages === undefined) {
+    if (!data || data.installedPackages === undefined) {
       return []
     }
-    return data.installedPackages
+    // 字段为 null 时也不让调用方拿到 null
+    return Array.isArray(data.installedPackages) ? data.installedPackages : []
   }
 
   /** 索引里可安装的刮削器包；source 是索引 index.yml 的地址 */
@@ -2153,10 +2154,10 @@ export class StashApi {
     this.throwIfErrors(text)
     const env = JSON.parse(text) as AvailablePackagesEnvelope
     const data: AvailablePackagesData | undefined = env.data
-    if (data === undefined || data.availablePackages === undefined) {
+    if (!data || data.availablePackages === undefined) {
       return []
     }
-    return data.availablePackages
+    return Array.isArray(data.availablePackages) ? data.availablePackages : []
   }
 
   /** 拼 install/uninstall/update 的 packages 参数 */
@@ -2182,7 +2183,7 @@ export class StashApi {
     this.throwIfErrors(text)
     const env = JSON.parse(text) as PackageMutationEnvelope
     const data: PackageMutationData | undefined = env.data
-    if (data === undefined) {
+    if (!data) {
       return ''
     }
     let r: string | undefined = undefined
@@ -2237,10 +2238,10 @@ export class StashApi {
     const text: string = await this.query(gq, '{}', 15000)
     const env = JSON.parse(text) as JobQueueEnvelope
     const data: JobQueueData | undefined = env.data
-    if (data === undefined || data.jobQueue === undefined) {
+    if (!data || data.jobQueue === undefined) {
       return []
     }
-    return data.jobQueue
+    return Array.isArray(data.jobQueue) ? data.jobQueue : []
   }
 
   /** 媒体库统计 */
