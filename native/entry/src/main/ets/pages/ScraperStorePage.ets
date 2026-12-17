@@ -25,6 +25,10 @@ import { L10n } from '../settings/L10n'
 import { Pressable } from '../components/Pressable'
 import { tapFeedback } from '../common/Haptics'
 import { CacheRegistry } from '../common/CacheRegistry'
+import { UrlUtil } from '../common/UrlUtil'
+import { VersionUtil } from '../common/VersionUtil'
+import { ScraperIndex, INSTALLED_STATE_SAME, INSTALLED_STATE_OTHER_SOURCE, UNKNOWN_SOURCE_UPDATE_HINT } from '../common/ScraperIndex'
+import { JobWait, WaitOutcome } from '../common/JobWait'
 
 /** 社区刮削器索引（Stash 官方默认源） */
 const DEFAULT_SOURCE: string = 'https://stashapp.github.io/CommunityScrapers/stable/index.yml'
@@ -69,12 +73,22 @@ struct ScraperStorePage {
   @State busy: boolean = false
   @State status: string = ''
   @State statusError: boolean = false
+  /** 存在缺少 sourceURL 的已安装包（旧服务端无法判断来源与更新，需明确提示） */
+  @State uncertainSource: boolean = false
   @State theme: GlassTheme = currentGlassTheme()
   @State bd: GlassBackdrop = currentBackdrop()
   @StorageProp('langVersion') langVersion: number = 0
+  /** loadAll 后一次性预计算的匹配索引（渲染时 O(1) 查表） */
+  private index: ScraperIndex = new ScraperIndex([], [], DEFAULT_SOURCE)
 
   private api(): StashApi {
     return new StashApi(AppSettings.instance.baseUrl, AppSettings.instance.apiKey)
+  }
+
+  /** 重建匹配索引（installed / available / 索引源变化后调用） */
+  private rebuildIndex(): void {
+    this.index = new ScraperIndex(this.installed, this.available, this.source.trim())
+    this.uncertainSource = this.index.hasUncertainSource()
   }
 
   aboutToAppear(): void {
@@ -85,6 +99,7 @@ struct ScraperStorePage {
     if (ScraperStoreCache.available.length > 0) {
       this.available = ScraperStoreCache.available.slice()
     }
+    this.rebuildIndex()
     this.loadAll()
   }
 
@@ -111,7 +126,7 @@ struct ScraperStorePage {
 
   /** 安装来源：已安装包用服务端 sourceURL，索引列表用当前索引地址 */
   private sourceOf(p: PackageDto): string {
-    const s: string = this.str(p.sourceURL)
+    const s: string = this.str(p.sourceURL).trim()
     if (s.length > 0) {
       return s
     }
@@ -120,14 +135,7 @@ struct ScraperStorePage {
 
   /** 来源只显示主机名，避免长 URL 撑爆一行 */
   private sourceHost(p: PackageDto): string {
-    const s: string = this.sourceOf(p)
-    if (s.length === 0) {
-      return ''
-    }
-    const i: number = s.indexOf('://')
-    const rest: string = i >= 0 ? s.substring(i + 3) : s
-    const j: number = rest.indexOf('/')
-    return j >= 0 ? rest.substring(0, j) : rest
+    return UrlUtil.sourceHost(this.sourceOf(p))
   }
 
   private sleep(ms: number): Promise<void> {
@@ -140,156 +148,41 @@ struct ScraperStorePage {
 
   /**
    * 安装 / 更新 / 卸载都是服务端后台任务，mutation 返回 job id（Stash 0.31 schema: ID!）。
-   * 等任务结束（或从队列消失）后再刷新已安装列表。
-   * 拉队列单次抛错不算失败（网络抖动），连续 3 次才判失败；总轮询轮数不变。
+   * 用 JobWait 状态机等任务结束：连续 3 次拉队列抛错判失败；连续 2 轮队列未见任务
+   * 改查 jobStatus 终态，仍不确定时返回 UNCONFIRMED（不谎报成功）。
    */
-  private async waitJob(id: string): Promise<boolean> {
-    if (id.length === 0) {
-      return true
-    }
-    let misses: number = 0
-    let errors: number = 0
-    for (let i = 0; i < 45; i++) {
-      await this.sleep(800)
-      let jobs: JobDto[] = []
-      try {
-        jobs = await this.api().jobQueue()
-        errors = 0
-      } catch (e) {
-        // 单次抖动不算失败：连续 3 次拉不到队列才判失败
-        errors = errors + 1
-        if (errors >= 3) {
-          return false
-        }
-        continue
-      }
-      let found: boolean = false
-      for (let k = 0; k < jobs.length; k++) {
-        const j: JobDto = jobs[k]
-        const jid: string = j.id === undefined || j.id === null ? '' : j.id
-        if (jid !== id) {
-          continue
-        }
-        found = true
-        const st: string = j.status === undefined || j.status === null ? '' : j.status
-        if (st === 'FINISHED') {
-          return true
-        }
-        if (st === 'FAILED' || st === 'CANCELLED' || st === 'STOPPED') {
-          return false
-        }
-      }
-      if (!found) {
-        misses = misses + 1
-        // 连续两次都看不到任务：视为已结束（有些版本完成后立即从队列移除）
-        if (misses >= 2) {
-          return true
-        }
-      } else {
-        misses = 0
-      }
-    }
-    return false
+  private async waitJob(id: string): Promise<WaitOutcome> {
+    return await JobWait.wait(
+      id,
+      (): Promise<JobDto[]> => this.api().jobQueue(),
+      (jobId: string): Promise<string> => this.api().jobStatus(jobId),
+      (ms: number): Promise<void> => this.sleep(ms)
+    )
   }
 
-  /** 已装版本（未安装返回空串）。跨索引匹配：同一 package_id 可能同时装在多个索引下，按 (id + sourceURL) 匹配 */
-  private installedVersion(packageId: string, sourceURL: string): string {
-    for (let i = 0; i < this.installed.length; i++) {
-      if (this.idOf(this.installed[i]) === packageId && this.str(this.installed[i].sourceURL) === sourceURL) {
-        return this.str(this.installed[i].version)
-      }
-    }
-    return ''
+  /** 已装行是否可更新：查预计算表（id + 归一化来源 + 当前版本） */
+  private hasUpdate(p: PackageDto): boolean {
+    return this.index.hasUpdate(p)
   }
 
-  /** 可用列表里同 id 同索引包的版本（找不到返回空串） */
-  private availableVersion(packageId: string, sourceURL: string): string {
-    for (let i = 0; i < this.available.length; i++) {
-      if (this.idOf(this.available[i]) === packageId && this.str(this.available[i].sourceURL) === sourceURL) {
-        return this.str(this.available[i].version)
-      }
-    }
-    return ''
+  /** 已装行可更新到的版本（无更新为空串） */
+  private updateVersion(p: PackageDto): string {
+    return this.index.updateVersionForInstalled(p)
   }
 
-  /**
-   * 版本比较：>0 表示 a 更新，<0 表示 b 更新，0 相等。
-   * 去开头的 v/V 前缀，按 . 分段，每段取开头的连续数字，缺段按 0（1.2 == 1.2.0）。
-   */
-  private compareVersions(a: string, b: string): number {
-    const pa: number[] = this.versionParts(a)
-    const pb: number[] = this.versionParts(b)
-    const n: number = pa.length > pb.length ? pa.length : pb.length
-    for (let i = 0; i < n; i++) {
-      const x: number = i < pa.length ? pa[i] : 0
-      const y: number = i < pb.length ? pb[i] : 0
-      if (x !== y) {
-        return x > y ? 1 : -1
-      }
-    }
-    return 0
+  /** 已装行因缺少 sourceURL 无法判断更新时的明确提示（无则为空串） */
+  private updateBlockedReason(p: PackageDto): string {
+    return this.index.updateBlockedReasonForInstalled(p)
   }
 
-  /** 版本分段：去 v/V 前缀，按 . 分段，每段取开头的连续数字（整段无数字按 0） */
-  private versionParts(v: string): number[] {
-    let s: string = v.trim()
-    if (s.length > 0 && (s.charAt(0) === 'v' || s.charAt(0) === 'V')) {
-      s = s.substring(1)
-    }
-    const segs: string[] = s.split('.')
-    const out: number[] = []
-    for (let i = 0; i < segs.length; i++) {
-      out.push(this.leadingNumber(segs[i]))
-    }
-    return out
-  }
-
-  /** 取一段开头的连续数字（2-beta -> 2），整段无数字按 0 */
-  private leadingNumber(seg: string): number {
-    let digits: string = ''
-    for (let i = 0; i < seg.length; i++) {
-      const c: string = seg.charAt(i)
-      if (c < '0' || c > '9') {
-        break
-      }
-      digits = digits + c
-    }
-    return digits.length > 0 ? Number.parseInt(digits) : 0
+  /** tab0 行是否已安装 / 是否来自其它来源（按 id 命中，来源比较用归一化 URL） */
+  private installedState(p: PackageDto): number {
+    return this.index.installedStateForAvailable(p)
   }
 
   /** 显示用版本号：统一带 v 前缀（原本就有 v/V 就不重复加） */
   private versionLabel(v: string): string {
-    const s: string = v.trim()
-    if (s.length > 0 && (s.charAt(0) === 'v' || s.charAt(0) === 'V')) {
-      return s
-    }
-    return 'v' + s
-  }
-
-  /**
-   * 已安装的包是否有可用更新（可用版本更高才算）。
-   * 按 (package_id + sourceURL) 匹配：不同索引可能有同 id 不同版本号的包
-   * （如 avbase 在 GTX2090ti 索引是 v1.0.1、community 索引是 v33858911），
-   * 只跟「同一索引里的可用版本」比，避免把别的索引版本误判成更新。
-   */
-  private hasUpdate(p: PackageDto): boolean {
-    const id: string = this.idOf(p)
-    if (id.length === 0) {
-      return false
-    }
-    const src: string = this.str(p.sourceURL)
-    if (src.length === 0) {
-      return false
-    }
-    const avail: string = this.availableVersion(id, src)
-    if (avail.length === 0) {
-      return false
-    }
-    const cur: string = this.installedVersion(id, src)
-    if (cur.length === 0) {
-      return false
-    }
-    return this.compareVersions(avail, cur) > 0
+    return VersionUtil.versionLabel(v)
   }
 
   private async loadAll(): Promise<void> {
@@ -312,6 +205,7 @@ struct ScraperStorePage {
       this.installed = installed
       this.available = available
       ScraperStoreCache.put(installed, available)
+      this.rebuildIndex()
       this.status = '已安装 ' + this.installed.length.toString() +
         ' 个，可用 ' + this.available.length.toString() + ' 个'
     } catch (e) {
@@ -371,6 +265,48 @@ struct ScraperStorePage {
     return n
   }
 
+  /** 重拉已安装列表；失败只返回 false，保留旧列表，不把已成功的操作改判成失败 */
+  private async refreshInstalled(): Promise<boolean> {
+    try {
+      const list: PackageDto[] = await this.api().installedScraperPackages()
+      this.installed = list
+      ScraperStoreCache.installed = list.slice()
+      ScraperStoreCache.stamp = Date.now()
+      this.rebuildIndex()
+      return true
+    } catch (e) {
+      hilog.warn(0x0000, 'StashSift-Store', 'refresh installed failed: %{public}s', (e as Error).message)
+      return false
+    }
+  }
+
+  /** 任务提交后：等任务结果 → 刷新列表（刷新失败与操作失败分离） */
+  private async handleJobResult(job: string, p: PackageDto, okText: string): Promise<void> {
+    const outcome: WaitOutcome = await this.waitJob(job)
+    if (outcome === WaitOutcome.SUCCESS) {
+      bumpScrapers()
+      const refreshed: boolean = await this.refreshInstalled()
+      if (refreshed) {
+        this.statusError = false
+        this.status = okText
+      } else {
+        this.statusError = true
+        this.status = '操作已完成，但列表刷新失败'
+      }
+      return
+    }
+    if (outcome === WaitOutcome.FAILED) {
+      await this.refreshInstalled()
+      this.statusError = true
+      this.status = L10n.translate('操作失败') + '：' + this.nameOf(p) + '（任务 #' + job + '）'
+      return
+    }
+    // 操作已提交但状态未确认：不谎报成功，也不直接判失败
+    await this.refreshInstalled()
+    this.statusError = true
+    this.status = '操作已提交，状态未确认（任务 #' + job + '）'
+  }
+
   private async doInstall(p: PackageDto): Promise<void> {
     if (this.busy) {
       return
@@ -389,15 +325,7 @@ struct ScraperStorePage {
         this.status = L10n.translate('操作失败') + '：服务端没有返回任务'
       } else {
         this.status = L10n.translate('已提交') + '（#' + job + '），' + L10n.translate('等待完成…')
-        const ok: boolean = await this.waitJob(job)
-        this.installed = await this.api().installedScraperPackages()
-        bumpScrapers()
-        if (ok) {
-          this.status = L10n.translate('已安装') + ' ' + this.nameOf(p)
-        } else {
-          this.statusError = true
-          this.status = L10n.translate('操作失败') + '：' + this.nameOf(p) + '（任务 #' + job + '）'
-        }
+        await this.handleJobResult(job, p, L10n.translate('已安装') + ' ' + this.nameOf(p))
       }
     } catch (e) {
       this.statusError = true
@@ -425,15 +353,8 @@ struct ScraperStorePage {
         this.status = L10n.translate('操作失败') + '：服务端没有返回任务'
       } else {
         this.status = L10n.translate('已提交') + '（#' + job + '），' + L10n.translate('等待完成…')
-        const ok: boolean = await this.waitJob(job)
-        this.installed = await this.api().installedScraperPackages()
-        bumpScrapers()
-        if (ok) {
-          this.status = L10n.translate('卸载') + ' ' + this.nameOf(p) + ' · ' + L10n.translate('操作完成')
-        } else {
-          this.statusError = true
-          this.status = L10n.translate('操作失败') + '：' + this.nameOf(p) + '（任务 #' + job + '）'
-        }
+        await this.handleJobResult(job, p,
+          L10n.translate('卸载') + ' ' + this.nameOf(p) + ' · ' + L10n.translate('操作完成'))
       }
     } catch (e) {
       this.statusError = true
@@ -443,18 +364,13 @@ struct ScraperStorePage {
   }
 
   /**
-   * 更新时传给服务端的索引地址：优先用可用列表里同 id 同索引那条的 sourceURL
-   * （即本次刷新用的索引地址），找不到同款才退回已安装包自己的 sourceURL。
+   * 更新时传给服务端的索引地址：
+   * 1) 优先取 available 中「同 id + 归一化后同源」那条的 sourceURL（绝不跨索引兜底）；
+   * 2) 找不到再退回已安装包自己的 sourceURL；
+   * 3) 都没有才用当前索引地址 this.source.trim()。
    */
   private updateSource(p: PackageDto): string {
-    const id: string = this.idOf(p)
-    for (let i = 0; i < this.available.length; i++) {
-      if (this.idOf(this.available[i]) === id && this.str(this.available[i].sourceURL) === this.str(p.sourceURL)) {
-        return this.str(this.available[i].sourceURL)
-      }
-    }
-    const own: string = this.sourceOf(p)
-    return own.length > 0 ? own : this.source.trim()
+    return this.index.updateSourceFor(p, this.source.trim())
   }
 
   private async doUpdate(p: PackageDto): Promise<void> {
@@ -476,15 +392,8 @@ struct ScraperStorePage {
         this.status = L10n.translate('操作失败') + '：服务端没有返回任务'
       } else {
         this.status = L10n.translate('已提交') + '（#' + job + '），' + L10n.translate('等待完成…')
-        const ok: boolean = await this.waitJob(job)
-        this.installed = await this.api().installedScraperPackages()
-        bumpScrapers()
-        if (ok) {
-          this.status = L10n.translate('更新') + ' ' + this.nameOf(p) + ' · ' + L10n.translate('操作完成')
-        } else {
-          this.statusError = true
-          this.status = L10n.translate('操作失败') + '：' + this.nameOf(p) + '（任务 #' + job + '）'
-        }
+        await this.handleJobResult(job, p,
+          L10n.translate('更新') + ' ' + this.nameOf(p) + ' · ' + L10n.translate('操作完成'))
       }
     } catch (e) {
       this.statusError = true
@@ -541,6 +450,15 @@ struct ScraperStorePage {
     }
   }
 
+  /** 列表行 key：含归一化来源与当前状态，同 id 多来源（如 avbase）不会互相覆盖 */
+  private rowKey(p: PackageDto, idx: number): string {
+    const src: string = this.tab === 1
+      ? UrlUtil.normalizeSourceUrl(this.str(p.sourceURL))
+      : UrlUtil.normalizeSourceUrl(this.sourceOf(p))
+    const state: string = this.tab === 1 ? this.updateVersion(p) : this.installedState(p).toString()
+    return this.idOf(p) + '|' + src + '|' + this.str(p.version) + '|' + state + '|' + idx.toString()
+  }
+
   @Builder
   packageRow(p: PackageDto) {
     Row() {
@@ -560,8 +478,8 @@ struct ScraperStorePage {
           .textOverflow({ overflow: TextOverflow.Ellipsis })
           .margin({ top: 2 })
         if (this.tab === 1 && this.hasUpdate(p)) {
-          Text(this.versionLabel(this.installedVersion(this.idOf(p), this.str(p.sourceURL))) + ' → ' +
-            this.versionLabel(this.availableVersion(this.idOf(p), this.str(p.sourceURL))))
+          Text(this.versionLabel(this.str(p.version)) + ' → ' +
+            this.versionLabel(this.updateVersion(p)))
             .fontSize(10)
             .fontColor(this.theme.textSecondary)
             .width('100%')
@@ -575,6 +493,15 @@ struct ScraperStorePage {
             .fontColor(this.theme.textSecondary)
             .width('100%')
             .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .margin({ top: 1 })
+        }
+        if (this.tab === 1 && this.updateBlockedReason(p).length > 0) {
+          Text(this.updateBlockedReason(p))
+            .fontSize(10)
+            .fontColor('#FFB020')
+            .width('100%')
+            .maxLines(2)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
             .margin({ top: 1 })
         }
@@ -592,7 +519,7 @@ struct ScraperStorePage {
               haptic: true
             }) {
               Text(L10n.translate('更新到') + ' ' +
-                this.versionLabel(this.availableVersion(this.idOf(p), this.str(p.sourceURL))))
+                this.versionLabel(this.updateVersion(p)))
                 .fontSize(11)
                 .fontColor(this.theme.brandColor)
                 .backgroundColor(this.theme.chipBg)
@@ -616,8 +543,16 @@ struct ScraperStorePage {
           }
         }
         .margin({ left: 8 })
-      } else if (this.installedVersion(this.idOf(p), this.str(p.sourceURL)).length > 0) {
+      } else if (this.installedState(p) === INSTALLED_STATE_SAME) {
         Text(L10n.translate('已安装'))
+          .fontSize(11)
+          .fontColor(this.theme.textSecondary)
+          .backgroundColor(this.theme.chipBg)
+          .borderRadius(RADIUS_CHIP)
+          .padding({ left: 10, right: 10, top: 5, bottom: 5 })
+          .margin({ left: 8 })
+      } else if (this.installedState(p) === INSTALLED_STATE_OTHER_SOURCE) {
+        Text('已安装（其它来源）')
           .fontSize(11)
           .fontColor(this.theme.textSecondary)
           .backgroundColor(this.theme.chipBg)
@@ -732,6 +667,14 @@ struct ScraperStorePage {
             .margin({ top: 8 })
             .maxLines(3)
         }
+        if (this.uncertainSource) {
+          Text('部分刮削器' + UNKNOWN_SOURCE_UPDATE_HINT)
+            .fontSize(11)
+            .fontColor('#FFB020')
+            .width('100%')
+            .margin({ top: 4 })
+            .maxLines(2)
+        }
         if (this.matchedCount() > MAX_ROWS) {
           Text('匹配 ' + this.matchedCount().toString() + ' 个，只显示前 ' +
             MAX_ROWS.toString() + ' 个：输入关键字缩小范围')
@@ -745,11 +688,11 @@ struct ScraperStorePage {
       .padding({ left: 16, right: 16, top: 10 })
 
       List() {
-        ForEach(this.rows(), (p: PackageDto) => {
+        ForEach(this.rows(), (p: PackageDto, idx: number) => {
           ListItem() {
             this.packageRow(p)
           }
-        }, (p: PackageDto) => this.idOf(p))
+        }, (p: PackageDto, idx: number) => this.rowKey(p, idx))
       }
       .layoutWeight(1)
       .width('100%')

@@ -9,11 +9,20 @@ import { NetSwitch } from '../common/NetSwitch'
 import { PackageDto, SceneGroupRow, PerformerDto, StudioDto, TagDto, GroupDto, PluginTaskDto, SceneDto, JobDto, StatsDto, ScraperDto, ScrapedSceneDto, ScrapedPerformerDto, PluginDto, FolderOption, PerformerUpdate, TagUpdate, StudioUpdate, GroupUpdate, StashBoxSource, IdentifySource } from '../models/Models'
 import { SceneHealthDef, sceneHealthFilterJson } from '../models/SceneHealth'
 import { CacheRegistry } from '../common/CacheRegistry'
+import { GraphQlErrors, GraphQlErrorInspect, GRAPHQL_ERROR_FALLBACK, GRAPHQL_PARSE_ERROR } from '../common/GraphQlErrors'
+import { GraphQlParse, JobQueueParseResult } from '../common/GraphQlParse'
 
 export class ApiException extends Error {
-  constructor(message: string) {
+  /** HTTP 状态码；0 表示非 HTTP 响应（网络错误 / 超时等） */
+  statusCode: number = 0
+  /** 是否属于可重试的传输类错误（网络错误 / 超时 / HTTP 408 / 429） */
+  retryable: boolean = false
+
+  constructor(message: string, retryable: boolean = false, statusCode: number = 0) {
     super(message)
     this.name = 'ApiException'
+    this.retryable = retryable
+    this.statusCode = statusCode
   }
 }
 
@@ -501,7 +510,8 @@ export class StashApi {
           category: 'GraphQL', level: 'ERROR', title: op, message: msg,
           method: 'POST', url: url, status: 0, ms: Date.now() - started, op: op, ok: false
         })
-        throw new ApiException(msg)
+        // 传输类错误（网络 / 超时）：可重试
+        throw new ApiException(msg, true, 0)
       }
       const text: string = resp.result === undefined || resp.result === null ? '' : resp.result as string
       if (resp.responseCode !== 200) {
@@ -510,7 +520,9 @@ export class StashApi {
           category: 'GraphQL', level: 'ERROR', title: op, message: msg,
           method: 'POST', url: url, status: resp.responseCode, ms: Date.now() - started, op: op, ok: false
         })
-        throw new ApiException(msg)
+        // 仅 HTTP 408 / 429 可重试；其它 4xx / 5xx 直接抛
+        const canRetry: boolean = resp.responseCode === 408 || resp.responseCode === 429
+        throw new ApiException(msg, canRetry, resp.responseCode)
       }
       NetLog.instance.record({
         category: 'GraphQL', level: 'INFO', title: op, message: '',
@@ -531,7 +543,10 @@ export class StashApi {
       return text
     } catch (e) {
       const msg: string = (e as Error).message
-      if (!isMutation) {
+      // 只对传输类错误（网络/超时）和 HTTP 408、429 重试；4xx/5xx 等确定性错误直接抛
+      const canRetry: boolean = !isMutation && e instanceof ApiException && (e as ApiException).retryable
+      if (canRetry) {
+        const oldBase: string = StashApi.normalizeBase(this.baseUrl)
         // 内网不可用：自动切到外网，再用新地址重试一次
         // autoPick 传 false：探测走 NetSwitch 里 10 秒防抖，不再每次失败都强制探测内外网
         try {
@@ -541,7 +556,12 @@ export class StashApi {
             this.baseUrl = nb
           }
         } catch (e3) {
-          // 切换失败就用原地址重试
+          // 切换失败就用原地址
+        }
+        const newBase: string = StashApi.normalizeBase(this.baseUrl)
+        if (newBase.length === 0 || newBase === oldBase) {
+          // 新地址与原地址相同（含 10 秒防抖窗口内未切换）：不重试，避免白打一次同一地址
+          throw new ApiException(msg, true, (e as ApiException).statusCode)
         }
         try {
           const text: string = await this.post(q, vars, timeoutMs)
@@ -551,6 +571,9 @@ export class StashApi {
           NetHealth.instance.noteFailure(msg)
           throw new ApiException((e2 as Error).message)
         }
+      }
+      if (e instanceof ApiException) {
+        throw new ApiException(msg, (e as ApiException).retryable, (e as ApiException).statusCode)
       }
       throw new ApiException(msg)
     }
@@ -2216,13 +2239,11 @@ export class StashApi {
   async jobQueue(): Promise<JobDto[]> {
     const gq: string = 'query { jobQueue { id status description subTasks } }'
     const text: string = await this.query(gq, '{}', 15000)
-    this.throwIfErrors(text)
-    const env = JSON.parse(text) as JobQueueEnvelope
-    const data: JobQueueData | undefined | null = env.data
-    if (data === undefined || data === null || data.jobQueue === undefined || data.jobQueue === null) {
-      return []
+    const r: JobQueueParseResult = GraphQlParse.jobQueue(text)
+    if (r.errorText.length > 0) {
+      throw new ApiException(r.errorText)
     }
-    return data.jobQueue
+    return r.jobs
   }
 
   /** 媒体库统计 */
@@ -2470,20 +2491,15 @@ export class StashApi {
     return one
   }
 
-  /** 响应里若有 GraphQL errors，抛 ApiException（带第一条服务端原因） */
+  /** 响应里若有 GraphQL errors，抛 ApiException（带第一条服务端原因，中性兜底文案） */
   private throwIfErrors(text: string): void {
-    const env = JSON.parse(text) as Record<string, Object>
-    const errs = env['errors']
-    if (errs === undefined || errs === null) {
-      return
+    const r: GraphQlErrorInspect = GraphQlErrors.inspect(text)
+    if (r.parseError) {
+      throw new ApiException(GRAPHQL_PARSE_ERROR)
     }
-    const arr = errs as Record<string, Object>[]
-    if (arr.length === 0) {
-      return
+    if (r.hasError) {
+      throw new ApiException(r.message.length > 0 ? r.message : GRAPHQL_ERROR_FALLBACK)
     }
-    const mv = arr[0]['message']
-    const msg: string = mv === undefined || mv === null ? '刮削失败（服务端未返回原因）' : mv as string
-    throw new ApiException(msg)
   }
 
   /** 批量更新短片（评分 / 已整理）；rating<0 表示不改，organized 传 null 表示不改 */

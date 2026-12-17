@@ -15,25 +15,30 @@ import { GlassStyle, GlassTheme, GlassBackdrop, currentGlassTheme, currentBackdr
 import { RADIUS_CARD, RADIUS_CHIP, PAD_PAGE, GAP_M, GAP_S } from '../common/Responsive'
 import { L10n } from '../settings/L10n'
 import { CacheRegistry } from '../common/CacheRegistry'
-
-/** 轮询间隔阶梯（毫秒），下标 = 连续失败次数：正常 3s；连续失败 1 次 6s、2 次 12s、3 次及以上 30s 封顶 */
-const POLL_BACKOFF_MS: number[] = [3000, 6000, 12000, 30000]
-/** 连续失败达到该次数才提示「加载失败」，单次抖动只记日志 */
-const FAIL_THRESHOLD: number = 3
+import {
+  pollBackoffMs,
+  shouldShowError,
+  resolveTasksViewState,
+  TasksViewState
+} from '../common/TasksState'
 
 /** 任务队列缓存：进页面先显示上次的任务列表，再后台刷新 / 轮询 */
 class StashTasksCache {
   static jobs: JobDto[] = []
   static stamp: number = 0
+  /** 是否曾成功加载过（用于区分「成功加载但为空」与「尚未加载成功」） */
+  static loaded: boolean = false
 
   static put(list: JobDto[]): void {
     StashTasksCache.jobs = list.slice()
     StashTasksCache.stamp = Date.now()
+    StashTasksCache.loaded = true
   }
 
   static clear(): void {
     StashTasksCache.jobs = []
     StashTasksCache.stamp = 0
+    StashTasksCache.loaded = false
   }
 }
 
@@ -55,8 +60,10 @@ struct StashTasksPage {
   private polling: boolean = false
   /** 连续失败次数：达到 FAIL_THRESHOLD 才设置 errorText */
   private failStreak: number = 0
-  /** 下一次轮询的间隔（毫秒），按连续失败次数取 POLL_BACKOFF_MS */
-  private pollMs: number = POLL_BACKOFF_MS[0]
+  /** 是否成功加载过至少一次：只有成功加载且队列为空才显示「空闲」 */
+  @State loadedOnce: boolean = false
+  /** 下一次轮询的间隔（毫秒），按连续失败次数取轮询退避阶梯 */
+  private pollMs: number = pollBackoffMs(0)
   /** 同一时刻只允许一个加载在飞，避免轮询与首屏刷新并发重复请求 */
   private inFlight: boolean = false
   @State theme: GlassTheme = currentGlassTheme()
@@ -68,7 +75,8 @@ struct StashTasksPage {
     if (StashTasksCache.jobs.length > 0) {
       this.jobs = StashTasksCache.jobs.slice()
     }
-    this.loading = this.jobs.length === 0
+    this.loadedOnce = StashTasksCache.loaded || this.jobs.length > 0
+    this.loading = this.jobs.length === 0 && !this.loadedOnce
     // 首次进入就显示本地批量任务卡（BatchQueue 是进程内单例，可能在其他页刚提交过）
     this.localJobs = BatchQueue.instance.list().slice()
     // 进入页面算一次手动刷新，显示细进度条；3 秒轮询不显示
@@ -180,20 +188,23 @@ struct StashTasksPage {
       if (!this.sameJobs(this.jobs, next)) {
         this.jobs = next
         StashTasksCache.put(next)
+      } else {
+        StashTasksCache.loaded = true
       }
-      // 成功：清零连续失败，轮询恢复 3 秒
+      // 成功：清零连续失败，标记已成功加载，轮询恢复 3 秒
       this.failStreak = 0
-      this.pollMs = POLL_BACKOFF_MS[0]
+      this.pollMs = pollBackoffMs(0)
       this.errorText = ''
+      this.loadedOnce = true
     } catch (e) {
       const msg: string = (e as Error).message
       this.failStreak = this.failStreak + 1
       // 连续失败达到阈值才提示，单次抖动只记日志
-      if (this.failStreak >= FAIL_THRESHOLD) {
+      if (shouldShowError(this.failStreak)) {
         this.errorText = '加载失败：' + msg
       }
       // 指数退避：3s→6s→12s→30s 封顶
-      this.pollMs = POLL_BACKOFF_MS[Math.min(this.failStreak, POLL_BACKOFF_MS.length - 1)]
+      this.pollMs = pollBackoffMs(this.failStreak)
       hilog.error(0x0000, 'StashSift-Tasks', 'load failed (%{public}d): %{public}s', this.failStreak, msg)
     } finally {
       this.loading = false
@@ -394,13 +405,36 @@ struct StashTasksPage {
     this.localJobs = BatchQueue.instance.list().slice()
   }
 
+  /** 当前页面应展示的状态：区分「尚未加载成功」与「成功加载但为空」 */
+  private viewState(): TasksViewState {
+    return resolveTasksViewState(this.loading, this.loadedOnce, this.jobs.length, this.errorText)
+  }
+
+  /** 导航栏副标题：未成功加载前不能显示「空闲」 */
+  private subtitleText(): string {
+    if (this.jobs.length > 0) {
+      return '共 ' + this.jobs.length.toString() + ' 个任务'
+    }
+    const vs: TasksViewState = this.viewState()
+    if (vs === TasksViewState.IDLE) {
+      return '空闲'
+    }
+    if (vs === TasksViewState.ERROR) {
+      return '加载失败'
+    }
+    if (vs === TasksViewState.RETRYING) {
+      return '正在重试…'
+    }
+    return '加载中…'
+  }
+
   build() {
     Column() {
       // 语言切换广播：读取 langVersion 让本页在切语言时重建
       Text(this.langVersion >= 0 ? '' : '').fontSize(0).height(0).width(0)
       GlassNavBar({
         title: L10n.translate('任务队列'),
-        subtitle: this.jobs.length === 0 ? '空闲' : ('共 ' + this.jobs.length.toString() + ' 个任务'),
+        subtitle: this.subtitleText(),
         theme: this.theme,
         style: GlassStyle.REGULAR
       })
@@ -424,19 +458,56 @@ struct StashTasksPage {
         .scrollBar(BarState.Off)
       }
 
-      if (this.loading) {
+      if (this.viewState() === TasksViewState.LOADING) {
         Column() {
           LoadingProgress().width(28).height(28)
         }
         .layoutWeight(1).width('100%').justifyContent(FlexAlign.Center)
-      } else if (this.errorText.length > 0 && this.jobs.length === 0) {
+      } else if (this.viewState() === TasksViewState.LIST) {
+        Scroll() {
+          Column() {
+            // 有旧任务时轮询 / 刷新失败：列表照常显示，只在顶部提示一句
+            if (this.errorText.length > 0) {
+              Text(this.errorText)
+                .fontSize(11)
+                .fontColor('#FFE84026')
+                .width('100%')
+                .margin({ bottom: GAP_S })
+            }
+            ForEach(this.jobs, (j: JobDto, idx: number) => {
+              this.jobCard(j)
+            }, (j: JobDto, idx: number) => (j.id === undefined ? idx.toString() : j.id))
+          }
+          .width('100%')
+          .padding({ left: PAD_PAGE, right: PAD_PAGE, top: GAP_M, bottom: 32 })
+          .alignItems(HorizontalAlign.Start)
+        }
+        .layoutWeight(1)
+        .width('100%')
+        .scrollBar(BarState.Off)
+      } else if (this.viewState() === TasksViewState.ERROR) {
         Column() {
           Text(this.errorText).fontSize(13).fontColor('#FFE84026')
           Text('下拉或稍后重试').fontSize(11).fontColor(this.theme.textSecondary).margin({ top: 6 })
         }
         .layoutWeight(1).width('100%')
         .justifyContent(FlexAlign.Center).alignItems(HorizontalAlign.Center)
-      } else if (this.jobs.length === 0) {
+      } else if (this.viewState() === TasksViewState.RETRYING) {
+        Column() {
+          LoadingProgress().width(24).height(24)
+          Text('正在重试…')
+            .fontSize(14)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.theme.textPrimary)
+            .margin({ top: GAP_M })
+          Text('还没有成功加载任务队列，网络恢复后会自动刷新')
+            .fontSize(11)
+            .fontColor(this.theme.textSecondary)
+            .margin({ top: GAP_S })
+        }
+        .layoutWeight(1).width('100%')
+        .justifyContent(FlexAlign.Center).alignItems(HorizontalAlign.Center)
+      } else {
         Scroll() {
           Column() {
             SymbolGlyph($r('sys.symbol.checkmark_circle'))
@@ -458,28 +529,6 @@ struct StashTasksPage {
           }
           .width('100%')
           .padding({ left: PAD_PAGE, right: PAD_PAGE, top: GAP_M })
-          .alignItems(HorizontalAlign.Start)
-        }
-        .layoutWeight(1)
-        .width('100%')
-        .scrollBar(BarState.Off)
-      } else {
-        Scroll() {
-          Column() {
-            // 有旧任务时轮询 / 刷新失败：列表照常显示，只在顶部提示一句
-            if (this.errorText.length > 0) {
-              Text(this.errorText)
-                .fontSize(11)
-                .fontColor('#FFE84026')
-                .width('100%')
-                .margin({ bottom: GAP_S })
-            }
-            ForEach(this.jobs, (j: JobDto, idx: number) => {
-              this.jobCard(j)
-            }, (j: JobDto, idx: number) => (j.id === undefined ? idx.toString() : j.id))
-          }
-          .width('100%')
-          .padding({ left: PAD_PAGE, right: PAD_PAGE, top: GAP_M, bottom: 32 })
           .alignItems(HorizontalAlign.Start)
         }
         .layoutWeight(1)
