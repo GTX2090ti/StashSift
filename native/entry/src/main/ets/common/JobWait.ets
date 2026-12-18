@@ -3,9 +3,11 @@
  *
  * 规则：
  * - 拉任务队列连续抛错达 3 次判失败（单次网络抖动不算）
- * - 队列里看到任务：FINISHED 成功；FAILED / CANCELLED / STOPPED 失败；其余继续等
+ * - 队列里看到任务：FINISHED 成功；FAILED 失败；CANCELLED 归为取消；
+ *   READY / RUNNING / STOPPING 继续等（Stash JobStatus 只有 READY / RUNNING / FINISHED /
+ *   STOPPING / CANCELLED / FAILED；队列里的 STOPPING 是取消中的过渡态，服务端随后会转为 CANCELLED）
  * - 连续 2 轮队列里看不到任务：查 jobStatus 终态；
- *   FINISHED 成功；FAILED / CANCELLED / STOPPED 失败；
+ *   FINISHED 成功；FAILED 失败；CANCELLED / STOPPING 归为取消（STOPPING 已被叫停，不会再转 FINISHED）；
  *   查不到 / 查询失败 / 非终态则继续等，仍不确定时返回 UNCONFIRMED（不谎报成功）
  */
 import { JobDto } from '../models/Models'
@@ -13,7 +15,15 @@ import { JobDto } from '../models/Models'
 export enum WaitOutcome {
   SUCCESS = 0,
   FAILED = 1,
-  UNCONFIRMED = 2
+  UNCONFIRMED = 2,
+  CANCELLED = 3
+}
+
+/** 等待结果：除 outcome 外带上终态状态名，便于诊断 */
+export class JobWaitResult {
+  outcome: WaitOutcome = WaitOutcome.UNCONFIRMED
+  /** 判定成功/失败/取消时的终态（FINISHED / FAILED / CANCELLED / STOPPING）；查询错误或未确认时为空串 */
+  terminalStatus: string = ''
 }
 
 export const JOB_POLL_MS: number = 800
@@ -34,8 +44,27 @@ export class JobWait {
     missThreshold: number = JOB_MISS_THRESHOLD,
     unknownLimit: number = JOB_UNKNOWN_LIMIT
   ): Promise<WaitOutcome> {
+    const r: JobWaitResult = await JobWait.waitResult(
+      id, fetchQueue, fetchStatus, sleep, maxRounds, pollMs, errorLimit, missThreshold, unknownLimit
+    )
+    return r.outcome
+  }
+
+  static async waitResult(
+    id: string,
+    fetchQueue: () => Promise<JobDto[]>,
+    fetchStatus: (jobId: string) => Promise<string>,
+    sleep: (ms: number) => Promise<void>,
+    maxRounds: number = JOB_MAX_ROUNDS,
+    pollMs: number = JOB_POLL_MS,
+    errorLimit: number = JOB_ERROR_LIMIT,
+    missThreshold: number = JOB_MISS_THRESHOLD,
+    unknownLimit: number = JOB_UNKNOWN_LIMIT
+  ): Promise<JobWaitResult> {
+    const out: JobWaitResult = new JobWaitResult()
     if (id.length === 0) {
-      return WaitOutcome.SUCCESS
+      out.outcome = WaitOutcome.SUCCESS
+      return out
     }
     let misses: number = 0
     let errors: number = 0
@@ -50,7 +79,8 @@ export class JobWait {
       } catch (e) {
         errors = errors + 1
         if (errors >= errorLimit) {
-          return WaitOutcome.FAILED
+          out.outcome = WaitOutcome.FAILED
+          return out
         }
         continue
       }
@@ -65,10 +95,15 @@ export class JobWait {
         found = true
         const st: string = j.status === undefined || j.status === null ? '' : j.status
         if (st === 'FINISHED') {
-          return WaitOutcome.SUCCESS
+          out.outcome = WaitOutcome.SUCCESS
+          out.terminalStatus = st
+          return out
         }
-        if (st === 'FAILED' || st === 'CANCELLED' || st === 'STOPPED') {
-          return WaitOutcome.FAILED
+        if (st === 'FAILED' || st === 'CANCELLED') {
+          // 队列里的 STOPPING 是过渡态：继续等它转为 CANCELLED
+          out.outcome = JobWait.outcomeForTerminalStatus(st)
+          out.terminalStatus = st
+          return out
         }
       }
 
@@ -92,10 +127,14 @@ export class JobWait {
       }
       if (!statusFailed) {
         if (terminal === 'FINISHED') {
-          return WaitOutcome.SUCCESS
+          out.outcome = WaitOutcome.SUCCESS
+          out.terminalStatus = terminal
+          return out
         }
-        if (terminal === 'FAILED' || terminal === 'CANCELLED' || terminal === 'STOPPED') {
-          return WaitOutcome.FAILED
+        if (JobWait.isTerminalFailure(terminal)) {
+          out.outcome = JobWait.outcomeForTerminalStatus(terminal)
+          out.terminalStatus = terminal
+          return out
         }
         if (terminal === 'READY' || terminal === 'RUNNING') {
           // 明确还在跑：继续等，不算「不确定」
@@ -106,9 +145,24 @@ export class JobWait {
       // 查不到（空串）或查询抛错：再等几轮
       unknownStatusChecks = unknownStatusChecks + 1
       if (unknownStatusChecks >= unknownLimit) {
-        return WaitOutcome.UNCONFIRMED
+        out.outcome = WaitOutcome.UNCONFIRMED
+        return out
       }
     }
-    return WaitOutcome.UNCONFIRMED
+    out.outcome = WaitOutcome.UNCONFIRMED
+    return out
+  }
+
+  /** jobStatus 终态：FAILED / CANCELLED / STOPPING（STOPPING 已被叫停，不会再转 FINISHED） */
+  private static isTerminalFailure(status: string): boolean {
+    return status === 'FAILED' || status === 'CANCELLED' || status === 'STOPPING'
+  }
+
+  /** 终态映射：CANCELLED / STOPPING 属于取消，与真正的 FAILED 分开 */
+  private static outcomeForTerminalStatus(status: string): WaitOutcome {
+    if (status === 'CANCELLED' || status === 'STOPPING') {
+      return WaitOutcome.CANCELLED
+    }
+    return WaitOutcome.FAILED
   }
 }

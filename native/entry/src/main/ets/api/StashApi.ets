@@ -11,6 +11,7 @@ import { SceneHealthDef, sceneHealthFilterJson } from '../models/SceneHealth'
 import { CacheRegistry } from '../common/CacheRegistry'
 import { GraphQlErrors, GraphQlErrorInspect, GRAPHQL_ERROR_FALLBACK, GRAPHQL_PARSE_ERROR } from '../common/GraphQlErrors'
 import { GraphQlParse, JobQueueParseResult } from '../common/GraphQlParse'
+import { L10n } from '../settings/L10n'
 
 export class ApiException extends Error {
   /** HTTP 状态码；0 表示非 HTTP 响应（网络错误 / 超时等） */
@@ -561,15 +562,22 @@ export class StashApi {
         const newBase: string = StashApi.normalizeBase(this.baseUrl)
         if (newBase.length === 0 || newBase === oldBase) {
           // 新地址与原地址相同（含 10 秒防抖窗口内未切换）：不重试，避免白打一次同一地址
-          throw new ApiException(msg, true, (e as ApiException).statusCode)
+          // 早退也算一次链路失败，记入 NetHealth；保留原错误的 retryable / statusCode
+          NetHealth.instance.noteFailure(msg)
+          throw new ApiException(msg, (e as ApiException).retryable, (e as ApiException).statusCode)
         }
         try {
           const text: string = await this.post(q, vars, timeoutMs)
           NetHealth.instance.noteSuccess()
           return text
         } catch (e2) {
-          NetHealth.instance.noteFailure(msg)
-          throw new ApiException((e2 as Error).message)
+          const retryMsg: string = (e2 as Error).message
+          NetHealth.instance.noteFailure(retryMsg)
+          // 重试再失败：保留错误类型（retryable）与 HTTP 状态码，诊断时能区分传输错误 / HTTP 错误
+          if (e2 instanceof ApiException) {
+            throw new ApiException(retryMsg, (e2 as ApiException).retryable, (e2 as ApiException).statusCode)
+          }
+          throw new ApiException(retryMsg)
         }
       }
       if (e instanceof ApiException) {
@@ -2241,7 +2249,7 @@ export class StashApi {
     const text: string = await this.query(gq, '{}', 15000)
     const r: JobQueueParseResult = GraphQlParse.jobQueue(text)
     if (r.errorText.length > 0) {
-      throw new ApiException(r.errorText)
+      throw new ApiException(L10n.translate(r.errorText))
     }
     return r.jobs
   }
@@ -2495,10 +2503,10 @@ export class StashApi {
   private throwIfErrors(text: string): void {
     const r: GraphQlErrorInspect = GraphQlErrors.inspect(text)
     if (r.parseError) {
-      throw new ApiException(GRAPHQL_PARSE_ERROR)
+      throw new ApiException(L10n.translate(GRAPHQL_PARSE_ERROR))
     }
     if (r.hasError) {
-      throw new ApiException(r.message.length > 0 ? r.message : GRAPHQL_ERROR_FALLBACK)
+      throw new ApiException(L10n.translate(r.message.length > 0 ? r.message : GRAPHQL_ERROR_FALLBACK))
     }
   }
 

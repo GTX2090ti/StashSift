@@ -243,7 +243,7 @@ struct StashTasksPage {
     if (s === 'RUNNING') {
       return '#FF0A59F7'
     }
-    if (s === 'FAILED' || s === 'CANCELLED') {
+    if (s === 'FAILED' || s === 'CANCELLED' || s === 'STOPPING') {
       return '#FFE84026'
     }
     return '#FF999999'
@@ -262,6 +262,9 @@ struct StashTasksPage {
     }
     if (s === 'CANCELLED') {
       return '已取消'
+    }
+    if (s === 'STOPPING') {
+      return '停止中'
     }
     if (s === 'READY') {
       return '排队中'
@@ -413,19 +416,19 @@ struct StashTasksPage {
   /** 导航栏副标题：未成功加载前不能显示「空闲」 */
   private subtitleText(): string {
     if (this.jobs.length > 0) {
-      return '共 ' + this.jobs.length.toString() + ' 个任务'
+      return L10n.translate('共 ') + this.jobs.length.toString() + L10n.translate(' 个任务')
     }
     const vs: TasksViewState = this.viewState()
     if (vs === TasksViewState.IDLE) {
-      return '空闲'
+      return L10n.translate('空闲')
     }
     if (vs === TasksViewState.ERROR) {
-      return '加载失败'
+      return L10n.translate('加载失败')
     }
     if (vs === TasksViewState.RETRYING) {
-      return '正在重试…'
+      return L10n.translate('正在重试…')
     }
-    return '加载中…'
+    return L10n.translate('加载中…')
   }
 
   build() {
@@ -495,12 +498,12 @@ struct StashTasksPage {
       } else if (this.viewState() === TasksViewState.RETRYING) {
         Column() {
           LoadingProgress().width(24).height(24)
-          Text('正在重试…')
+          Text(L10n.translate('正在重试…'))
             .fontSize(14)
             .fontWeight(FontWeight.Medium)
             .fontColor(this.theme.textPrimary)
             .margin({ top: GAP_M })
-          Text('还没有成功加载任务队列，网络恢复后会自动刷新')
+          Text(L10n.translate('还没有成功加载任务队列，网络恢复后会自动刷新'))
             .fontSize(11)
             .fontColor(this.theme.textSecondary)
             .margin({ top: GAP_S })

@@ -27,8 +27,8 @@ import { tapFeedback } from '../common/Haptics'
 import { CacheRegistry } from '../common/CacheRegistry'
 import { UrlUtil } from '../common/UrlUtil'
 import { VersionUtil } from '../common/VersionUtil'
-import { ScraperIndex, INSTALLED_STATE_SAME, INSTALLED_STATE_OTHER_SOURCE, UNKNOWN_SOURCE_UPDATE_HINT } from '../common/ScraperIndex'
-import { JobWait, WaitOutcome } from '../common/JobWait'
+import { ScraperIndex, INSTALLED_STATE_SAME, INSTALLED_STATE_OTHER_SOURCE } from '../common/ScraperIndex'
+import { JobWait, JobWaitResult, WaitOutcome } from '../common/JobWait'
 
 /** 社区刮削器索引（Stash 官方默认源） */
 const DEFAULT_SOURCE: string = 'https://stashapp.github.io/CommunityScrapers/stable/index.yml'
@@ -78,8 +78,8 @@ struct ScraperStorePage {
   @State theme: GlassTheme = currentGlassTheme()
   @State bd: GlassBackdrop = currentBackdrop()
   @StorageProp('langVersion') langVersion: number = 0
-  /** loadAll 后一次性预计算的匹配索引（渲染时 O(1) 查表） */
-  private index: ScraperIndex = new ScraperIndex([], [], DEFAULT_SOURCE)
+  /** loadAll 后一次性预计算的匹配索引（渲染时 O(1) 查表）；@State 保证索引更新时重绘 */
+  @State index: ScraperIndex = new ScraperIndex([], [], DEFAULT_SOURCE)
 
   private api(): StashApi {
     return new StashApi(AppSettings.instance.baseUrl, AppSettings.instance.apiKey)
@@ -151,8 +151,8 @@ struct ScraperStorePage {
    * 用 JobWait 状态机等任务结束：连续 3 次拉队列抛错判失败；连续 2 轮队列未见任务
    * 改查 jobStatus 终态，仍不确定时返回 UNCONFIRMED（不谎报成功）。
    */
-  private async waitJob(id: string): Promise<WaitOutcome> {
-    return await JobWait.wait(
+  private async waitJob(id: string): Promise<JobWaitResult> {
+    return await JobWait.waitResult(
       id,
       (): Promise<JobDto[]> => this.api().jobQueue(),
       (jobId: string): Promise<string> => this.api().jobStatus(jobId),
@@ -282,7 +282,8 @@ struct ScraperStorePage {
 
   /** 任务提交后：等任务结果 → 刷新列表（刷新失败与操作失败分离） */
   private async handleJobResult(job: string, p: PackageDto, okText: string): Promise<void> {
-    const outcome: WaitOutcome = await this.waitJob(job)
+    const result: JobWaitResult = await this.waitJob(job)
+    const outcome: WaitOutcome = result.outcome
     if (outcome === WaitOutcome.SUCCESS) {
       bumpScrapers()
       const refreshed: boolean = await this.refreshInstalled()
@@ -291,20 +292,23 @@ struct ScraperStorePage {
         this.status = okText
       } else {
         this.statusError = true
-        this.status = '操作已完成，但列表刷新失败'
+        this.status = L10n.translate('操作已完成，但列表刷新失败')
       }
       return
     }
-    if (outcome === WaitOutcome.FAILED) {
+    if (outcome === WaitOutcome.FAILED || outcome === WaitOutcome.CANCELLED) {
       await this.refreshInstalled()
       this.statusError = true
-      this.status = L10n.translate('操作失败') + '：' + this.nameOf(p) + '（任务 #' + job + '）'
+      const prefix: string = outcome === WaitOutcome.CANCELLED
+        ? L10n.translate('已取消')
+        : L10n.translate('操作失败')
+      this.status = prefix + '：' + this.nameOf(p) + L10n.translate('（任务 #') + job + '）'
       return
     }
     // 操作已提交但状态未确认：不谎报成功，也不直接判失败
     await this.refreshInstalled()
     this.statusError = true
-    this.status = '操作已提交，状态未确认（任务 #' + job + '）'
+    this.status = L10n.translate('操作已提交，状态未确认（任务 #') + job + '）'
   }
 
   private async doInstall(p: PackageDto): Promise<void> {
@@ -450,13 +454,27 @@ struct ScraperStorePage {
     }
   }
 
-  /** 列表行 key：含归一化来源与当前状态，同 id 多来源（如 avbase）不会互相覆盖 */
-  private rowKey(p: PackageDto, idx: number): string {
+  /** 列表行 key 基：package_id + 归一化来源 + 当前版本 + 状态（状态翻转时强制重建行，避免更新按钮陈旧渲染） */
+  private rowKeyBase(p: PackageDto): string {
     const src: string = this.tab === 1
       ? UrlUtil.normalizeSourceUrl(this.str(p.sourceURL))
       : UrlUtil.normalizeSourceUrl(this.sourceOf(p))
     const state: string = this.tab === 1 ? this.updateVersion(p) : this.installedState(p).toString()
-    return this.idOf(p) + '|' + src + '|' + this.str(p.version) + '|' + state + '|' + idx.toString()
+    return this.idOf(p) + '|' + src + '|' + this.str(p.version) + '|' + state
+  }
+
+  /** 列表行 key：不含序号；仅当页内出现完全相同的重复项时追加同类项的稳定序号保证唯一 */
+  private rowKey(p: PackageDto, idx: number): string {
+    const base: string = this.rowKeyBase(p)
+    const list: PackageDto[] = this.rows()
+    const end: number = idx < list.length ? idx : list.length
+    let dup: number = 0
+    for (let i = 0; i < end; i++) {
+      if (this.rowKeyBase(list[i]) === base) {
+        dup = dup + 1
+      }
+    }
+    return dup > 0 ? base + '|#' + dup.toString() : base
   }
 
   @Builder
@@ -497,7 +515,7 @@ struct ScraperStorePage {
             .margin({ top: 1 })
         }
         if (this.tab === 1 && this.updateBlockedReason(p).length > 0) {
-          Text(this.updateBlockedReason(p))
+          Text(L10n.translate(this.updateBlockedReason(p)))
             .fontSize(10)
             .fontColor('#FFB020')
             .width('100%')
@@ -552,7 +570,7 @@ struct ScraperStorePage {
           .padding({ left: 10, right: 10, top: 5, bottom: 5 })
           .margin({ left: 8 })
       } else if (this.installedState(p) === INSTALLED_STATE_OTHER_SOURCE) {
-        Text('已安装（其它来源）')
+        Text(L10n.translate('已安装（其它来源）'))
           .fontSize(11)
           .fontColor(this.theme.textSecondary)
           .backgroundColor(this.theme.chipBg)
@@ -668,7 +686,7 @@ struct ScraperStorePage {
             .maxLines(3)
         }
         if (this.uncertainSource) {
-          Text('部分刮削器' + UNKNOWN_SOURCE_UPDATE_HINT)
+          Text(L10n.translate('部分已安装刮削器的来源未知，无法判断更新'))
             .fontSize(11)
             .fontColor('#FFB020')
             .width('100%')
