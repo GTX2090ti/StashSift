@@ -286,6 +286,8 @@ export interface NetLogEntry {
   op: string
   /** 本次请求是否成功（HTTP 200 且无异常） */
   ok: boolean
+  /** 是否属于可重试的传输类错误（网络错误 / 超时 / HTTP 408 / 429），供网络日志区分错误类型 */
+  retryable: boolean
 }
 
 /** 按 operation 聚合的请求统计 */
@@ -509,7 +511,8 @@ export class StashApi {
         const msg: string = '网络错误: ' + (e as BusinessError).message
         NetLog.instance.record({
           category: 'GraphQL', level: 'ERROR', title: op, message: msg,
-          method: 'POST', url: url, status: 0, ms: Date.now() - started, op: op, ok: false
+          method: 'POST', url: url, status: 0, ms: Date.now() - started, op: op, ok: false,
+          retryable: true
         })
         // 传输类错误（网络 / 超时）：可重试
         throw new ApiException(msg, true, 0)
@@ -517,17 +520,19 @@ export class StashApi {
       const text: string = resp.result === undefined || resp.result === null ? '' : resp.result as string
       if (resp.responseCode !== 200) {
         const msg: string = 'HTTP ' + resp.responseCode + '：' + text.substring(0, 160)
-        NetLog.instance.record({
-          category: 'GraphQL', level: 'ERROR', title: op, message: msg,
-          method: 'POST', url: url, status: resp.responseCode, ms: Date.now() - started, op: op, ok: false
-        })
         // 仅 HTTP 408 / 429 可重试；其它 4xx / 5xx 直接抛
         const canRetry: boolean = resp.responseCode === 408 || resp.responseCode === 429
+        NetLog.instance.record({
+          category: 'GraphQL', level: 'ERROR', title: op, message: msg,
+          method: 'POST', url: url, status: resp.responseCode, ms: Date.now() - started, op: op,
+          ok: false, retryable: canRetry
+        })
         throw new ApiException(msg, canRetry, resp.responseCode)
       }
       NetLog.instance.record({
         category: 'GraphQL', level: 'INFO', title: op, message: '',
-        method: 'POST', url: url, status: resp.responseCode, ms: Date.now() - started, op: op, ok: true
+        method: 'POST', url: url, status: resp.responseCode, ms: Date.now() - started, op: op,
+        ok: true, retryable: false
       })
       return text
     } finally {
@@ -2249,9 +2254,19 @@ export class StashApi {
     const text: string = await this.query(gq, '{}', 15000)
     const r: JobQueueParseResult = GraphQlParse.jobQueue(text)
     if (r.errorText.length > 0) {
-      throw new ApiException(L10n.translate(r.errorText))
+      // 服务端返回的文本按原文抛出（不翻译，避免与中文 key 撞车被误译）；
+      // 只有我们自己写的固定文案才查 L10n。
+      throw new ApiException(StashApi.fixedText(r.errorText))
     }
     return r.jobs
+  }
+
+  /** 只有我们自己写的固定文案才翻译；服务端文本原样返回 */
+  private static fixedText(msg: string): string {
+    if (msg === GRAPHQL_PARSE_ERROR || msg === GRAPHQL_ERROR_FALLBACK) {
+      return L10n.translate(msg)
+    }
+    return msg
   }
 
   /** 媒体库统计 */
@@ -2499,14 +2514,15 @@ export class StashApi {
     return one
   }
 
-  /** 响应里若有 GraphQL errors，抛 ApiException（带第一条服务端原因，中性兜底文案） */
+  /** 响应里若有 GraphQL errors，抛 ApiException（服务端原因原样透出，只有固定文案走 L10n） */
   private throwIfErrors(text: string): void {
     const r: GraphQlErrorInspect = GraphQlErrors.inspect(text)
     if (r.parseError) {
       throw new ApiException(L10n.translate(GRAPHQL_PARSE_ERROR))
     }
     if (r.hasError) {
-      throw new ApiException(L10n.translate(r.message.length > 0 ? r.message : GRAPHQL_ERROR_FALLBACK))
+      // 服务端 message 原样抛出：它若恰好等于某个中文 key，翻译会把它误译成别的意思
+      throw new ApiException(StashApi.fixedText(r.message.length > 0 ? r.message : GRAPHQL_ERROR_FALLBACK))
     }
   }
 

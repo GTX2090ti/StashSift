@@ -14,6 +14,8 @@ import { RefreshBar } from '../components/RefreshBar'
 import { GlassStyle, GlassTheme, GlassBackdrop, currentGlassTheme, currentBackdrop } from '../common/GlassUtils'
 import { RADIUS_CARD, RADIUS_CHIP, PAD_PAGE, GAP_M, GAP_S } from '../common/Responsive'
 import { L10n } from '../settings/L10n'
+import { TaskStatus } from '../common/TaskStatus'
+import { TextTemplate } from '../common/TextTemplate'
 import { CacheRegistry } from '../common/CacheRegistry'
 import {
   pollBackoffMs,
@@ -201,7 +203,7 @@ struct StashTasksPage {
       this.failStreak = this.failStreak + 1
       // 连续失败达到阈值才提示，单次抖动只记日志
       if (shouldShowError(this.failStreak)) {
-        this.errorText = '加载失败：' + msg
+        this.errorText = TextTemplate.fill(L10n.translate('加载失败：{0}'), [msg])
       }
       // 指数退避：3s→6s→12s→30s 封顶
       this.pollMs = pollBackoffMs(this.failStreak)
@@ -249,34 +251,20 @@ struct StashTasksPage {
     return '#FF999999'
   }
 
-  /** 状态中文标签 */
+  /**
+   * 状态标签：已知状态走 L10n（「已完成 / 进行中 / 失败 / 已取消 / 停止中 / 排队中」），
+   * 未知状态按服务端原文显示（不把服务端字符串丢进翻译表，避免误译）。
+   */
   private statusLabel(s: string): string {
-    if (s === 'FINISHED') {
-      return '已完成'
-    }
-    if (s === 'RUNNING') {
-      return '进行中'
-    }
-    if (s === 'FAILED') {
-      return '失败'
-    }
-    if (s === 'CANCELLED') {
-      return '已取消'
-    }
-    if (s === 'STOPPING') {
-      return '停止中'
-    }
-    if (s === 'READY') {
-      return '排队中'
-    }
-    return s
+    const src: string = TaskStatus.labelSource(s)
+    return src.length > 0 ? L10n.translate(src) : s
   }
 
-  /** 任务标题：取描述首段 */
+  /** 任务标题：取描述首段；描述为空时用本地化的「任务」 */
   private jobTitle(j: JobDto): string {
     const d: string = j.description === undefined ? '' : j.description
     if (d.length === 0) {
-      return '任务'
+      return L10n.translate('任务')
     }
     const cut: number = d.indexOf('\n')
     return cut > 0 ? d.substring(0, cut) : d
@@ -354,7 +342,7 @@ struct StashTasksPage {
           if (j.status === 'RUNNING') {
             Row() {
               LoadingProgress().width(14).height(14)
-              Text('正在处理…')
+              Text(L10n.translate('正在处理…'))
                 .fontSize(11)
                 .fontColor(this.theme.brandColor)
                 .margin({ left: 6 })
@@ -376,12 +364,12 @@ struct StashTasksPage {
     GlassCard({ style: GlassStyle.ULTRA_THIN, title: j.title, theme: this.theme }) {
       Column() {
         Row() {
-          Text(j.running ? '进行中' : '已结束')
+          Text(j.running ? L10n.translate('进行中') : L10n.translate('已结束'))
             .fontSize(11)
             .fontColor(j.running ? this.theme.brandColor : this.theme.textSecondary)
           Blank()
           Text(j.done.toString() + '/' + j.total.toString() +
-            (j.failed > 0 ? (' · 失败 ' + j.failed.toString()) : ''))
+            (j.failed > 0 ? (' · ' + TextTemplate.fill(L10n.translate('失败 {0}'), [j.failed.toString()])) : ''))
             .fontSize(11)
             .fontColor(this.theme.textSecondary)
         }
@@ -416,7 +404,7 @@ struct StashTasksPage {
   /** 导航栏副标题：未成功加载前不能显示「空闲」 */
   private subtitleText(): string {
     if (this.jobs.length > 0) {
-      return L10n.translate('共 ') + this.jobs.length.toString() + L10n.translate(' 个任务')
+      return TextTemplate.fill(L10n.translate('共 {0} 个任务'), [this.jobs.length.toString()])
     }
     const vs: TasksViewState = this.viewState()
     if (vs === TasksViewState.IDLE) {
@@ -491,7 +479,7 @@ struct StashTasksPage {
       } else if (this.viewState() === TasksViewState.ERROR) {
         Column() {
           Text(this.errorText).fontSize(13).fontColor('#FFE84026')
-          Text('下拉或稍后重试').fontSize(11).fontColor(this.theme.textSecondary).margin({ top: 6 })
+          Text(L10n.translate('下拉或稍后重试')).fontSize(11).fontColor(this.theme.textSecondary).margin({ top: 6 })
         }
         .layoutWeight(1).width('100%')
         .justifyContent(FlexAlign.Center).alignItems(HorizontalAlign.Center)
@@ -516,16 +504,16 @@ struct StashTasksPage {
             SymbolGlyph($r('sys.symbol.checkmark_circle'))
               .fontSize(40)
               .fontColor([this.theme.textSecondary])
-            Text('空闲')
+            Text(L10n.translate('空闲'))
               .fontSize(16)
               .fontWeight(FontWeight.Medium)
               .fontColor(this.theme.textPrimary)
               .margin({ top: GAP_M })
-            Text('当前没有排队中的任务')
+            Text(L10n.translate('当前没有排队中的任务'))
               .fontSize(11)
               .fontColor(this.theme.textSecondary)
               .margin({ top: GAP_S })
-            Text('扫描 / 生成 / 清理任务会实时显示在这里')
+            Text(L10n.translate('扫描 / 生成 / 清理任务会实时显示在这里'))
               .fontSize(11)
               .fontColor(this.theme.textSecondary)
               .margin({ top: GAP_S })

@@ -28,6 +28,8 @@ import { CacheRegistry } from '../common/CacheRegistry'
 import { UrlUtil } from '../common/UrlUtil'
 import { VersionUtil } from '../common/VersionUtil'
 import { ScraperIndex, INSTALLED_STATE_SAME, INSTALLED_STATE_OTHER_SOURCE } from '../common/ScraperIndex'
+import { RowKeyTable } from '../common/RowKeyTable'
+import { TextTemplate } from '../common/TextTemplate'
 import { JobWait, JobWaitResult, WaitOutcome } from '../common/JobWait'
 
 /** 社区刮削器索引（Stash 官方默认源） */
@@ -80,6 +82,12 @@ struct ScraperStorePage {
   @StorageProp('langVersion') langVersion: number = 0
   /** loadAll 后一次性预计算的匹配索引（渲染时 O(1) 查表）；@State 保证索引更新时重绘 */
   @State index: ScraperIndex = new ScraperIndex([], [], DEFAULT_SOURCE)
+  /** 数据代次：installed / available / 索引源每变一次 +1，用来判断行缓存是否过期 */
+  private dataGen: number = 0
+  /** 行缓存：与 ForEach 的数据源同一批算好，key 回调只按下标取（每行 O(1)） */
+  private rowTable: RowKeyTable = new RowKeyTable()
+  private rowsCache: PackageDto[] = []
+  private rowsSig: string = ''
 
   private api(): StashApi {
     return new StashApi(AppSettings.instance.baseUrl, AppSettings.instance.apiKey)
@@ -89,6 +97,7 @@ struct ScraperStorePage {
   private rebuildIndex(): void {
     this.index = new ScraperIndex(this.installed, this.available, this.source.trim())
     this.uncertainSource = this.index.hasUncertainSource()
+    this.dataGen = this.dataGen + 1
   }
 
   aboutToAppear(): void {
@@ -234,7 +243,7 @@ struct ScraperStorePage {
   }
 
   /** 搜索过滤 + 截断 */
-  private rows(): PackageDto[] {
+  private filterRows(): PackageDto[] {
     const q: string = this.query.trim().toLowerCase()
     const src: PackageDto[] = this.tab === 0 ? this.available : this.installed
     const out: PackageDto[] = []
@@ -246,6 +255,51 @@ struct ScraperStorePage {
       }
     }
     return out
+  }
+
+  /** 行 key 基：id + 归一化来源 + 当前版本 + 状态（状态翻转时强制重建行，避免更新按钮陈旧渲染） */
+  private rowKeyBase(p: PackageDto): string {
+    const src: string = this.tab === 1
+      ? UrlUtil.normalizeSourceUrl(this.str(p.sourceURL))
+      : UrlUtil.normalizeSourceUrl(this.sourceOf(p))
+    // state 直接取自索引查表（O(1)），不在 key 里重算版本
+    const state: string = this.tab === 1 ? this.updateVersion(p) : this.installedState(p).toString()
+    return RowKeyTable.base(this.idOf(p), src, this.str(p.version), state)
+  }
+
+  /** 数据签名：任一输入变化就重算行与 key（避免每次渲染都重新过滤 + 拼 key） */
+  private rowsSignature(): string {
+    return this.tab.toString() + '\u0000' + this.query + '\u0000' + this.source + '\u0000' +
+      this.dataGen.toString()
+  }
+
+  /**
+   * 当前要渲染的行：与行 key 表同一批算出并缓存。
+   * 每行 key 只算一次（O(n) 总代价），ForEach 的 key 回调按下标取（O(1)），
+   * 重复项的稳定后缀也在同一次遍历里分配。
+   */
+  private rows(): PackageDto[] {
+    const sig: string = this.rowsSignature()
+    if (sig === this.rowsSig) {
+      return this.rowsCache
+    }
+    const list: PackageDto[] = this.filterRows()
+    const bases: string[] = []
+    for (let i = 0; i < list.length; i++) {
+      bases.push(this.rowKeyBase(list[i]))
+    }
+    this.rowTable.build(list, bases)
+    this.rowsCache = list
+    this.rowsSig = sig
+    return list
+  }
+
+  /** 第 idx 行的 key（O(1)） */
+  private rowKeyAt(idx: number): string {
+    // 先确保行缓存与当前数据一致（首次渲染时 ForEach 的数据源可能还没调用 rows()）
+    this.rows()
+    const k: string = this.rowTable.keyAt(idx)
+    return k.length > 0 ? k : 'row|' + idx.toString()
   }
 
   private matchedCount(): number {
@@ -299,16 +353,23 @@ struct ScraperStorePage {
     if (outcome === WaitOutcome.FAILED || outcome === WaitOutcome.CANCELLED) {
       await this.refreshInstalled()
       this.statusError = true
-      const prefix: string = outcome === WaitOutcome.CANCELLED
-        ? L10n.translate('已取消')
-        : L10n.translate('操作失败')
-      this.status = prefix + '：' + this.nameOf(p) + L10n.translate('（任务 #') + job + '）'
+      // 终态（FINISHED / FAILED / CANCELLED / STOPPING）写进文案：用户能分辨「失败」与「被取消」
+      const terminal: string = result.terminalStatus
+      const cancelled: boolean = outcome === WaitOutcome.CANCELLED
+      let head: string = cancelled ? L10n.translate('已取消') : L10n.translate('操作失败')
+      if (terminal.length > 0) {
+        head = TextTemplate.fill(
+          cancelled ? L10n.translate('已取消（{0}）') : L10n.translate('操作失败（{0}）'), [terminal])
+      }
+      // 括号与冒号全部来自同一语言的模板，避免英文界面出现半角 / 全角混排
+      this.status = TextTemplate.fill(L10n.translate('{0}：{1}（任务 #{2}）'),
+        [head, this.nameOf(p), job])
       return
     }
     // 操作已提交但状态未确认：不谎报成功，也不直接判失败
     await this.refreshInstalled()
     this.statusError = true
-    this.status = L10n.translate('操作已提交，状态未确认（任务 #') + job + '）'
+    this.status = TextTemplate.fill(L10n.translate('操作已提交，状态未确认（任务 #{0}）'), [job])
   }
 
   private async doInstall(p: PackageDto): Promise<void> {
@@ -326,14 +387,14 @@ struct ScraperStorePage {
       const job: string = await this.api().installScraperPackages([id], this.source.trim())
       if (job.length === 0) {
         this.statusError = true
-        this.status = L10n.translate('操作失败') + '：服务端没有返回任务'
+        this.status = TextTemplate.fill(L10n.translate('操作失败：{0}'), [L10n.translate('服务端没有返回任务')])
       } else {
         this.status = L10n.translate('已提交') + '（#' + job + '），' + L10n.translate('等待完成…')
         await this.handleJobResult(job, p, L10n.translate('已安装') + ' ' + this.nameOf(p))
       }
     } catch (e) {
       this.statusError = true
-      this.status = L10n.translate('操作失败') + '：' + (e as Error).message
+      this.status = TextTemplate.fill(L10n.translate('操作失败：{0}'), [(e as Error).message])
     }
     this.busy = false
   }
@@ -354,7 +415,7 @@ struct ScraperStorePage {
       const job: string = await this.api().uninstallScraperPackages([id], src)
       if (job.length === 0) {
         this.statusError = true
-        this.status = L10n.translate('操作失败') + '：服务端没有返回任务'
+        this.status = TextTemplate.fill(L10n.translate('操作失败：{0}'), [L10n.translate('服务端没有返回任务')])
       } else {
         this.status = L10n.translate('已提交') + '（#' + job + '），' + L10n.translate('等待完成…')
         await this.handleJobResult(job, p,
@@ -362,7 +423,7 @@ struct ScraperStorePage {
       }
     } catch (e) {
       this.statusError = true
-      this.status = L10n.translate('操作失败') + '：' + (e as Error).message
+      this.status = TextTemplate.fill(L10n.translate('操作失败：{0}'), [(e as Error).message])
     }
     this.busy = false
   }
@@ -393,7 +454,7 @@ struct ScraperStorePage {
       const job: string = await this.api().updateScraperPackages([id], src)
       if (job.length === 0) {
         this.statusError = true
-        this.status = L10n.translate('操作失败') + '：服务端没有返回任务'
+        this.status = TextTemplate.fill(L10n.translate('操作失败：{0}'), [L10n.translate('服务端没有返回任务')])
       } else {
         this.status = L10n.translate('已提交') + '（#' + job + '），' + L10n.translate('等待完成…')
         await this.handleJobResult(job, p,
@@ -401,7 +462,7 @@ struct ScraperStorePage {
       }
     } catch (e) {
       this.statusError = true
-      this.status = L10n.translate('操作失败') + '：' + (e as Error).message
+      this.status = TextTemplate.fill(L10n.translate('操作失败：{0}'), [(e as Error).message])
     }
     this.busy = false
   }
@@ -452,29 +513,6 @@ struct ScraperStorePage {
         .padding({ top: 9, bottom: 9 })
         .width('100%')
     }
-  }
-
-  /** 列表行 key 基：package_id + 归一化来源 + 当前版本 + 状态（状态翻转时强制重建行，避免更新按钮陈旧渲染） */
-  private rowKeyBase(p: PackageDto): string {
-    const src: string = this.tab === 1
-      ? UrlUtil.normalizeSourceUrl(this.str(p.sourceURL))
-      : UrlUtil.normalizeSourceUrl(this.sourceOf(p))
-    const state: string = this.tab === 1 ? this.updateVersion(p) : this.installedState(p).toString()
-    return this.idOf(p) + '|' + src + '|' + this.str(p.version) + '|' + state
-  }
-
-  /** 列表行 key：不含序号；仅当页内出现完全相同的重复项时追加同类项的稳定序号保证唯一 */
-  private rowKey(p: PackageDto, idx: number): string {
-    const base: string = this.rowKeyBase(p)
-    const list: PackageDto[] = this.rows()
-    const end: number = idx < list.length ? idx : list.length
-    let dup: number = 0
-    for (let i = 0; i < end; i++) {
-      if (this.rowKeyBase(list[i]) === base) {
-        dup = dup + 1
-      }
-    }
-    return dup > 0 ? base + '|#' + dup.toString() : base
   }
 
   @Builder
@@ -710,7 +748,7 @@ struct ScraperStorePage {
           ListItem() {
             this.packageRow(p)
           }
-        }, (p: PackageDto, idx: number) => this.rowKey(p, idx))
+        }, (p: PackageDto, idx: number) => this.rowKeyAt(idx))
       }
       .layoutWeight(1)
       .width('100%')

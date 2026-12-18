@@ -7,7 +7,7 @@
  */
 import { promptAction } from '@kit.ArkUI'
 import { AppSettings } from '../settings/AppSettings'
-import { StashApi, NetLog, NetLogEntry, OperationStat } from '../api/StashApi'
+import { StashApi, NetLog, NetLogEntry, OperationStat, ApiException } from '../api/StashApi'
 import { GlassCard } from '../components/GlassCard'
 import { GlassNavBar } from '../components/GlassNavBar'
 import {
@@ -15,6 +15,7 @@ import {
   currentGlassTheme, currentBackdrop
 } from '../common/GlassUtils'
 import { L10n } from '../settings/L10n'
+import { TextTemplate } from '../common/TextTemplate'
 import { Pressable } from '../components/Pressable'
 import { tapFeedback } from '../common/Haptics'
 import { GAP_S, GAP_M, RADIUS_CHIP } from '../common/Responsive'
@@ -24,6 +25,10 @@ class ProbeResult {
   ms: number = 0
   version: string = ''
   error: string = ''
+  /** 失败类型：传输错误（网络 / 超时）/ HTTP 错误；成功时为空串 */
+  kind: string = ''
+  /** 该次失败是否属于可重试的传输类错误（取 ApiException.retryable） */
+  retryable: boolean = false
 
   constructor(ok: boolean, ms: number, version: string, error: string) {
     this.ok = ok
@@ -97,7 +102,16 @@ struct DiagnosticsPage {
           this.version = v
         }
       } catch (e) {
-        list.push(new ProbeResult(false, Date.now() - started, '', (e as Error).message))
+        const r: ProbeResult = new ProbeResult(false, Date.now() - started, '', (e as Error).message)
+        // 用 ApiException 的 statusCode / retryable 区分传输错误与 HTTP 错误
+        if (e instanceof ApiException) {
+          const apiErr: ApiException = e as ApiException
+          r.retryable = apiErr.retryable
+          r.kind = apiErr.statusCode === 0
+            ? L10n.translate('传输错误')
+            : TextTemplate.fill(L10n.translate('HTTP {0}'), [apiErr.statusCode.toString()])
+        }
+        list.push(r)
       }
       this.probes = list.slice()
     }
@@ -328,7 +342,9 @@ struct DiagnosticsPage {
 
                 ForEach(this.probes, (p: ProbeResult, i: number) => {
                   if (!p.ok && p.error.length > 0) {
-                    Text('#' + (i + 1).toString() + ' ' + p.error)
+                    Text('#' + (i + 1).toString() + ' ' +
+                      (p.kind.length > 0 ? (p.kind + (p.retryable ? ' · ' + L10n.translate('可重试') : '') + '：') : '') +
+                      p.error)
                       .fontSize(10)
                       .fontColor('#FFE84026')
                       .width('100%')

@@ -6,6 +6,8 @@ import { GlassCard } from '../components/GlassCard'
 import { GlassNavBar } from '../components/GlassNavBar'
 import { GlassStyle, GlassTheme, GLASS_THEME_LIGHT, GlassBackdrop, currentGlassTheme, currentBackdrop, buildMaterial } from '../common/GlassUtils'
 import { L10n } from '../settings/L10n'
+import { TextTemplate } from '../common/TextTemplate'
+import { RADIUS_CHIP } from '../common/Responsive'
 
 @Entry
 @Component
@@ -37,15 +39,15 @@ struct NetLogPage {
       Text(this.langVersion >= 0 ? '' : '').fontSize(0).height(0).width(0)
       GlassNavBar({
         title: L10n.translate('网络日志'),
-        subtitle: '共 ' + this.entries.length + ' 条',
+        subtitle: TextTemplate.fill(L10n.translate('共 {0} 条'), [this.entries.length.toString()]),
         theme: this.theme,
         style: GlassStyle.REGULAR
       })
 
       if (this.entries.length === 0) {
         Column() {
-          Text('暂无日志').fontSize(16).fontColor(this.theme.textSecondary)
-          Text('发起请求后这里会记录每一条 GraphQL 调用')
+          Text(L10n.translate('暂无日志')).fontSize(16).fontColor(this.theme.textSecondary)
+          Text(L10n.translate('发起请求后这里会记录每一条 GraphQL 调用'))
             .fontSize(12).fontColor(this.theme.textSecondary).margin({ top: 8 })
         }
         .layoutWeight(1).width('100%')
@@ -68,6 +70,27 @@ struct NetLogPage {
                         .fontColor(this.theme.textSecondary)
                     }
                     .width('100%')
+
+                    // 区分传输错误（网络 / 超时，status 0）与 HTTP 错误；可重试的再单独标出来
+                    Row() {
+                      Text(e.status === 0 ? L10n.translate('传输错误') : TextTemplate.fill(L10n.translate('HTTP {0}'), [e.status.toString()]))
+                        .fontSize(9)
+                        .fontColor(e.ok ? '#FF64BB5C' : '#FFE84026')
+                        .backgroundColor(this.theme.chipBg)
+                        .borderRadius(RADIUS_CHIP)
+                        .padding({ left: 6, right: 6, top: 2, bottom: 2 })
+                      if (!e.ok && e.retryable) {
+                        Text(L10n.translate('可重试'))
+                          .fontSize(9)
+                          .fontColor('#FFB020')
+                          .backgroundColor(this.theme.chipBg)
+                          .borderRadius(RADIUS_CHIP)
+                          .padding({ left: 6, right: 6, top: 2, bottom: 2 })
+                          .margin({ left: 4 })
+                      }
+                    }
+                    .width('100%')
+                    .margin({ top: 3 })
 
                     if (e.message.length > 0) {
                       Text(e.message)
