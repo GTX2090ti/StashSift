@@ -3,6 +3,7 @@ import { EN, JA } from '../main/ets/settings/L10nTables';
 import { TextTemplate } from '../main/ets/common/TextTemplate';
 import { TaskStatus } from '../main/ets/common/TaskStatus';
 import { L10N_USED_KEYS } from './L10nUsedKeys';
+import { L10N_KEY_CONSTANTS } from '../main/ets/common/L10nKeys';
 
 /** 表里所有 key（ArkTS 下 Object.keys 可用，返回 string[]） */
 function keysOf(table: Record<string, string>): string[] {
@@ -58,6 +59,22 @@ export default function l10nTest() {
       expect(L10N_USED_KEYS.length > 100).assertTrue();
     });
 
+    it('l10n_keys_constants_have_en_and_ja_entries', 0, () => {
+      // 动态调用点引用的 L10nKeys 常量：每一条在 EN / JA 表里都必须有条目，缺任一条即失败
+      const missing: string[] = [];
+      for (let i = 0; i < L10N_KEY_CONSTANTS.length; i++) {
+        const k: string = L10N_KEY_CONSTANTS[i];
+        if (EN[k] === undefined) {
+          missing.push('EN:' + k);
+        }
+        if (JA[k] === undefined) {
+          missing.push('JA:' + k);
+        }
+      }
+      expect(L10N_KEY_CONSTANTS.length > 0).assertTrue();
+      expect(missing.join(' / ')).assertEqual('');
+    });
+
     it('task_status_labels_are_translatable', 0, () => {
       // 状态标签的源串必须都在表里（停止中 / 排队中曾经缺失）
       const statuses: string[] = ['FINISHED', 'RUNNING', 'FAILED', 'CANCELLED', 'STOPPING', 'READY'];
@@ -83,6 +100,22 @@ export default function l10nTest() {
       // 括号成对：左括号数与右括号数相等
       expect(line.split('(').length - 1).assertEqual(2);
       expect(line.split(')').length - 1).assertEqual(2);
+
+      // 新增整句模板同样检查：不能出现全角标点混排，括号必须成对
+      const submitted: string = TextTemplate.fill(EN['已提交（#{0}），等待完成…'], ['123']);
+      expect(submitted).assertEqual('Submitted (#123), waiting…');
+      expect(hasFullWidthPunct(submitted)).assertFalse();
+      expect(submitted.split('(').length - 1).assertEqual(1);
+      expect(submitted.split(')').length - 1).assertEqual(1);
+      const recent: string = TextTemplate.fill(EN['最近失败：{0}'], ['boom']);
+      expect(recent).assertEqual('Last failure: boom');
+      expect(hasFullWidthPunct(recent)).assertFalse();
+      const saved: string = TextTemplate.fill(EN['已保存「{0}」'], ['mine']);
+      expect(saved).assertEqual('Saved "mine"');
+      expect(hasFullWidthPunct(saved)).assertFalse();
+      const errDetail: string = TextTemplate.fill(EN['{0}：{1}'], ['Transport error', 'boom']);
+      expect(errDetail).assertEqual('Transport error: boom');
+      expect(hasFullWidthPunct(errDetail)).assertFalse();
     });
 
     it('job_message_brackets_match_language_in_ja', 0, () => {
@@ -94,6 +127,23 @@ export default function l10nTest() {
       expect(hasAsciiPunct(line.replace('#', ''))).assertFalse();
       expect(line.split('（').length - 1).assertEqual(2);
       expect(line.split('）').length - 1).assertEqual(2);
+
+      // 新增整句模板：日文全角括号 / 冒号，同样不能混排
+      const submitted: string = TextTemplate.fill(JA['已提交（#{0}），等待完成…'], ['123']);
+      expect(submitted).assertEqual('送信済み（#123）、完了待ち…');
+      expect(hasAsciiPunct(submitted.replace('#', ''))).assertFalse();
+      expect(submitted.split('（').length - 1).assertEqual(1);
+      expect(submitted.split('）').length - 1).assertEqual(1);
+      const recent: string = TextTemplate.fill(JA['最近失败：{0}'], ['boom']);
+      expect(recent).assertEqual('直近の失敗：boom');
+      expect(hasAsciiPunct(recent)).assertFalse();
+      expect(recent.split('：').length - 1).assertEqual(1);
+      const saved: string = TextTemplate.fill(JA['已保存「{0}」'], ['mine']);
+      expect(saved).assertEqual('保存しました「mine」');
+      expect(hasAsciiPunct(saved)).assertFalse();
+      const errDetail: string = TextTemplate.fill(JA['{0}：{1}'], ['通信エラー', 'boom']);
+      expect(errDetail).assertEqual('通信エラー：boom');
+      expect(hasAsciiPunct(errDetail)).assertFalse();
     });
 
     it('unconfirmed_job_message_is_paired_in_both_languages', 0, () => {

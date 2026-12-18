@@ -12,6 +12,7 @@
 import { PackageDto } from '../models/Models'
 import { UrlUtil } from './UrlUtil'
 import { VersionUtil } from './VersionUtil'
+import { L10N_KEY_UNKNOWN_SOURCE_UPDATE_HINT } from './L10nKeys'
 
 /** tab0 可安装行：未安装 */
 export const INSTALLED_STATE_NONE: number = 0
@@ -19,8 +20,8 @@ export const INSTALLED_STATE_NONE: number = 0
 export const INSTALLED_STATE_SAME: number = 1
 /** tab0 可安装行：已安装，但来源不同（其它索引） */
 export const INSTALLED_STATE_OTHER_SOURCE: number = 2
-/** 已装包缺少 sourceURL（旧服务端）时，行内与页面状态行使用的明确提示 */
-export const UNKNOWN_SOURCE_UPDATE_HINT: string = '来源未知，无法判断更新'
+/** 已装包缺少 sourceURL（旧服务端）时，行内与页面状态行使用的明确提示（key 常量见 L10nKeys） */
+export const UNKNOWN_SOURCE_UPDATE_HINT: string = L10N_KEY_UNKNOWN_SOURCE_UPDATE_HINT
 
 export class ScraperIndex {
   private currentSource: string = ''

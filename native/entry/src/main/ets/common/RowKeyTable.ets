@@ -25,6 +25,9 @@ export class RowKeyTable {
 
   /** 按 rows 顺序分配 key；bases 与 rows 同序（调用方算好的基 key） */
   build(rows: PackageDto[], bases: string[]): void {
+    // 每次都从空表重建：rows 往往是新数组，不清空会让旧 PackageDto → key 映射一直残留，
+    // keyOf() 可能读到上一轮已不在列表里的陈旧对象
+    this.byRow.clear()
     const seen: Map<string, number> = new Map<string, number>()
     const next: string[] = []
     const n: number = rows.length < bases.length ? rows.length : bases.length

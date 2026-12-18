@@ -11,6 +11,13 @@ import {
   DOCK_MARGIN, RADIUS_DOCK, PAD_PAGE, GAP_XS
 } from '../common/Responsive'
 import { L10n } from '../settings/L10n'
+import {
+  L10N_KEY_TAB_FAVORITES,
+  L10N_KEY_TAB_HOME,
+  L10N_KEY_TAB_LIBRARY,
+  L10N_KEY_TAB_SCENES,
+  L10N_KEY_TAB_SETTINGS
+} from '../common/L10nKeys'
 import { Pressable } from './Pressable'
 
 @Component
@@ -30,7 +37,13 @@ export struct GlassDock {
     $r('sys.symbol.book'),
     $r('sys.symbol.gearshape')
   ]
-  private titles: string[] = ['主页', '短片', '收藏', '资料库', '设置']
+  private titles: string[] = [
+    L10N_KEY_TAB_HOME,
+    L10N_KEY_TAB_SCENES,
+    L10N_KEY_TAB_FAVORITES,
+    L10N_KEY_TAB_LIBRARY,
+    L10N_KEY_TAB_SETTINGS
+  ]
   private routes: string[] = [
     'pages/HomePage',
     'pages/SceneListPage',

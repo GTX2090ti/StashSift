@@ -31,5 +31,12 @@ export default function textTemplateTest() {
       expect(out.split('(').length - 1).assertEqual(1);
       expect(out.split(')').length - 1).assertEqual(1);
     });
+
+    it('replacement_values_are_not_substituted_again', 0, () => {
+      // 单遍替换：替换值里的 {1} / {0} 不会被二次展开，$1 / $& 也不会被当成替换模式
+      expect(TextTemplate.fill('{0} / {1}', ['{1}', 'b'])).assertEqual('{1} / b');
+      expect(TextTemplate.fill('{0}: {1}', ['{1}{0}', 'x'])).assertEqual('{1}{0}: x');
+      expect(TextTemplate.fill('{0}', ['$&$1'])).assertEqual('$&$1');
+    });
   });
 }

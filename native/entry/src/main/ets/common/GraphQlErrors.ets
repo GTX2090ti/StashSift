@@ -2,8 +2,11 @@
  * StashSift — GraphQL errors 字段检查（纯函数，便于单测）
  */
 
-export const GRAPHQL_ERROR_FALLBACK: string = '服务端返回错误'
-export const GRAPHQL_PARSE_ERROR: string = '服务端响应无法解析'
+import { L10N_KEY_GRAPHQL_ERROR_FALLBACK, L10N_KEY_GRAPHQL_PARSE_ERROR } from './L10nKeys'
+
+/** 固定错误文案的 key 收在 L10nKeys（GraphQlErrors / GraphQlParse / StashApi 共用） */
+export const GRAPHQL_ERROR_FALLBACK: string = L10N_KEY_GRAPHQL_ERROR_FALLBACK
+export const GRAPHQL_PARSE_ERROR: string = L10N_KEY_GRAPHQL_PARSE_ERROR
 
 export class GraphQlErrorInspect {
   /** 响应为空或不是合法 JSON 对象 */

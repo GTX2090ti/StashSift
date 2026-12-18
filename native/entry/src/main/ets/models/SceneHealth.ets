@@ -10,6 +10,19 @@
  *
  * 资料库卡片的计数和短片列表的筛选都用这里的同一份片段，避免数字和列表对不上。
  */
+import {
+  L10N_KEY_HEALTH_NO_FILES,
+  L10N_KEY_HEALTH_NO_FILES_HINT,
+  L10N_KEY_HEALTH_NO_PERFORMERS,
+  L10N_KEY_HEALTH_NO_PERFORMERS_HINT,
+  L10N_KEY_HEALTH_NO_TAGS,
+  L10N_KEY_HEALTH_NO_TAGS_HINT,
+  L10N_KEY_HEALTH_UNORGANIZED,
+  L10N_KEY_HEALTH_UNORGANIZED_HINT,
+  L10N_KEY_HEALTH_UNRATED,
+  L10N_KEY_HEALTH_UNRATED_HINT
+} from '../common/L10nKeys'
+
 export class SceneHealthDef {
   key: string = ''
   label: string = ''
@@ -26,11 +39,16 @@ export class SceneHealthDef {
 }
 
 export const SCENE_HEALTH_DEFS: SceneHealthDef[] = [
-  new SceneHealthDef('unorganized', '未整理', '还没标记为已整理', '"organized":false'),
-  new SceneHealthDef('noPerformers', '无演员', '一个演员都没有', '"performers":{"modifier":"IS_NULL"}'),
-  new SceneHealthDef('noTags', '无标签', '一个标签都没有', '"tags":{"modifier":"IS_NULL"}'),
-  new SceneHealthDef('unrated', '0 分', '没有评分（未评分）', '"rating100":{"value":0,"modifier":"IS_NULL"}'),
-  new SceneHealthDef('noFiles', '缺文件', '没有文件记录', '"file_count":{"value":0,"modifier":"EQUALS"}')
+  new SceneHealthDef('unorganized', L10N_KEY_HEALTH_UNORGANIZED, L10N_KEY_HEALTH_UNORGANIZED_HINT,
+    '"organized":false'),
+  new SceneHealthDef('noPerformers', L10N_KEY_HEALTH_NO_PERFORMERS, L10N_KEY_HEALTH_NO_PERFORMERS_HINT,
+    '"performers":{"modifier":"IS_NULL"}'),
+  new SceneHealthDef('noTags', L10N_KEY_HEALTH_NO_TAGS, L10N_KEY_HEALTH_NO_TAGS_HINT,
+    '"tags":{"modifier":"IS_NULL"}'),
+  new SceneHealthDef('unrated', L10N_KEY_HEALTH_UNRATED, L10N_KEY_HEALTH_UNRATED_HINT,
+    '"rating100":{"value":0,"modifier":"IS_NULL"}'),
+  new SceneHealthDef('noFiles', L10N_KEY_HEALTH_NO_FILES, L10N_KEY_HEALTH_NO_FILES_HINT,
+    '"file_count":{"value":0,"modifier":"EQUALS"}')
 ]
 
 export function sceneHealthDef(key: string): SceneHealthDef | null {

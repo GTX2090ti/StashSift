@@ -7,6 +7,14 @@ import { GlassNavBar } from '../components/GlassNavBar'
 import { GlassDock } from '../components/GlassDock'
 import { GlassStyle, GlassTheme, GLASS_THEME_LIGHT, GlassBackdrop, currentGlassTheme, currentBackdrop, buildMaterial } from '../common/GlassUtils'
 import { L10n } from '../settings/L10n'
+import {
+  L10N_KEY_LIBRARY_DEDUPE,
+  L10N_KEY_LIBRARY_GROUPS,
+  L10N_KEY_LIBRARY_PERFORMERS,
+  L10N_KEY_LIBRARY_STUDIOS,
+  L10N_KEY_LIBRARY_TAGS
+} from '../common/L10nKeys'
+import { TextTemplate } from '../common/TextTemplate'
 import { Pressable } from '../components/Pressable'
 import { StashApi } from '../api/StashApi'
 import { AppSettings } from '../settings/AppSettings'
@@ -22,7 +30,13 @@ struct LibraryPage {
   @State healthLoading: boolean = false
   @State healthError: string = ''
   @StorageProp('langVersion') langVersion: number = 0
-  private entries: string[] = ['演员', '工作室', '标签', '集合', '去重']
+  private entries: string[] = [
+    L10N_KEY_LIBRARY_PERFORMERS,
+    L10N_KEY_LIBRARY_STUDIOS,
+    L10N_KEY_LIBRARY_TAGS,
+    L10N_KEY_LIBRARY_GROUPS,
+    L10N_KEY_LIBRARY_DEDUPE
+  ]
   private routes: string[] = [
     'pages/PerformerListPage',
     'pages/StudioListPage',
@@ -166,7 +180,7 @@ struct LibraryPage {
               Column() {
                 GlassCard({ style: GlassStyle.REGULAR, title: L10n.translate(name), theme: this.theme }) {
                   Row() {
-                    Text('进入 ' + L10n.translate(name))
+                    Text(TextTemplate.fill(L10n.translate('进入 {0}'), [L10n.translate(name)]))
                       .fontSize(12)
                       .fontColor(this.theme.textSecondary)
                   }

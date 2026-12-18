@@ -160,5 +160,19 @@ export default function rowKeyTest() {
       expect(t.keyOf(pkg('ghost', '1.0.0'))).assertEqual('');
       expect(t.keyAt(0)).assertEqual('');
     });
+
+    it('rebuild_clears_stale_row_keys_from_previous_build', 0, () => {
+      // 连续 build 两次（新一轮 rows 是新数组）：上一轮的 PackageDto 映射不能残留在 byRow
+      const oldRows: PackageDto[] = [pkg('old', '1.0.0', COMMUNITY_INDEX)];
+      const newRows: PackageDto[] = [pkg('new', '2.0.0', COMMUNITY_INDEX)];
+      const t: RowKeyTable = new RowKeyTable();
+      t.build(oldRows, [baseOf(oldRows[0], '')]);
+      expect(t.keyOf(oldRows[0]).length > 0).assertTrue();
+      t.build(newRows, [baseOf(newRows[0], '')]);
+      expect(t.size()).assertEqual(1);
+      expect(t.keyOf(oldRows[0])).assertEqual('');
+      expect(t.keyOf(newRows[0]).length > 0).assertTrue();
+      expect(t.keyAt(0)).assertEqual(baseOf(newRows[0], ''));
+    });
   });
 }

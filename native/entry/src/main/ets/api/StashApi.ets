@@ -9,8 +9,9 @@ import { NetSwitch } from '../common/NetSwitch'
 import { PackageDto, SceneGroupRow, PerformerDto, StudioDto, TagDto, GroupDto, PluginTaskDto, SceneDto, JobDto, StatsDto, ScraperDto, ScrapedSceneDto, ScrapedPerformerDto, PluginDto, FolderOption, PerformerUpdate, TagUpdate, StudioUpdate, GroupUpdate, StashBoxSource, IdentifySource } from '../models/Models'
 import { SceneHealthDef, sceneHealthFilterJson } from '../models/SceneHealth'
 import { CacheRegistry } from '../common/CacheRegistry'
-import { GraphQlErrors, GraphQlErrorInspect, GRAPHQL_ERROR_FALLBACK, GRAPHQL_PARSE_ERROR } from '../common/GraphQlErrors'
+import { GraphQlErrors, GraphQlErrorInspect } from '../common/GraphQlErrors'
 import { GraphQlParse, JobQueueParseResult } from '../common/GraphQlParse'
+import { L10N_KEY_GRAPHQL_ERROR_FALLBACK, L10N_KEY_GRAPHQL_PARSE_ERROR } from '../common/L10nKeys'
 import { L10n } from '../settings/L10n'
 
 export class ApiException extends Error {
@@ -2263,8 +2264,11 @@ export class StashApi {
 
   /** 只有我们自己写的固定文案才翻译；服务端文本原样返回 */
   private static fixedText(msg: string): string {
-    if (msg === GRAPHQL_PARSE_ERROR || msg === GRAPHQL_ERROR_FALLBACK) {
-      return L10n.translate(msg)
+    if (msg === L10N_KEY_GRAPHQL_PARSE_ERROR) {
+      return L10n.translate(L10N_KEY_GRAPHQL_PARSE_ERROR)
+    }
+    if (msg === L10N_KEY_GRAPHQL_ERROR_FALLBACK) {
+      return L10n.translate(L10N_KEY_GRAPHQL_ERROR_FALLBACK)
     }
     return msg
   }
@@ -2518,11 +2522,12 @@ export class StashApi {
   private throwIfErrors(text: string): void {
     const r: GraphQlErrorInspect = GraphQlErrors.inspect(text)
     if (r.parseError) {
-      throw new ApiException(L10n.translate(GRAPHQL_PARSE_ERROR))
+      throw new ApiException(L10n.translate(L10N_KEY_GRAPHQL_PARSE_ERROR))
     }
     if (r.hasError) {
       // 服务端 message 原样抛出：它若恰好等于某个中文 key，翻译会把它误译成别的意思
-      throw new ApiException(StashApi.fixedText(r.message.length > 0 ? r.message : GRAPHQL_ERROR_FALLBACK))
+      throw new ApiException(StashApi.fixedText(
+        r.message.length > 0 ? r.message : L10N_KEY_GRAPHQL_ERROR_FALLBACK))
     }
   }
 

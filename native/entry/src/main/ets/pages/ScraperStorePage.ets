@@ -22,6 +22,7 @@ import { GlassNavBar } from '../components/GlassNavBar'
 import { RefreshBar } from '../components/RefreshBar'
 import { GlassStyle, GlassTheme, GlassBackdrop, currentGlassTheme, currentBackdrop } from '../common/GlassUtils'
 import { L10n } from '../settings/L10n'
+import { L10N_KEY_UNKNOWN_SOURCE_UPDATE_HINT } from '../common/L10nKeys'
 import { Pressable } from '../components/Pressable'
 import { tapFeedback } from '../common/Haptics'
 import { CacheRegistry } from '../common/CacheRegistry'
@@ -100,15 +101,25 @@ struct ScraperStorePage {
     this.dataGen = this.dataGen + 1
   }
 
+  /**
+   * 唯一允许替换 installed / available 列表的入口。
+   * 约束：所有对 this.installed / this.available 的整表替换都必须经过这里，
+   * 由它同步调用 rebuildIndex() 递增 dataGen；绕过它直接赋值会让 rows() 的
+   * tab + query + source + dataGen 缓存签名不变，列表缓存静默陈旧。
+   */
+  private applyLists(installed: PackageDto[], available: PackageDto[]): void {
+    this.installed = installed
+    this.available = available
+    this.rebuildIndex()
+  }
+
   aboutToAppear(): void {
     // 先把上次成功拉到的已安装 / 可用列表灌进来秒开，再后台静默刷新
-    if (ScraperStoreCache.installed.length > 0) {
-      this.installed = ScraperStoreCache.installed.slice()
-    }
-    if (ScraperStoreCache.available.length > 0) {
-      this.available = ScraperStoreCache.available.slice()
-    }
-    this.rebuildIndex()
+    const cachedInstalled: PackageDto[] = ScraperStoreCache.installed.length > 0
+      ? ScraperStoreCache.installed.slice() : []
+    const cachedAvailable: PackageDto[] = ScraperStoreCache.available.length > 0
+      ? ScraperStoreCache.available.slice() : []
+    this.applyLists(cachedInstalled, cachedAvailable)
     this.loadAll()
   }
 
@@ -204,19 +215,17 @@ struct ScraperStorePage {
     } else {
       this.loading = true
     }
-    this.status = '读取已安装…'
+    this.status = L10n.translate('读取已安装…')
     this.statusError = false
     try {
       const installed: PackageDto[] = await this.api().installedScraperPackages()
-      this.status = '读取可用列表（索引可能较慢）…'
+      this.status = L10n.translate('读取可用列表（索引可能较慢）…')
       const available: PackageDto[] = await this.api().availableScraperPackages(this.source.trim())
-      // 两个请求都成功再整体替换，失败时保留旧列表
-      this.installed = installed
-      this.available = available
+      // 两个请求都成功再整体替换，失败时保留旧列表（替换必须走 applyLists）
+      this.applyLists(installed, available)
       ScraperStoreCache.put(installed, available)
-      this.rebuildIndex()
-      this.status = '已安装 ' + this.installed.length.toString() +
-        ' 个，可用 ' + this.available.length.toString() + ' 个'
+      this.status = TextTemplate.fill(L10n.translate('已安装 {0} 个，可用 {1} 个'),
+        [this.installed.length.toString(), this.available.length.toString()])
     } catch (e) {
       const msg: string = (e as Error).message
       hilog.warn(0x0000, 'StashSift-Store', 'load failed: %{public}s', msg)
@@ -231,15 +240,15 @@ struct ScraperStorePage {
   private humanError(raw: string): string {
     const low: string = raw.toLowerCase()
     if (low.indexOf('eof') >= 0 || low.indexOf('timeout') >= 0 || low.indexOf('超时') >= 0) {
-      return '连不上索引源（网络被墙或超时）：换一个能访问的索引地址再试。'
+      return L10n.translate('连不上索引源（网络被墙或超时）：换一个能访问的索引地址再试。')
     }
     if (low.indexOf('404') >= 0) {
-      return '索引地址 404：确认填的是 index.yml 的完整地址。'
+      return L10n.translate('索引地址 404：确认填的是 index.yml 的完整地址。')
     }
     if (low.indexOf('403') >= 0) {
-      return '索引源返回 403：被反爬拦截，换镜像源再试。'
+      return L10n.translate('索引源返回 403：被反爬拦截，换镜像源再试。')
     }
-    return '加载失败：' + raw
+    return TextTemplate.fill(L10n.translate('加载失败：{0}'), [raw])
   }
 
   /** 搜索过滤 + 截断 */
@@ -323,10 +332,9 @@ struct ScraperStorePage {
   private async refreshInstalled(): Promise<boolean> {
     try {
       const list: PackageDto[] = await this.api().installedScraperPackages()
-      this.installed = list
+      this.applyLists(list, this.available)
       ScraperStoreCache.installed = list.slice()
       ScraperStoreCache.stamp = Date.now()
-      this.rebuildIndex()
       return true
     } catch (e) {
       hilog.warn(0x0000, 'StashSift-Store', 'refresh installed failed: %{public}s', (e as Error).message)
@@ -389,7 +397,7 @@ struct ScraperStorePage {
         this.statusError = true
         this.status = TextTemplate.fill(L10n.translate('操作失败：{0}'), [L10n.translate('服务端没有返回任务')])
       } else {
-        this.status = L10n.translate('已提交') + '（#' + job + '），' + L10n.translate('等待完成…')
+        this.status = TextTemplate.fill(L10n.translate('已提交（#{0}），等待完成…'), [job])
         await this.handleJobResult(job, p, L10n.translate('已安装') + ' ' + this.nameOf(p))
       }
     } catch (e) {
@@ -417,7 +425,7 @@ struct ScraperStorePage {
         this.statusError = true
         this.status = TextTemplate.fill(L10n.translate('操作失败：{0}'), [L10n.translate('服务端没有返回任务')])
       } else {
-        this.status = L10n.translate('已提交') + '（#' + job + '），' + L10n.translate('等待完成…')
+        this.status = TextTemplate.fill(L10n.translate('已提交（#{0}），等待完成…'), [job])
         await this.handleJobResult(job, p,
           L10n.translate('卸载') + ' ' + this.nameOf(p) + ' · ' + L10n.translate('操作完成'))
       }
@@ -456,7 +464,7 @@ struct ScraperStorePage {
         this.statusError = true
         this.status = TextTemplate.fill(L10n.translate('操作失败：{0}'), [L10n.translate('服务端没有返回任务')])
       } else {
-        this.status = L10n.translate('已提交') + '（#' + job + '），' + L10n.translate('等待完成…')
+        this.status = TextTemplate.fill(L10n.translate('已提交（#{0}），等待完成…'), [job])
         await this.handleJobResult(job, p,
           L10n.translate('更新') + ' ' + this.nameOf(p) + ' · ' + L10n.translate('操作完成'))
       }
@@ -469,11 +477,12 @@ struct ScraperStorePage {
 
   private confirmUninstall(p: PackageDto): void {
     AlertDialog.show({
-      title: '卸载刮削器包',
-      message: '会从 Stash 删除「' + this.nameOf(p) + '」的所有刮削器文件，之后刮削页里就不再有它。',
-      primaryButton: { value: '取消', action: () => { } },
+      title: L10n.translate('卸载刮削器包'),
+      message: TextTemplate.fill(L10n.translate('会从 Stash 删除「{0}」的所有刮削器文件，之后刮削页里就不再有它。'),
+        [this.nameOf(p)]),
+      primaryButton: { value: L10n.translate('取消'), action: () => { } },
       secondaryButton: {
-        value: '卸载',
+        value: L10n.translate('卸载'),
         fontColor: '#FFE84026',
         action: () => {
           this.doUninstall(p)
@@ -553,7 +562,7 @@ struct ScraperStorePage {
             .margin({ top: 1 })
         }
         if (this.tab === 1 && this.updateBlockedReason(p).length > 0) {
-          Text(L10n.translate(this.updateBlockedReason(p)))
+          Text(L10n.translate(L10N_KEY_UNKNOWN_SOURCE_UPDATE_HINT))
             .fontSize(10)
             .fontColor('#FFB020')
             .width('100%')
@@ -643,9 +652,9 @@ struct ScraperStorePage {
       // 语言切换广播：读取 langVersion 让本页在切语言时重建
       Text(this.langVersion >= 0 ? '' : '').fontSize(0).height(0).width(0)
       GlassNavBar({
-        title: '刮削器安装',
-        subtitle: '已安装 ' + this.installed.length.toString() + ' 个 · 可用 ' +
-          this.available.length.toString() + ' 个',
+        title: L10n.translate('刮削器安装'),
+        subtitle: TextTemplate.fill(L10n.translate('已安装 {0} 个 · 可用 {1} 个'),
+          [this.installed.length.toString(), this.available.length.toString()]),
         theme: this.theme,
         style: GlassStyle.REGULAR
       })
@@ -663,7 +672,7 @@ struct ScraperStorePage {
 
         GlassCard({ style: GlassStyle.THIN, title: L10n.translate('索引源'), theme: this.theme }) {
           Column() {
-            TextInput({ text: this.source, placeholder: 'index.yml 地址' })
+            TextInput({ text: this.source, placeholder: L10n.translate('index.yml 地址') })
               .fontSize(11)
               .fontColor(this.theme.textPrimary)
               .placeholderColor(this.theme.textSecondary)
@@ -675,7 +684,7 @@ struct ScraperStorePage {
                 this.source = v
               })
             Row() {
-              Text('官方源连不上时，换一个能访问的 index.yml 镜像地址')
+              Text(L10n.translate('官方源连不上时，换一个能访问的 index.yml 镜像地址'))
                 .fontSize(10)
                 .fontColor(this.theme.textSecondary)
                 .layoutWeight(1)
@@ -686,7 +695,7 @@ struct ScraperStorePage {
                 },
                 haptic: true
               }) {
-                Text('重置')
+                Text(L10n.translate('重置'))
                   .fontSize(11)
                   .fontColor(this.theme.brandColor)
                   .margin({ left: 8 })
@@ -700,7 +709,7 @@ struct ScraperStorePage {
         }
 
         Row() {
-          TextInput({ text: this.query, placeholder: '搜索包名 / 刮削器 ID' })
+          TextInput({ text: this.query, placeholder: L10n.translate('搜索包名 / 刮削器 ID') })
             .fontSize(12)
             .fontColor(this.theme.textPrimary)
             .placeholderColor(this.theme.textSecondary)
@@ -732,8 +741,8 @@ struct ScraperStorePage {
             .maxLines(2)
         }
         if (this.matchedCount() > MAX_ROWS) {
-          Text('匹配 ' + this.matchedCount().toString() + ' 个，只显示前 ' +
-            MAX_ROWS.toString() + ' 个：输入关键字缩小范围')
+          Text(TextTemplate.fill(L10n.translate('匹配 {0} 个，只显示前 {1} 个：输入关键字缩小范围'),
+            [this.matchedCount().toString(), MAX_ROWS.toString()]))
             .fontSize(10)
             .fontColor(this.theme.textSecondary)
             .width('100%')

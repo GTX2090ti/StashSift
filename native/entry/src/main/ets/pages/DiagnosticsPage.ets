@@ -205,6 +205,15 @@ struct DiagnosticsPage {
     .padding({ top: 5, bottom: 5 })
   }
 
+  /** 单次探测失败文案：kind + 可重试 + 冒号按语言模板拼接（英文半角、日文全角） */
+  private probeErrorText(p: ProbeResult): string {
+    if (p.kind.length === 0) {
+      return p.error
+    }
+    const kind: string = p.retryable ? p.kind + ' · ' + L10n.translate('可重试') : p.kind
+    return TextTemplate.fill(L10n.translate('{0}：{1}'), [kind, p.error])
+  }
+
   @Builder
   statRow(s: OperationStat) {
     Column() {
@@ -216,7 +225,7 @@ struct DiagnosticsPage {
           .layoutWeight(1)
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
-        Text(s.count.toString() + ' ' + L10n.translate('次'))
+        Text(TextTemplate.fill(L10n.translate('{0} 次'), [s.count.toString()]))
           .fontSize(11)
           .fontColor(this.theme.textSecondary)
       }
@@ -236,7 +245,7 @@ struct DiagnosticsPage {
       .margin({ top: 2 })
 
       if (s.lastFailure.length > 0) {
-        Text(L10n.translate('最近失败') + '：' + s.lastFailure)
+        Text(TextTemplate.fill(L10n.translate('最近失败：{0}'), [s.lastFailure]))
           .fontSize(10)
           .fontColor('#FFE84026')
           .width('100%')
@@ -342,9 +351,7 @@ struct DiagnosticsPage {
 
                 ForEach(this.probes, (p: ProbeResult, i: number) => {
                   if (!p.ok && p.error.length > 0) {
-                    Text('#' + (i + 1).toString() + ' ' +
-                      (p.kind.length > 0 ? (p.kind + (p.retryable ? ' · ' + L10n.translate('可重试') : '') + '：') : '') +
-                      p.error)
+                    Text('#' + (i + 1).toString() + ' ' + this.probeErrorText(p))
                       .fontSize(10)
                       .fontColor('#FFE84026')
                       .width('100%')
@@ -367,8 +374,8 @@ struct DiagnosticsPage {
             GlassCard({ style: GlassStyle.REGULAR, title: L10n.translate('请求统计'), theme: this.theme }) {
             Column() {
               Row() {
-                Text(this.totalRequests.toString() + ' ' + L10n.translate('次') +
-                  ' · ' + L10n.translate('失败') + ' ' + this.failedRequests.toString())
+                Text(TextTemplate.fill(L10n.translate('共 {0} 次 · 失败 {1}'),
+                  [this.totalRequests.toString(), this.failedRequests.toString()]))
                   .fontSize(11)
                   .fontColor(this.theme.textSecondary)
                   .layoutWeight(1)

@@ -14,6 +14,7 @@ import {
   currentGlassTheme, currentBackdrop
 } from '../common/GlassUtils'
 import { L10n } from '../settings/L10n'
+import { TextTemplate } from '../common/TextTemplate'
 import { PickItem, loadOptions } from '../common/OptionCache'
 import { FilterChip } from '../components/FilterChip'
 import { Pressable } from '../components/Pressable'
@@ -139,9 +140,15 @@ struct SceneFilterPage {
       this.saved = SavedFilterStore.instance.items.slice()
       this.saveName = ''
       this.saveOpen = false
-      promptAction.showToast({ message: L10n.translate('已保存') + '「' + name + '」', duration: 1500 })
+      promptAction.showToast({
+        message: TextTemplate.fill(L10n.translate('已保存「{0}」'), [name]),
+        duration: 1500
+      })
     } catch (e) {
-      promptAction.showToast({ message: L10n.translate('操作失败') + '：' + (e as Error).message, duration: 2000 })
+      promptAction.showToast({
+        message: TextTemplate.fill(L10n.translate('操作失败：{0}'), [(e as Error).message]),
+        duration: 2000
+      })
     }
   }
 
