@@ -166,7 +166,7 @@ struct StashTasksPage {
       })
       return out
     } catch (e) {
-      hilog.warn(0x0000, 'StashSift-Tasks', 'sort failed, keep原始顺序')
+      hilog.warn(0x0000, 'StashSift-Tasks', 'sort failed, keep original order')
       return list
     }
   }

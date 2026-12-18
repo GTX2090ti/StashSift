@@ -22,7 +22,6 @@ import { GlassNavBar } from '../components/GlassNavBar'
 import { RefreshBar } from '../components/RefreshBar'
 import { GlassStyle, GlassTheme, GlassBackdrop, currentGlassTheme, currentBackdrop } from '../common/GlassUtils'
 import { L10n } from '../settings/L10n'
-import { L10N_KEY_UNKNOWN_SOURCE_UPDATE_HINT } from '../common/L10nKeys'
 import { Pressable } from '../components/Pressable'
 import { tapFeedback } from '../common/Haptics'
 import { CacheRegistry } from '../common/CacheRegistry'
@@ -562,7 +561,7 @@ struct ScraperStorePage {
             .margin({ top: 1 })
         }
         if (this.tab === 1 && this.updateBlockedReason(p).length > 0) {
-          Text(L10n.translate(L10N_KEY_UNKNOWN_SOURCE_UPDATE_HINT))
+          Text(L10n.translate(this.updateBlockedReason(p)))
             .fontSize(10)
             .fontColor('#FFB020')
             .width('100%')

@@ -3,7 +3,8 @@
  *
  * 这些 key 不是直接写在 translate 的单引号字面量里，而是来自数组、映射表或函数返回值：
  * 统一收在这里，动态调用点改为引用常量。tools/gen-l10n-used-keys.py 同时扫描本文件的常量值
- * 与 src/main 里 translate 的字面量；L10n.test.ets 校验这里的每个常量在 EN / JA 表里都有条目。
+ * 与 src/main 里 translate 的字面量，并在生成的 L10nUsedKeys.ets 里产出
+ * L10N_KEY_CONSTANTS 数组（本文件不再手工维护数组）；L10n.test.ets 校验每个常量在 EN / JA 表里都有条目。
  */
 /** 来源未知提示（ScraperIndex 返回，ScraperStorePage 动态翻译） */
 export const L10N_KEY_UNKNOWN_SOURCE_UPDATE_HINT: string = '来源未知，无法判断更新'
@@ -45,36 +46,3 @@ export const L10N_KEY_HEALTH_UNRATED: string = '0 分'
 export const L10N_KEY_HEALTH_UNRATED_HINT: string = '没有评分（未评分）'
 export const L10N_KEY_HEALTH_NO_FILES: string = '缺文件'
 export const L10N_KEY_HEALTH_NO_FILES_HINT: string = '没有文件记录'
-
-/** 全部动态 key 常量（新增常量时同步加到这里；L10n.test.ets 逐条校验 EN / JA 覆盖） */
-export const L10N_KEY_CONSTANTS: string[] = [
-  L10N_KEY_UNKNOWN_SOURCE_UPDATE_HINT,
-  L10N_KEY_GRAPHQL_ERROR_FALLBACK,
-  L10N_KEY_GRAPHQL_PARSE_ERROR,
-  L10N_KEY_TASK_STATUS_FINISHED,
-  L10N_KEY_TASK_STATUS_RUNNING,
-  L10N_KEY_TASK_STATUS_FAILED,
-  L10N_KEY_TASK_STATUS_CANCELLED,
-  L10N_KEY_TASK_STATUS_STOPPING,
-  L10N_KEY_TASK_STATUS_READY,
-  L10N_KEY_TAB_HOME,
-  L10N_KEY_TAB_SCENES,
-  L10N_KEY_TAB_FAVORITES,
-  L10N_KEY_TAB_LIBRARY,
-  L10N_KEY_TAB_SETTINGS,
-  L10N_KEY_LIBRARY_PERFORMERS,
-  L10N_KEY_LIBRARY_STUDIOS,
-  L10N_KEY_LIBRARY_TAGS,
-  L10N_KEY_LIBRARY_GROUPS,
-  L10N_KEY_LIBRARY_DEDUPE,
-  L10N_KEY_HEALTH_UNORGANIZED,
-  L10N_KEY_HEALTH_UNORGANIZED_HINT,
-  L10N_KEY_HEALTH_NO_PERFORMERS,
-  L10N_KEY_HEALTH_NO_PERFORMERS_HINT,
-  L10N_KEY_HEALTH_NO_TAGS,
-  L10N_KEY_HEALTH_NO_TAGS_HINT,
-  L10N_KEY_HEALTH_UNRATED,
-  L10N_KEY_HEALTH_UNRATED_HINT,
-  L10N_KEY_HEALTH_NO_FILES,
-  L10N_KEY_HEALTH_NO_FILES_HINT,
-]

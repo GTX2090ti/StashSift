@@ -2,8 +2,7 @@ import { describe, it, expect } from '@ohos/hypium';
 import { EN, JA } from '../main/ets/settings/L10nTables';
 import { TextTemplate } from '../main/ets/common/TextTemplate';
 import { TaskStatus } from '../main/ets/common/TaskStatus';
-import { L10N_USED_KEYS } from './L10nUsedKeys';
-import { L10N_KEY_CONSTANTS } from '../main/ets/common/L10nKeys';
+import { L10N_USED_KEYS, L10N_KEY_CONSTANTS } from './L10nUsedKeys';
 
 /** 表里所有 key（ArkTS 下 Object.keys 可用，返回 string[]） */
 function keysOf(table: Record<string, string>): string[] {
@@ -73,6 +72,36 @@ export default function l10nTest() {
       }
       expect(L10N_KEY_CONSTANTS.length > 0).assertTrue();
       expect(missing.join(' / ')).assertEqual('');
+    });
+
+    it('l10n_key_constants_are_collected_without_duplicates', 0, () => {
+      // L10N_KEY_CONSTANTS 由 tools/gen-l10n-used-keys.py 从 common/L10nKeys.ets 的
+      // export const 声明自动生成，不再手工维护数组；这里校验无重复且都已进入 used-keys。
+      const seen: Record<string, boolean> = {};
+      const missingFromUsed: string[] = [];
+      for (let i = 0; i < L10N_KEY_CONSTANTS.length; i++) {
+        const k: string = L10N_KEY_CONSTANTS[i];
+        expect(seen[k] === undefined).assertTrue();
+        seen[k] = true;
+        if (L10N_USED_KEYS.indexOf(k) < 0) {
+          missingFromUsed.push(k);
+        }
+      }
+      expect(L10N_KEY_CONSTANTS.length > 10).assertTrue();
+      expect(missingFromUsed.join(' / ')).assertEqual('');
+    });
+
+    it('orphan_keys_are_removed_from_both_tables', 0, () => {
+      // 7 个只在表里出现、src/main 无引用的孤儿 key 已从 EN / JA 两张表删除，
+      // 恢复「表 = 实际用到的 key」不变式。
+      const orphans: string[] = [
+        '保存档案', '自动切换内外网', '已关闭自动切换，使用上次选择的地址',
+        '当前生效地址', '重新测速并选路', '暂无数据', '没有标签'
+      ];
+      for (let i = 0; i < orphans.length; i++) {
+        expect(EN[orphans[i]] === undefined).assertTrue();
+        expect(JA[orphans[i]] === undefined).assertTrue();
+      }
     });
 
     it('task_status_labels_are_translatable', 0, () => {

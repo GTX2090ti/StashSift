@@ -6,11 +6,19 @@
     python tools/gen-l10n-used-keys.py --check   # 只校验生成物是否最新（不写仓库文件）
 
 扫描两部分：
-1. src/main 下所有 L10n.translate('...') 的单引号字面量；
-2. common/L10nKeys.ets 里的动态 key 常量（`export const NAME: string = '...'`）。
+1. src/main 下所有 L10n.translate(...) 的静态字符串字面量：
+   - 单引号 / 双引号均可，允许调用内空白与跨行调用；
+   - 反引号模板字符串：不含 ${...} 的静态模板按字面量扫描；含插值的动态模板
+     无法静态解析，会打印一条 WARN 到 stderr 并跳过（不静默漏掉）。
+2. common/L10nKeys.ets 里的动态 key 常量：
+   - export const NAME[: string] = '...' 或 "..."；
+   - 名字允许小写开头，`: string` 可省略，行尾分号可省略。
 
-输出：entry/src/test/L10nUsedKeys.ets（按出现顺序去重的字符串数组）。
-L10n.test.ets 用它与 EN / JA 表比对：漏一条就失败。
+输出：entry/src/test/L10nUsedKeys.ets：
+- L10N_USED_KEYS：按出现顺序去重的全部 key；
+- L10N_KEY_CONSTANTS：由 common/L10nKeys.ets 的 const 声明自动收集的常量值
+  （不再由源码手工维护数组）。
+L10n.test.ets 用它们与 EN / JA 表比对：漏一条就失败。
 
 --check 会把生成结果先写到临时文件，再与已提交的 L10nUsedKeys.ets 逐字比对；
 不一致时打印 unified diff 并以非 0 退出（不会就地重写，避免掩盖「改文案忘了重新生成」）。
@@ -27,13 +35,65 @@ MAIN = os.path.join(ROOT, 'entry', 'src', 'main')
 KEYS_CONST_FILE = os.path.join(MAIN, 'ets', 'common', 'L10nKeys.ets')
 OUT = os.path.join(ROOT, 'entry', 'src', 'test', 'L10nUsedKeys.ets')
 
-PATTERN = re.compile(r"L10n\.translate\('((?:[^'\\]|\\.)*)'\)")
+# 调用名允许点号两侧有空白；参数允许任意空白（\s 含换行）；参数为单引号、双引号或反引号字面量
+TRANSLATE_PATTERN = re.compile(
+    r"L10n\s*\.\s*translate\s*\(\s*"
+    r"(?:"
+    r"'((?:[^'\\]|\\.)*)'"
+    r'|"((?:[^"\\]|\\.)*)"'
+    r"|`((?:[^`\\]|\\.)*)`"
+    r")"
+    r"\s*\)",
+    re.S,
+)
+
+# export const 常量：名字首字符不限大小写，`: string` 可选，分号可选，行尾注释可选
 CONST_PATTERN = re.compile(
-    r"^export const [A-Z][A-Z0-9_]*: string = '((?:[^'\\]|\\.)*)'\s*$", re.M)
+    r"^[ \t]*export\s+const\s+([A-Za-z_$][A-Za-z0-9_$]*)\s*(?::\s*string\s*)?=\s*"
+    r"(?:'((?:[^'\\]|\\.)*)'|\"((?:[^\"\\]|\\.)*)\")"
+    r"\s*;?[ \t]*(?://[^\n]*)?$",
+    re.M,
+)
+
+_ESCAPES = {
+    'n': '\n',
+    't': '\t',
+    'r': '\r',
+    '\\': '\\',
+    "'": "'",
+    '"': '"',
+    '`': '`',
+    '$': '$',
+}
 
 
 def _unescape(raw):
-    return raw.replace("\\'", "'")
+    out = []
+    i = 0
+    while i < len(raw):
+        c = raw[i]
+        if c == '\\' and i + 1 < len(raw):
+            nxt = raw[i + 1]
+            out.append(_ESCAPES.get(nxt, nxt))
+            i += 2
+        else:
+            out.append(c)
+            i += 1
+    return ''.join(out)
+
+
+def _has_template_substitution(raw):
+    """反引号内容里是否有未转义的 ${...} 插值。"""
+    i = 0
+    while i < len(raw):
+        c = raw[i]
+        if c == '\\' and i + 1 < len(raw):
+            i += 2
+            continue
+        if c == '$' and i + 1 < len(raw) and raw[i + 1] == '{':
+            return True
+        i += 1
+    return False
 
 
 def _add_key(seen, seen_set, key):
@@ -42,9 +102,46 @@ def _add_key(seen, seen_set, key):
         seen.append(key)
 
 
-def collect():
+def scan_text(text, rel_path='<text>'):
+    """扫描一段 ArkTS 源码里的 L10n.translate(...) 调用，返回 (keys, warnings)。"""
+    keys = []
+    warnings = []
+    for m in TRANSLATE_PATTERN.finditer(text):
+        if m.group(1) is not None:
+            raw = m.group(1)
+        elif m.group(2) is not None:
+            raw = m.group(2)
+        else:
+            raw = m.group(3)
+            if _has_template_substitution(raw):
+                line = text.count('\n', 0, m.start()) + 1
+                snippet = m.group(0).replace('\n', ' ')
+                if len(snippet) > 80:
+                    snippet = snippet[:77] + '...'
+                warnings.append(
+                    'WARN: skipped non-static L10n.translate template at %s:%d (%s); '
+                    'use a static string literal so it can be checked'
+                    % (rel_path, line, snippet)
+                )
+                continue
+        keys.append(_unescape(raw))
+    return keys, warnings
+
+
+def scan_const_text(text):
+    """扫描 L10nKeys.ets 的 export const 字符串声明，返回 [(name, value), ...]。"""
+    consts = []
+    for m in CONST_PATTERN.finditer(text):
+        raw = m.group(2) if m.group(2) is not None else m.group(3)
+        consts.append((m.group(1), _unescape(raw)))
+    return consts
+
+
+def collect_all():
+    """返回 (used_keys, const_values, warnings)。"""
     seen = []
     seen_set = set()
+    warnings = []
     # 目录与文件都排序，保证不同机器 / 文件系统上的输出顺序稳定（--check 可比对）
     for dirpath, dirnames, filenames in os.walk(MAIN):
         dirnames.sort()
@@ -52,40 +149,68 @@ def collect():
             if not name.endswith('.ets'):
                 continue
             path = os.path.join(dirpath, name)
+            rel = os.path.relpath(path, ROOT).replace('\\', '/')
             with open(path, encoding='utf-8') as f:
                 text = f.read()
-            for m in PATTERN.finditer(text):
-                _add_key(seen, seen_set, _unescape(m.group(1)))
-    # 动态 key 常量文件：非 translate 字面量，单独扫描 export const ...: string = '...'
+            keys, warns = scan_text(text, rel)
+            for key in keys:
+                _add_key(seen, seen_set, key)
+            warnings.extend(warns)
+    # 动态 key 常量文件：非 translate 字面量，单独扫描 export const 字符串声明
+    const_values = []
     if os.path.exists(KEYS_CONST_FILE):
         with open(KEYS_CONST_FILE, encoding='utf-8') as f:
             const_text = f.read()
-        for m in CONST_PATTERN.finditer(const_text):
-            _add_key(seen, seen_set, _unescape(m.group(1)))
-    return seen
+        for _name, value in scan_const_text(const_text):
+            const_values.append(value)
+            _add_key(seen, seen_set, value)
+    return seen, const_values, warnings
 
 
-def render(keys):
+def collect():
+    keys, _const_values, warnings = collect_all()
+    _emit_warnings(warnings)
+    return keys
+
+
+def _emit_warnings(warnings):
+    for w in warnings:
+        print(w, file=sys.stderr)
+
+
+def _quote(key):
+    return "'" + key.replace("'", "\\'") + "'"
+
+
+def render(keys, const_keys):
     lines = [
         '/**',
         ' * 自动生成，请勿手改：python tools/gen-l10n-used-keys.py',
         ' *',
-        ' * src/main 下所有 L10n.translate(\'...\') 的字面量 key 与 common/L10nKeys.ets',
-        ' * 的动态 key 常量（按出现顺序去重）。',
-        ' * L10n.test.ets 用它校验 EN / JA 表覆盖完整；',
+        ' * L10N_USED_KEYS：src/main 下所有 L10n.translate(...) 的静态字面量 key 与',
+        ' * common/L10nKeys.ets 的动态 key 常量（按出现顺序去重）。',
+        ' * L10N_KEY_CONSTANTS：由 common/L10nKeys.ets 的 export const 声明自动收集。',
+        ' * L10n.test.ets 用它们校验 EN / JA 表覆盖完整；',
         ' * 真正的「忘跑生成器」护栏是 python tools/gen-l10n-used-keys.py --check。',
         ' */',
         'export const L10N_USED_KEYS: string[] = [',
     ]
     for k in keys:
-        lines.append("  '" + k.replace("'", "\\'") + "',")
+        lines.append('  ' + _quote(k) + ',')
+    lines.append('];')
+    lines.append('')
+    lines.append('/** common/L10nKeys.ets 的 export const 声明值（自动收集，请勿手改） */')
+    lines.append('export const L10N_KEY_CONSTANTS: string[] = [')
+    for k in const_keys:
+        lines.append('  ' + _quote(k) + ',')
     lines.append('];')
     return '\n'.join(lines) + '\n'
 
 
 def check():
-    keys = collect()
-    expected = render(keys)
+    keys, const_keys, warnings = collect_all()
+    _emit_warnings(warnings)
+    expected = render(keys, const_keys)
     existing = ''
     if os.path.exists(OUT):
         with open(OUT, encoding='utf-8') as f:
@@ -99,7 +224,8 @@ def check():
         with open(tmp_path, encoding='utf-8') as f:
             generated = f.read()
         if existing == generated:
-            print('OK: L10nUsedKeys.ets is up to date (%d keys)' % len(keys))
+            print('OK: L10nUsedKeys.ets is up to date (%d keys, %d constants)' %
+                  (len(keys), len(const_keys)))
             return 0
         rel = os.path.relpath(OUT, ROOT).replace('\\', '/')
         diff = difflib.unified_diff(
@@ -130,10 +256,11 @@ def main(argv=None):
         return 0
     if '--check' in args:
         return check()
-    keys = collect()
+    keys, const_keys, warnings = collect_all()
+    _emit_warnings(warnings)
     with open(OUT, 'w', encoding='utf-8', newline='\n') as f:
-        f.write(render(keys))
-    print('wrote %d keys to %s' % (len(keys), OUT))
+        f.write(render(keys, const_keys))
+    print('wrote %d keys (%d constants) to %s' % (len(keys), len(const_keys), OUT))
     return 0
 
 

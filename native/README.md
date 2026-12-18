@@ -37,7 +37,18 @@
 
 ### 2.2 编译
 
-**打包前必跑一次 L10n 生成物护栏**（在 `native/` 下）：
+**推荐用构建入口脚本**（在 `native/` 下）：
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\build_hap.ps1
+```
+
+脚本会先跑 `python tools/check-l10n.py`，**校验失败立即中止、不进入构建**；通过后再设置与下方等价的环境变量
+（`NODE_PATH` / `HVIGOR_USER_HOME` / `JAVA_HOME` / `HOS_SDK_HOME` / `DEVECO_SDK_HOME`，其中 `NODE_PATH`
+自动取 `.hvigor\project_caches\<hash>\workspace\node_modules` 里含 `@ohos/hvigor-ohos-plugin` 的那份）
+并执行 `hvigor assembleHap`。
+
+**打包前护栏**（等价命令，在 `native/` 下）：
 
 ```powershell
 python tools/check-l10n.py   # 等价于 python tools/gen-l10n-used-keys.py --check
@@ -48,10 +59,14 @@ python tools/check-l10n.py   # 等价于 python tools/gen-l10n-used-keys.py --ch
 该文件是提交进仓库的生成物，单测本身并不兜住「忘跑生成器」；`--check` 会生成到临时文件与已提交版本比对，
 不一致时打印差异并以非 0 退出（不会就地重写）。
 
+**等价备选：直接跑 hvigor**（注意：直接跑 hvigor 会跳过 L10n 护栏，需先手动跑上面的 `check-l10n.py`）：
+
 ```powershell
 $env:NODE_PATH = "C:\Users\<你>\.hvigor\project_caches\<hash>\workspace\node_modules"
-$env:HVIGOR_USER_HOME = "D:\DSHX\steash\StashSift\native\.hvigor_home"
+$env:HVIGOR_USER_HOME = "<native>\.hvigor_home"
 $env:JAVA_HOME = "D:\DevEco Studio\jbr"
+$env:HOS_SDK_HOME = "D:\DevEco Studio\sdk"
+$env:DEVECO_SDK_HOME = "D:\DevEco Studio\sdk"
 $env:PATH = "D:\DevEco Studio\jbr\bin;" + $env:PATH
 
 node "D:\DevEco Studio\tools\hvigor\hvigor\bin\hvigor.js" assembleHap `

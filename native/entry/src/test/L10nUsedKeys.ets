@@ -1,9 +1,10 @@
 /**
  * 自动生成，请勿手改：python tools/gen-l10n-used-keys.py
  *
- * src/main 下所有 L10n.translate('...') 的字面量 key 与 common/L10nKeys.ets
- * 的动态 key 常量（按出现顺序去重）。
- * L10n.test.ets 用它校验 EN / JA 表覆盖完整；
+ * L10N_USED_KEYS：src/main 下所有 L10n.translate(...) 的静态字面量 key 与
+ * common/L10nKeys.ets 的动态 key 常量（按出现顺序去重）。
+ * L10N_KEY_CONSTANTS：由 common/L10nKeys.ets 的 export const 声明自动收集。
+ * L10n.test.ets 用它们校验 EN / JA 表覆盖完整；
  * 真正的「忘跑生成器」护栏是 python tools/gen-l10n-used-keys.py --check。
  */
 export const L10N_USED_KEYS: string[] = [
@@ -199,6 +200,39 @@ export const L10N_USED_KEYS: string[] = [
   '停止中',
   '排队中',
   '主页',
+  '还没标记为已整理',
+  '无演员',
+  '一个演员都没有',
+  '无标签',
+  '一个标签都没有',
+  '0 分',
+  '没有评分（未评分）',
+  '缺文件',
+  '没有文件记录',
+];
+
+/** common/L10nKeys.ets 的 export const 声明值（自动收集，请勿手改） */
+export const L10N_KEY_CONSTANTS: string[] = [
+  '来源未知，无法判断更新',
+  '服务端返回错误',
+  '服务端响应无法解析',
+  '已完成',
+  '进行中',
+  '失败',
+  '已取消',
+  '停止中',
+  '排队中',
+  '主页',
+  '短片',
+  '收藏',
+  '资料库',
+  '设置',
+  '演员',
+  '工作室',
+  '标签',
+  '集合',
+  '去重',
+  '未整理',
   '还没标记为已整理',
   '无演员',
   '一个演员都没有',
