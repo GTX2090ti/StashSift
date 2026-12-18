@@ -984,7 +984,7 @@ struct StudioDetailPage {
                   this.startEdit()
                 }
               })
-              this.actionBtn('刷新', this.theme.textPrimary, () => {
+              this.actionBtn(L10n.translate('刷新'), this.theme.textPrimary, () => {
                 this.refreshQuiet()
               })
             }

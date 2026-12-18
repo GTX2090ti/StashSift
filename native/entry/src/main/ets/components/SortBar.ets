@@ -7,6 +7,7 @@
 import { GlassTheme, currentGlassTheme } from '../common/GlassUtils'
 import { SortOption, buildSortMenu } from '../common/Sorts'
 import { RADIUS_CHIP, GAP_M, GAP_S } from '../common/Responsive'
+import { L10n } from '../settings/L10n'
 import { Pressable } from './Pressable'
 
 @Component
@@ -37,7 +38,7 @@ export struct SortBar {
     if (this.options.length === 0 || this.index >= this.options.length) {
       return ''
     }
-    return this.options[this.index].label
+    return L10n.translate(this.options[this.index].label)
   }
 
   build() {

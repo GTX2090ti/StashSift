@@ -13,6 +13,13 @@ import { BatchEditSheet } from '../components/BatchEditSheet'
 import { Exporter, ExportSaveResult } from '../common/Exporter'
 import { GlassStyle, GlassTheme, GLASS_THEME_LIGHT, GLASS_THEME_DARK, GlassBackdrop, currentGlassTheme, currentBackdrop, buildMaterial, HMS_ERROR } from '../common/GlassUtils'
 import { L10n } from '../settings/L10n'
+import {
+  L10N_KEY_SORT_DATE_ADDED,
+  L10N_KEY_SORT_DATE,
+  L10N_KEY_SORT_TITLE,
+  L10N_KEY_SORT_RATING,
+  L10N_KEY_SORT_DURATION
+} from '../common/L10nKeys'
 import { bumpScenes, scenesVersion } from '../common/DataVersion'
 import { SceneFilterState } from '../models/SceneFilter'
 import { SceneHealthDef, sceneHealthDef, sceneHealthFilterJson } from '../models/SceneHealth'
@@ -108,11 +115,11 @@ struct SceneListPage {
   @State bd: GlassBackdrop = currentBackdrop()
   @StorageProp('langVersion') langVersion: number = 0
   private sorts: SortOption[] = [
-    new SortOption('添加时间', 'created_at', 'DESC'),
-    new SortOption('日期', 'date', 'DESC'),
-    new SortOption('标题', 'title', 'ASC'),
-    new SortOption('评分', 'rating', 'DESC'),
-    new SortOption('时长', 'duration', 'DESC')
+    new SortOption(L10N_KEY_SORT_DATE_ADDED, 'created_at', 'DESC'),
+    new SortOption(L10N_KEY_SORT_DATE, 'date', 'DESC'),
+    new SortOption(L10N_KEY_SORT_TITLE, 'title', 'ASC'),
+    new SortOption(L10N_KEY_SORT_RATING, 'rating', 'DESC'),
+    new SortOption(L10N_KEY_SORT_DURATION, 'duration', 'DESC')
   ]
 
   /** 从全局搜索「查看全部」进入时带 keyword */
@@ -376,7 +383,7 @@ private sortMenu(): MenuElement[] {
     const items: MenuElement[] = []
     for (let i = 0; i < this.sorts.length; i++) {
       const idx: number = i
-      const label: string = this.sorts[i].label
+      const label: string = L10n.translate(this.sorts[i].label)
       items.push({
         value: label,
         action: () => {
@@ -1267,7 +1274,7 @@ private sortMenu(): MenuElement[] {
             // 按钮一：排序字段（点击弹菜单）
             Pressable({ haptic: true }) {
               Row() {
-                Text(this.sorts[this.sortIndex].label)
+                Text(L10n.translate(this.sorts[this.sortIndex].label))
                   .fontSize(12)
                   .fontColor(this.theme.textPrimary)
                 SymbolGlyph($r('sys.symbol.chevron_down'))

@@ -773,7 +773,7 @@ struct SceneFilterPage {
           if (this.kwSearching) {
             Row() {
               LoadingProgress().width(16).height(16)
-              Text('搜索中…').fontSize(11).fontColor(this.theme.textSecondary).margin({ left: 6 })
+              Text(L10n.translate('搜索中…')).fontSize(11).fontColor(this.theme.textSecondary).margin({ left: 6 })
             }
             .width('100%')
             .margin({ top: 6 })

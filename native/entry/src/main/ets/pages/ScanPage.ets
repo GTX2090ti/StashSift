@@ -18,6 +18,7 @@ import { GlassCard } from '../components/GlassCard'
 import { GlassStyle, GlassTheme, GlassBackdrop, currentGlassTheme, currentBackdrop } from '../common/GlassUtils'
 import { RADIUS_CARD, RADIUS_CHIP, PAD_PAGE, GAP_M, GAP_S } from '../common/Responsive'
 import { L10n } from '../settings/L10n'
+import { TextTemplate } from '../common/TextTemplate'
 import { Pressable } from '../components/Pressable'
 import { tapFeedback } from '../common/Haptics'
 
@@ -72,9 +73,11 @@ struct ScanPage {
     try {
       const api = new StashApi(AppSettings.instance.baseUrl, AppSettings.instance.apiKey)
       const ok: boolean = await api.scanLibrary(rescan)
-      this.lastAction = ok ? ((rescan ? '全量重扫' : '增量扫描') + ' 已提交') : '提交失败'
+      this.lastAction = ok
+        ? (rescan ? L10n.translate('全量重扫已提交') : L10n.translate('增量扫描已提交'))
+        : L10n.translate('提交失败')
       promptAction.showToast({
-        message: ok ? '已提交，可在任务队列查看进度' : '提交失败',
+        message: ok ? L10n.translate('已提交，可在任务队列查看进度') : L10n.translate('提交失败'),
         duration: 2200
       })
     } catch (e) {
@@ -161,8 +164,10 @@ struct ScanPage {
       const api = new StashApi(AppSettings.instance.baseUrl, AppSettings.instance.apiKey)
       hilog.info(0x0000, 'StashSift-Scan', 'selective scan dirs=%{public}d', paths.length)
       const ok: boolean = await api.scanLibrary(false, paths)
-      this.lastAction = ok ? ('选择性扫描 ' + paths.length.toString() + ' 个目录 已提交') : '提交失败'
-      promptAction.showToast({ message: ok ? L10n.translate('已提交') : '提交失败', duration: 2200 })
+      this.lastAction = ok
+        ? TextTemplate.fill(L10n.translate('选择性扫描 {0} 个目录 已提交'), [paths.length.toString()])
+        : L10n.translate('提交失败')
+      promptAction.showToast({ message: ok ? L10n.translate('已提交') : L10n.translate('提交失败'), duration: 2200 })
     } catch (e) {
       this.lastAction = '失败：' + (e as Error).message
       promptAction.showToast({ message: '扫描失败：' + (e as Error).message, duration: 2500 })
@@ -210,8 +215,10 @@ struct ScanPage {
       const api = new StashApi(AppSettings.instance.baseUrl, AppSettings.instance.apiKey)
       const paths: string[] = (this.cleanScope && this.picked.length > 0) ? this.picked.slice() : []
       const ok: boolean = await api.cleanLibrary(paths, dryRun)
-      this.lastAction = ok ? ((dryRun ? '预演清理' : '清理') + ' 已提交') : '提交失败'
-      promptAction.showToast({ message: ok ? '已提交，结果见任务队列' : '提交失败', duration: 2200 })
+      this.lastAction = ok
+        ? (dryRun ? L10n.translate('预演清理已提交') : L10n.translate('清理已提交'))
+        : L10n.translate('提交失败')
+      promptAction.showToast({ message: ok ? L10n.translate('已提交，结果见任务队列') : L10n.translate('提交失败'), duration: 2200 })
     } catch (e) {
       this.lastAction = '失败：' + (e as Error).message
       promptAction.showToast({ message: '清理失败：' + (e as Error).message, duration: 2500 })

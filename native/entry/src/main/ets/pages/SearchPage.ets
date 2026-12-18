@@ -423,7 +423,7 @@ struct SearchPage {
       if (this.loading) {
         Row() {
           LoadingProgress().width(20).height(20)
-          Text('搜索中…').fontSize(12).fontColor(this.theme.textSecondary).margin({ left: 6 })
+          Text(L10n.translate('搜索中…')).fontSize(12).fontColor(this.theme.textSecondary).margin({ left: 6 })
         }
         .width('100%')
         .padding({ top: 10, bottom: 10 })

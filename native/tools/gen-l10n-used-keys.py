@@ -10,6 +10,9 @@
    - 单引号 / 双引号均可，允许调用内空白与跨行调用；
    - 反引号模板字符串：不含 ${...} 的静态模板按字面量扫描；含插值的动态模板
      无法静态解析，会打印一条 WARN 到 stderr 并跳过（不静默漏掉）。
+   - 参数不是单个静态字面量、且含字符串外 `+` 或模板表达式（`${...}`）的拼接式
+     调用同样打印一条 `WARN: non-literal translate argument at file:line` 并跳过；
+     WARN 不改变退出码（仍为 0），只提醒不要重新引入拼接式 translate。
 2. src/main 下所有 .ets 文件里的动态 key 常量（不限 common/L10nKeys.ets）：
    - 约定：只有名字以 L10N_KEY_ 开头的 export const 字符串才视为文案常量；
      颜色 / 存储键 / 其他业务字符串常量（如 HMS_BRAND、CLEAR_VALUE）不是文案 key，
@@ -50,6 +53,9 @@ TRANSLATE_PATTERN = re.compile(
     r"\s*\)",
     re.S,
 )
+
+# 所有 translate 调用（含参数不是单个静态字面量的情况），用于对拼接式 / 模板表达式参数报 WARN
+TRANSLATE_CALL_PATTERN = re.compile(r"L10n\s*\.\s*translate\s*\(")
 
 # export const 常量：名字首字符不限大小写，`: string` 可选，分号可选，行尾注释可选
 CONST_PATTERN = re.compile(
@@ -106,29 +112,133 @@ def _add_key(seen, seen_set, key):
         seen.append(key)
 
 
+def _snippet(text, start, end):
+    snippet = text[start:end].replace('\n', ' ')
+    if len(snippet) > 80:
+        snippet = snippet[:77] + '...'
+    return snippet
+
+
+def _skip_string(text, i):
+    """i 指向引号，返回字符串结束后的下标（处理转义）。"""
+    quote = text[i]
+    i += 1
+    while i < len(text):
+        c = text[i]
+        if c == '\\' and i + 1 < len(text):
+            i += 2
+            continue
+        if c == quote:
+            return i + 1
+        i += 1
+    return i
+
+
+def _call_argument(text, open_paren):
+    """open_paren 指向 '('，返回 (arg, end)；end 为匹配 ')' 之后的下标。"""
+    depth = 0
+    i = open_paren
+    while i < len(text):
+        c = text[i]
+        if c in ("'", '"', '`'):
+            i = _skip_string(text, i)
+            continue
+        if c == '/' and i + 1 < len(text) and text[i + 1] == '/':
+            nl = text.find('\n', i + 2)
+            i = len(text) if nl < 0 else nl
+            continue
+        if c == '/' and i + 1 < len(text) and text[i + 1] == '*':
+            close = text.find('*/', i + 2)
+            i = len(text) if close < 0 else close + 2
+            continue
+        if c == '(':
+            depth += 1
+        elif c == ')':
+            depth -= 1
+            if depth == 0:
+                return text[open_paren + 1:i], i + 1
+        i += 1
+    return text[open_paren + 1:], len(text)
+
+
+def _is_non_literal_argument(arg):
+    """参数里是否出现字符串外的 '+' 或模板表达式（${...}）。
+
+    普通动态 key（如 this.label / L10N_KEY_X / fn()）不算：它们本来就不需要静态清单，
+    也不会被静态扫描计入，属于既有合法写法。
+    """
+    i = 0
+    while i < len(arg):
+        c = arg[i]
+        if c in ("'", '"'):
+            i = _skip_string(arg, i)
+            continue
+        if c == '`':
+            end = _skip_string(arg, i)
+            # 模板内部找未转义的 ${...} 插值
+            k = i + 1
+            while k < end - 1:
+                if arg[k] == '\\' and k + 1 < end - 1:
+                    k += 2
+                    continue
+                if arg[k] == '$' and k + 1 < end - 1 and arg[k + 1] == '{':
+                    return True
+                k += 1
+            i = end
+            continue
+        if c == '/' and i + 1 < len(arg) and arg[i + 1] == '/':
+            nl = arg.find('\n', i + 2)
+            i = len(arg) if nl < 0 else nl
+            continue
+        if c == '/' and i + 1 < len(arg) and arg[i + 1] == '*':
+            close = arg.find('*/', i + 2)
+            i = len(arg) if close < 0 else close + 2
+            continue
+        if c == '+':
+            return True
+        i += 1
+    return False
+
+
 def scan_text(text, rel_path='<text>'):
-    """扫描一段 ArkTS 源码里的 L10n.translate(...) 调用，返回 (keys, warnings)。"""
+    """扫描一段 ArkTS 源码里的 L10n.translate(...) 调用，返回 (keys, warnings)。
+
+    - 静态字符串字面量：计入 keys；
+    - 含 `${...}` 的模板表达式：跳过并 WARN（退出码仍 0）；
+    - 参数里含字符串外 `+` 的拼接式调用：WARN 并跳过，绝不静默漏检。
+
+    WARN 不是失败：用于提醒下一批接线不要重新引入拼接式 translate。
+    """
     keys = []
     warnings = []
-    for m in TRANSLATE_PATTERN.finditer(text):
-        if m.group(1) is not None:
-            raw = m.group(1)
-        elif m.group(2) is not None:
-            raw = m.group(2)
-        else:
-            raw = m.group(3)
-            if _has_template_substitution(raw):
-                line = text.count('\n', 0, m.start()) + 1
-                snippet = m.group(0).replace('\n', ' ')
-                if len(snippet) > 80:
-                    snippet = snippet[:77] + '...'
-                warnings.append(
-                    'WARN: skipped non-static L10n.translate template at %s:%d (%s); '
-                    'use a static string literal so it can be checked'
-                    % (rel_path, line, snippet)
-                )
-                continue
-        keys.append(_unescape(raw))
+    for m in TRANSLATE_CALL_PATTERN.finditer(text):
+        static = TRANSLATE_PATTERN.match(text, m.start())
+        if static is not None:
+            if static.group(1) is not None:
+                raw = static.group(1)
+            elif static.group(2) is not None:
+                raw = static.group(2)
+            else:
+                raw = static.group(3)
+                if _has_template_substitution(raw):
+                    line = text.count('\n', 0, static.start()) + 1
+                    warnings.append(
+                        'WARN: skipped non-static L10n.translate template; '
+                        'non-literal translate argument at %s:%d (%s); '
+                        'use a static string literal so it can be checked'
+                        % (rel_path, line, _snippet(text, static.start(), static.end()))
+                    )
+                    continue
+            keys.append(_unescape(raw))
+            continue
+        arg, end = _call_argument(text, m.end() - 1)
+        if _is_non_literal_argument(arg):
+            line = text.count('\n', 0, m.start()) + 1
+            warnings.append(
+                'WARN: non-literal translate argument at %s:%d (%s); '
+                'use a static string literal so it can be checked'
+                % (rel_path, line, _snippet(text, m.start(), end))
+            )
     return keys, warnings
 
 

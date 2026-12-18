@@ -79,6 +79,11 @@ python tools/check-l10n.py   # 等价于 python tools/gen-l10n-used-keys.py --ch
 `WARN: skipped N non-static templates ...`），退出码仍为 0（跳过不算失败）。该汇总会原样出现在
 `build_hap.ps1` 的构建输出（Step 1/2）里。
 
+**拼接式 translate 会 WARN**：`L10n.translate(前缀 + 拼接文案)` 这类参数含字符串外 `+` 或模板表达式
+（`${...}`）的调用不是静态字面量，无法进入 used-keys；生成器 / `--check` 会对每处打印一行
+`WARN: non-literal translate argument at file:line (...)`，**退出码仍为 0**（WARN 不是失败）。
+它只是提醒下一批接线改用静态字面量或 `TextTemplate.fill(L10n.translate('整句 {0}'), [...])`。
+
 **护栏的真实边界（务必读完）**：
 
 1. `entry/src/test/L10nUsedKeys.ets` 既是单测的断言输入，又是生成物。`L10n.test.ets` 只校验这个生成清单里的 key
@@ -385,6 +390,7 @@ Stack({ alignContent: Alignment.Bottom }) {
 - [`docs/功能清单-已实现.md`](docs/功能清单-已实现.md)
 - [`docs/功能清单-待实现.md`](docs/功能清单-待实现.md)
 - [`docs/Stash-接口参考.md`](docs/Stash-接口参考.md)
+- [`docs/l10n-hardcoded-cn.md`](docs/l10n-hardcoded-cn.md) — 硬编码中文清单，由 `python tools/gen-hardcoded-cn-report.py` 自动生成（每轮重跑即可刷新，勿手改）
 
 ---
 

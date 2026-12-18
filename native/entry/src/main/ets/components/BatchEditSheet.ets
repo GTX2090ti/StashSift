@@ -74,7 +74,7 @@ export struct BatchEditSheet {
       Scroll() {
         Column() {
           if (this.allowFavorite) {
-            Text('收藏')
+            Text(L10n.translate('收藏'))
               .fontSize(12)
               .fontColor(this.theme.textSecondary)
               .width('100%')
@@ -94,7 +94,7 @@ export struct BatchEditSheet {
           }
 
           if (this.allowRating) {
-          Text('评分')
+          Text(L10n.translate('评分'))
             .fontSize(12)
             .fontColor(this.theme.textSecondary)
             .width('100%')
@@ -126,7 +126,7 @@ export struct BatchEditSheet {
           }
 
           if (this.allowOrganized) {
-            Text('整理状态')
+            Text(L10n.translate('整理状态'))
               .fontSize(12)
               .fontColor(this.theme.textSecondary)
               .width('100%')
@@ -135,10 +135,10 @@ export struct BatchEditSheet {
               this.choiceChip(L10n.translate('不改动'), this.organized === -1, () => {
                 this.organized = -1
               })
-              this.choiceChip('标记已整理', this.organized === 1, () => {
+              this.choiceChip(L10n.translate('标记已整理'), this.organized === 1, () => {
                 this.organized = 1
               })
-              this.choiceChip('标记未整理', this.organized === 0, () => {
+              this.choiceChip(L10n.translate('标记未整理'), this.organized === 0, () => {
                 this.organized = 0
               })
             }
@@ -153,11 +153,11 @@ export struct BatchEditSheet {
 
       Row() {
         Text(this.favorite === -1 && this.rating100 === -1 && this.organized === -1
-          ? '未选择改动' : '将应用到选中项')
+          ? L10n.translate('未选择改动') : L10n.translate('将应用到选中项'))
           .fontSize(12)
           .fontColor(this.theme.textSecondary)
           .layoutWeight(1)
-        Button('取消')
+        Button(L10n.translate('取消'))
           .height(34)
           .fontSize(13)
           .backgroundColor(this.theme.chipBg)

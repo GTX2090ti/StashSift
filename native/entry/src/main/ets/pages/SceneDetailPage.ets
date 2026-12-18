@@ -3085,7 +3085,7 @@ struct SceneDetailPage {
             Column() {
               this.sectionTitle(this.scene.files.length > 1
                 ? ('文件（' + this.scene.files.length.toString() + ' 个）')
-                : '文件')
+                : L10n.translate('文件'))
               if (this.scene.files.length > 1) {
                 Text('该条目合并了多个文件')
                   .fontSize(11)

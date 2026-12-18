@@ -86,6 +86,7 @@ class TranslateScannerTest(unittest.TestCase):
         self.assertEqual(len(warnings), 1)
         self.assertIn('sample.ets:2', warnings[0])
         self.assertIn('skipped non-static', warnings[0])
+        self.assertIn('non-literal translate argument', warnings[0])
 
     def test_escaped_quotes_are_unescaped(self):
         text = r"""L10n.translate('it\'s')
@@ -238,6 +239,68 @@ class SkipSummaryTest(unittest.TestCase):
             rc, out, err = _run_gen(root, ['--check'])
             self.assertEqual(rc, 0, out + err)
             self.assertIn('skipped 0 non-static templates', out)
+        finally:
+            import shutil
+            shutil.rmtree(root, ignore_errors=True)
+
+
+class NonLiteralTranslateTest(unittest.TestCase):
+    """拼接式 / 模板表达式参数必须出 WARN，且绝不能计入 used-keys。"""
+
+    def test_concat_argument_warns_and_is_not_a_key(self):
+        text = "const x = L10n.translate('前缀' + name)\n"
+        keys, warnings = gen.scan_text(text, 'sample.ets')
+        self.assertEqual(keys, [])
+        self.assertEqual(len(warnings), 1)
+        self.assertIn('non-literal translate argument', warnings[0])
+        self.assertIn('sample.ets:1', warnings[0])
+
+    def test_concat_of_two_literals_warns_and_is_not_a_key(self):
+        text = "L10n.translate('前缀' + '后缀')\n"
+        keys, warnings = gen.scan_text(text, 'sample.ets')
+        self.assertEqual(keys, [])
+        self.assertEqual(len(warnings), 1)
+        self.assertIn('non-literal translate argument at sample.ets:1', warnings[0])
+
+    def test_template_expression_plus_concat_warns(self):
+        text = "const n = 1\nL10n.translate(`Hello ${n}` + '!')\n"
+        keys, warnings = gen.scan_text(text, 'sample.ets')
+        self.assertEqual(keys, [])
+        self.assertEqual(len(warnings), 1)
+        self.assertIn('non-literal translate argument at sample.ets:2', warnings[0])
+
+    def test_dynamic_identifier_argument_is_not_warned(self):
+        # 变量 / 常量 / 属性访问是既有的合法动态 key 写法，不应对它们刷 WARN。
+        text = "\n".join([
+            "L10n.translate(L10N_KEY_X)",
+            "L10n.translate(def.label)",
+            "L10n.translate(this.titles[index])",
+        ]) + "\n"
+        keys, warnings = gen.scan_text(text, 'sample.ets')
+        self.assertEqual(keys, [])
+        self.assertEqual(warnings, [])
+
+    def test_check_exit_zero_and_key_excluded_for_concat(self):
+        root = _make_project({
+            'entry/src/main/ets/pages/Sample.ets': (
+                "export const A = L10n.translate('静态文案')\n"
+                "export const B = L10n.translate('前缀' + '后缀')\n"
+            ),
+        })
+        try:
+            rc, out, err = _run_gen(root)
+            self.assertEqual(rc, 0, out + err)
+            with open(os.path.join(root, 'entry', 'src', 'test', 'L10nUsedKeys.ets'),
+                      encoding='utf-8') as f:
+                generated = f.read()
+            self.assertIn("'静态文案'", generated)
+            self.assertNotIn('前缀', generated)
+            self.assertIn('non-literal translate argument at entry/src/main/ets/pages/Sample.ets:2', err)
+
+            # --check 也应是 WARN 而非失败（退出码 0），且生成物不含拼接文案 key
+            rc, out, err = _run_gen(root, ['--check'])
+            self.assertEqual(rc, 0, out + err)
+            self.assertIn('non-literal translate argument', err)
         finally:
             import shutil
             shutil.rmtree(root, ignore_errors=True)

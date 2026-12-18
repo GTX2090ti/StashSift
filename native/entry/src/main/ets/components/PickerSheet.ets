@@ -73,7 +73,7 @@ export struct PickerSheet {
           .fontSize(14)
           .fontColor([this.theme.textSecondary])
           .margin({ right: 6 })
-        TextInput({ text: this.query, placeholder: '搜索' })
+        TextInput({ text: this.query, placeholder: L10n.translate('搜索') })
           .layoutWeight(1)
           .fontSize(13)
           .height(30)
@@ -93,7 +93,7 @@ export struct PickerSheet {
 
       if (this.items.length === 0) {
         Column() {
-          Text('没有可选项').fontSize(13).fontColor(this.theme.textSecondary)
+          Text(L10n.translate('没有可选项')).fontSize(13).fontColor(this.theme.textSecondary)
         }
         .layoutWeight(1)
         .width('100%')
@@ -109,7 +109,7 @@ export struct PickerSheet {
               }) {
                 Row() {
                   Column() {
-                    Text(it.name.length === 0 ? '（无名）' : it.name)
+                    Text(it.name.length === 0 ? L10n.translate('（无名）') : it.name)
                       .fontSize(13)
                       .fontColor(this.theme.textPrimary)
                       .maxLines(2)

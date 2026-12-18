@@ -241,5 +241,42 @@ export default function l10nTest() {
       expect(jaBatch.split('（').length - 1).assertEqual(1);
       expect(jaBatch.split('）').length - 1).assertEqual(1);
     });
+
+    it('round72_sort_labels_are_translated_in_both_tables', 0, () => {
+      // 排序标签（SortOption.label）在 EN / JA 两表里都必须有条目
+      const labels: string[] = [
+        '名称', '添加时间', '短片数', '评分', '日期', '收藏时间', '最新', '标题', '时长'
+      ];
+      for (let i = 0; i < labels.length; i++) {
+        expect(EN[labels[i]] === undefined).assertFalse();
+        expect(JA[labels[i]] === undefined).assertFalse();
+      }
+      expect(EN['名称']).assertEqual('Name');
+      expect(JA['收藏时间']).assertEqual('お気に入り日時');
+    });
+
+    it('round72_scan_and_batch_prompts_pair_punctuation', 0, () => {
+      // 本轮新增的批量编辑 / 选择面板 / 扫描提示：两表齐全，英文不得混入全角标点
+      const keys: string[] = [
+        '标记已整理', '标记未整理', '未选择改动', '将应用到选中项',
+        '没有可选项', '（无名）', '提交失败', '已提交，可在任务队列查看进度',
+        '已提交，结果见任务队列', '全量重扫已提交', '增量扫描已提交', '预演清理已提交', '清理已提交'
+      ];
+      for (let i = 0; i < keys.length; i++) {
+        expect(EN[keys[i]] === undefined).assertFalse();
+        expect(JA[keys[i]] === undefined).assertFalse();
+      }
+      const enSel: string = TextTemplate.fill(EN['选择性扫描 {0} 个目录 已提交'], ['3']);
+      expect(enSel).assertEqual('Selective scan of 3 folders submitted');
+      expect(hasFullWidthPunct(enSel)).assertFalse();
+      const jaSel: string = TextTemplate.fill(JA['选择性扫描 {0} 个目录 已提交'], ['3']);
+      expect(jaSel).assertEqual('選択スキャン 3 個のフォルダを送信しました');
+      expect(hasAsciiPunct(jaSel)).assertFalse();
+      expect(hasFullWidthPunct(EN['已提交，可在任务队列查看进度'])).assertFalse();
+      expect(EN['已提交，可在任务队列查看进度'].split(';').length - 1).assertEqual(1);
+      expect(hasFullWidthPunct(EN['（无名）'])).assertFalse();
+      expect(EN['（无名）'].split('(').length - 1).assertEqual(1);
+      expect(EN['（无名）'].split(')').length - 1).assertEqual(1);
+    });
   });
 }

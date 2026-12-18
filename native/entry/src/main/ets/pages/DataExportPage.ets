@@ -155,7 +155,7 @@ struct DataExportPage {
               .width('100%')
               Row() {
                 Column() {
-                  Text('包含关联对象')
+                  Text(L10n.translate('包含关联对象'))
                     .fontSize(14)
                     .fontColor(this.theme.textPrimary)
                   Text('例如演员关联的标签、工作室等')
