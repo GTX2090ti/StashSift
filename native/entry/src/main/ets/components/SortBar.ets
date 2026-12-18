@@ -69,7 +69,7 @@ export struct SortBar {
         },
         haptic: true
       }) {
-        Text(this.currentDir() === 'DESC' ? '↓ 降序' : '↑ 升序')
+        Text(this.currentDir() === 'DESC' ? L10n.translate('↓ 降序') : L10n.translate('↑ 升序'))
           .fontSize(12)
           .fontColor(this.theme.brandColor)
           .padding({ left: GAP_M, right: GAP_M, top: 7, bottom: 7 })

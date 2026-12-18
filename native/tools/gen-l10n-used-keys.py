@@ -7,6 +7,9 @@
 
 扫描两部分：
 1. src/main 下所有 L10n.translate(...) 的静态字符串字面量：
+   - 扫描前用状态机剥离 `//` / `/* ... */` 注释，并把字符串字面量内容掩掉，
+     因此注释里的 `L10n.translate` 与字符串字面量里包含的 `L10n.translate` 文本
+     都不会被当成 key（真实代码里的 translate 调用不受影响）；
    - 单引号 / 双引号均可，允许调用内空白与跨行调用；
    - 反引号模板字符串：不含 ${...} 的静态模板按字面量扫描；含插值的动态模板
      无法静态解析，会打印一条 WARN 到 stderr 并跳过（不静默漏掉）。
@@ -42,15 +45,15 @@ OUT = os.path.join(ROOT, 'entry', 'src', 'test', 'L10nUsedKeys.ets')
 # 约定：只有以该前缀命名的 export const 字符串才是 L10n 文案常量。
 L10N_KEY_PREFIX = 'L10N_KEY_'
 
-# 调用名允许点号两侧有空白；参数允许任意空白（\s 含换行）；参数为单引号、双引号或反引号字面量
-TRANSLATE_PATTERN = re.compile(
-    r"L10n\s*\.\s*translate\s*\(\s*"
+# 静态 translate 参数：去掉前导/尾随空白后恰好是一个字符串字面量
+STATIC_TRANSLATE_ARG_PATTERN = re.compile(
+    r"^\s*"
     r"(?:"
     r"'((?:[^'\\]|\\.)*)'"
     r'|"((?:[^"\\]|\\.)*)"'
     r"|`((?:[^`\\]|\\.)*)`"
     r")"
-    r"\s*\)",
+    r"\s*\Z",
     re.S,
 )
 
@@ -134,31 +137,78 @@ def _skip_string(text, i):
     return i
 
 
-def _call_argument(text, open_paren):
-    """open_paren 指向 '('，返回 (arg, end)；end 为匹配 ')' 之后的下标。"""
+def _mask_source(text):
+    """状态机剥离注释与字符串字面量，返回 (no_comments, code, string_spans)。
+
+    - no_comments：注释替换成空格（保留换行），字符串字面量原样保留（给 const 扫描用）；
+    - code：注释与字符串字面量（含引号）都替换成空格（保留换行），只留可执行代码，
+      给 translate 调用定位用，避免把注释 / 字符串里的文本当成真实调用；
+    - 三者下标与原文严格对齐（按字符位置替换，不改变长度 / 换行）。
+    """
+    n = len(text)
+    no_comments = list(text)
+    code = list(text)
+    spans = []
+    i = 0
+    while i < n:
+        c = text[i]
+        if c == '/' and i + 1 < n and text[i + 1] == '/':
+            j = text.find('\n', i + 2)
+            if j < 0:
+                j = n
+            for k in range(i, j):
+                no_comments[k] = ' '
+                code[k] = ' '
+            i = j
+            continue
+        if c == '/' and i + 1 < n and text[i + 1] == '*':
+            close = text.find('*/', i + 2)
+            j = n if close < 0 else close + 2
+            for k in range(i, j):
+                if text[k] != '\n':
+                    no_comments[k] = ' '
+                    code[k] = ' '
+            i = j
+            continue
+        if c in ("'", '"', '`'):
+            quote = c
+            start = i
+            i += 1
+            while i < n:
+                ch = text[i]
+                if ch == '\\' and i + 1 < n:
+                    i += 2
+                    continue
+                if ch == quote:
+                    i += 1
+                    break
+                if ch == '\n' and quote != '`':
+                    # 未闭合的单/双引号串：到行尾为止，避免吞掉后续代码
+                    break
+                i += 1
+            spans.append((start, i))
+            for k in range(start, i):
+                if text[k] != '\n':
+                    code[k] = ' '
+            continue
+        i += 1
+    return ''.join(no_comments), ''.join(code), spans
+
+
+def _call_span(code, open_paren):
+    """在已掩掉字符串/注释的 code 上匹配括号，返回 (arg_start, arg_end, call_end)。"""
     depth = 0
     i = open_paren
-    while i < len(text):
-        c = text[i]
-        if c in ("'", '"', '`'):
-            i = _skip_string(text, i)
-            continue
-        if c == '/' and i + 1 < len(text) and text[i + 1] == '/':
-            nl = text.find('\n', i + 2)
-            i = len(text) if nl < 0 else nl
-            continue
-        if c == '/' and i + 1 < len(text) and text[i + 1] == '*':
-            close = text.find('*/', i + 2)
-            i = len(text) if close < 0 else close + 2
-            continue
+    while i < len(code):
+        c = code[i]
         if c == '(':
             depth += 1
         elif c == ')':
             depth -= 1
             if depth == 0:
-                return text[open_paren + 1:i], i + 1
+                return open_paren + 1, i, i + 1
         i += 1
-    return text[open_paren + 1:], len(text)
+    return open_paren + 1, len(code), len(code)
 
 
 def _is_non_literal_argument(arg):
@@ -209,10 +259,13 @@ def scan_text(text, rel_path='<text>'):
 
     WARN 不是失败：用于提醒下一批接线不要重新引入拼接式 translate。
     """
+    _no_comments, code, _spans = _mask_source(text)
     keys = []
     warnings = []
-    for m in TRANSLATE_CALL_PATTERN.finditer(text):
-        static = TRANSLATE_PATTERN.match(text, m.start())
+    for m in TRANSLATE_CALL_PATTERN.finditer(code):
+        arg_start, arg_end, call_end = _call_span(code, m.end() - 1)
+        arg = text[arg_start:arg_end]
+        static = STATIC_TRANSLATE_ARG_PATTERN.match(arg)
         if static is not None:
             if static.group(1) is not None:
                 raw = static.group(1)
@@ -221,23 +274,22 @@ def scan_text(text, rel_path='<text>'):
             else:
                 raw = static.group(3)
                 if _has_template_substitution(raw):
-                    line = text.count('\n', 0, static.start()) + 1
+                    line = text.count('\n', 0, m.start()) + 1
                     warnings.append(
                         'WARN: skipped non-static L10n.translate template; '
                         'non-literal translate argument at %s:%d (%s); '
                         'use a static string literal so it can be checked'
-                        % (rel_path, line, _snippet(text, static.start(), static.end()))
+                        % (rel_path, line, _snippet(text, m.start(), call_end))
                     )
                     continue
             keys.append(_unescape(raw))
             continue
-        arg, end = _call_argument(text, m.end() - 1)
         if _is_non_literal_argument(arg):
             line = text.count('\n', 0, m.start()) + 1
             warnings.append(
                 'WARN: non-literal translate argument at %s:%d (%s); '
                 'use a static string literal so it can be checked'
-                % (rel_path, line, _snippet(text, m.start(), end))
+                % (rel_path, line, _snippet(text, m.start(), call_end))
             )
     return keys, warnings
 
@@ -247,9 +299,13 @@ def scan_const_text(text):
 
     判定约定：只收集名字以 L10N_KEY_ 开头的声明（不限文件）；其余 export const
     字符串（颜色、缓存键、业务配置等）不是界面文案，不计入 used-keys。
+    注释里的声明与字符串字面量里的伪声明不计入。
     """
     consts = []
-    for m in CONST_PATTERN.finditer(text):
+    no_comments, _code, spans = _mask_source(text)
+    for m in CONST_PATTERN.finditer(no_comments):
+        if any(start <= m.start() < end for start, end in spans):
+            continue
         name = m.group(1)
         if not name.startswith(L10N_KEY_PREFIX):
             continue

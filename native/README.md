@@ -43,7 +43,8 @@
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\build_hap.ps1
 ```
 
-脚本会先跑 `python tools/check-l10n.py`，**校验失败立即中止、不进入构建**；通过后再设置与下方等价的环境变量
+脚本会先跑两道护栏：`python tools/check-l10n.py` 与 `python tools/gen-hardcoded-cn-report.py --check`，
+**任一校验失败立即中止、不进入构建**；通过后再设置与下方等价的环境变量
 （`NODE_PATH` / `HVIGOR_USER_HOME` / `JAVA_HOME` / `HOS_SDK_HOME` / `DEVECO_SDK_HOME`，其中 `NODE_PATH`
 自动取 `.hvigor\project_caches\<hash>\workspace\node_modules` 里含 `@ohos/hvigor-ohos-plugin` 的那份）
 并执行 `hvigor assembleHap`。
@@ -66,6 +67,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\build_hap.ps1 `
 
 ```powershell
 python tools/check-l10n.py   # 等价于 python tools/gen-l10n-used-keys.py --check
+python tools/gen-hardcoded-cn-report.py --check   # 校验 docs/l10n-hardcoded-cn.md 台账是否最新
 ```
 
 护栏扫描 `entry/src/main/ets/**/*.ets` 的两部分：
@@ -390,7 +392,7 @@ Stack({ alignContent: Alignment.Bottom }) {
 - [`docs/功能清单-已实现.md`](docs/功能清单-已实现.md)
 - [`docs/功能清单-待实现.md`](docs/功能清单-待实现.md)
 - [`docs/Stash-接口参考.md`](docs/Stash-接口参考.md)
-- [`docs/l10n-hardcoded-cn.md`](docs/l10n-hardcoded-cn.md) — 硬编码中文清单，由 `python tools/gen-hardcoded-cn-report.py` 自动生成（每轮重跑即可刷新，勿手改）
+- [`docs/l10n-hardcoded-cn.md`](docs/l10n-hardcoded-cn.md) — 硬编码中文 / 全角标点清单（含 CJK 或 U+FF00–U+FFEF / U+3000 的字面量，按独立字面量与 `+` 拼接行分列），由 `python tools/gen-hardcoded-cn-report.py` 自动生成（每轮重跑即可刷新，勿手改）
 
 ---
 

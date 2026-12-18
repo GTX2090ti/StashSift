@@ -1,5 +1,6 @@
 # StashSift native build entry (README section 2.2).
-# Step 1: run the L10n generated-artifact guard and abort before hvigor on failure.
+# Step 1: run the L10n generated-artifact guard and the hardcoded-CN ledger guard,
+#         and abort before hvigor on failure.
 # Step 2: configure the same environment as README and run hvigor assembleHap.
 #
 # Every tool path is overridable; defaults match the author's workstation.
@@ -72,6 +73,14 @@ if ($LASTEXITCODE -ne 0) {
     exit $LASTEXITCODE
 }
 Write-Host '[build_hap] L10n guard passed.'
+
+Write-Host "[build_hap] Step 1/2: hardcoded-CN ledger guard (python tools/gen-hardcoded-cn-report.py --check, Python=$Python)"
+& $Python (Join-Path $PSScriptRoot 'gen-hardcoded-cn-report.py') --check
+if ($LASTEXITCODE -ne 0) {
+    Write-Host "[build_hap] Hardcoded-CN ledger guard failed (exit $LASTEXITCODE); aborting before hvigor build."
+    exit $LASTEXITCODE
+}
+Write-Host '[build_hap] Hardcoded-CN ledger guard passed.'
 
 function Test-NodeModulesPath([string]$Path) {
     if ([string]::IsNullOrEmpty($Path)) {

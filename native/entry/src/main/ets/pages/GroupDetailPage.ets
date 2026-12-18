@@ -17,6 +17,7 @@ import { GlassStyle, GlassTheme, GlassBackdrop, currentGlassTheme, currentBackdr
 import { bumpScenes } from '../common/DataVersion'
 import { layoutFor, RADIUS_CARD, RADIUS_CHIP, PAD_PAGE, GAP_M, GAP_S, GAP_XS } from '../common/Responsive'
 import { L10n } from '../settings/L10n'
+import { TextTemplate } from '../common/TextTemplate'
 import { PickItem, loadOptions as loadOptionList } from '../common/OptionCache'
 import { Pressable } from '../components/Pressable'
 
@@ -235,7 +236,11 @@ struct GroupDetailPage {
 
   private ratingText(): string {
     const r: number = this.group.rating100 === undefined || this.group.rating100 === null ? 0 : this.group.rating100
-    return r <= 0 ? '未评分' : (r / 20).toFixed(1) + ' 星（' + r.toString() + '/100）'
+    if (r <= 0) {
+      return L10n.translate('未评分')
+    }
+    return TextTemplate.fill(L10n.translate('{0} 星（{1}/100）'),
+      [(r / 20).toFixed(1), r.toString()])
   }
 
   /** 秒 → h:mm:ss / m:ss */

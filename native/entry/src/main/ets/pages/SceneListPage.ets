@@ -1298,7 +1298,7 @@ private sortMenu(): MenuElement[] {
               haptic: true
             }) {
               Row() {
-                Text(this.sortDir === 'DESC' ? '↓ 降序' : '↑ 升序')
+                Text(this.sortDir === 'DESC' ? L10n.translate('↓ 降序') : L10n.translate('↑ 升序'))
                   .fontSize(12)
                   .fontColor(this.theme.brandColor)
               }

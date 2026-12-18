@@ -43,7 +43,6 @@ struct FavoritesPage {
   @State studios: StudioDto[] = []
   @State studioLoading: boolean = false
   private studioLoaded: boolean = false
-  @State sortLabel: string = '收藏时间'
   @State sortIndex: number = 0
   private sortField: string = 'favorite_at'
   @State sortDir: string = 'DESC'
@@ -545,17 +544,15 @@ struct FavoritesPage {
     if (this.sortDir.length === 0) {
       this.sortDir = so.dir
     }
-    this.sortLabel = so.label
     this.page = 1
     this.hasMore = true
     this.refreshReason = 'sort'
     this.refreshCurrent(true)
   }
 
-  private setSort(field: string, dir: string, label: string): void {
+  private setSort(field: string, dir: string): void {
     this.sortField = field
     this.sortDir = dir
-    this.sortLabel = label
     this.page = 1
     this.hasMore = true
     this.refreshReason = 'sort'
@@ -941,19 +938,19 @@ struct FavoritesPage {
   sortMenu() {
     Menu() {
       MenuItem({ content: '最新添加' }).onClick(() => {
-        this.setSort('date', 'DESC', '最新')
+        this.setSort('date', 'DESC')
       })
       MenuItem({ content: '最早添加' }).onClick(() => {
-        this.setSort('date', 'ASC', '最早')
+        this.setSort('date', 'ASC')
       })
       MenuItem({ content: '评分最高' }).onClick(() => {
-        this.setSort('rating', 'DESC', '评分')
+        this.setSort('rating', 'DESC')
       })
       MenuItem({ content: '标题' }).onClick(() => {
-        this.setSort('title', 'ASC', '标题')
+        this.setSort('title', 'ASC')
       })
       MenuItem({ content: '时长' }).onClick(() => {
-        this.setSort('duration', 'DESC', '时长')
+        this.setSort('duration', 'DESC')
       })
     }
   }

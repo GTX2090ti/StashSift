@@ -306,5 +306,54 @@ class NonLiteralTranslateTest(unittest.TestCase):
             shutil.rmtree(root, ignore_errors=True)
 
 
+class CommentAndStringMaskTest(unittest.TestCase):
+    """注释与字符串字面量里的 L10n.translate 不能被收成 key；真实调用不能被误剥。"""
+
+    def test_translate_in_line_and_block_comments_not_collected(self):
+        text = (
+            "// L10n.translate('行注释伪key')\n"
+            "/* L10n.translate('块注释伪key') */\n"
+            "/*\n * L10n.translate('多行块注释伪key')\n */\n"
+            "const x = L10n.translate('真实key')\n"
+        )
+        keys, warnings = gen.scan_text(text)
+        self.assertEqual(keys, ['真实key'])
+        self.assertEqual(warnings, [])
+
+    def test_translate_inside_string_literal_not_collected(self):
+        text = (
+            "const a = \"L10n.translate('双引号串内伪key')\"\n"
+            "const b = 'L10n.translate(\"单引号串内伪key\")'\n"
+            "const c = `L10n.translate('模板串内伪key')`\n"
+            "const x = L10n.translate('真实key')\n"
+        )
+        keys, warnings = gen.scan_text(text)
+        self.assertEqual(keys, ['真实key'])
+        self.assertEqual(warnings, [])
+
+    def test_real_code_translate_is_not_stripped_by_mask(self):
+        # 正向用例：注释/字符串掩码不能误伤真实代码里的 translate 调用
+        text = (
+            "// 注释\n"
+            "const label = L10n.translate('正向真实文案')\n"
+            "const other = L10n.translate(\"双引号正向\")\n"
+        )
+        keys, warnings = gen.scan_text(text)
+        self.assertEqual(keys, ['正向真实文案', '双引号正向'])
+        self.assertEqual(warnings, [])
+
+    def test_const_in_comment_or_string_not_collected(self):
+        text = (
+            "// export const L10N_KEY_FAKE_LINE = '行注释伪常量'\n"
+            "/* export const L10N_KEY_FAKE_BLOCK = '块注释伪常量' */\n"
+            "const s = `\n"
+            "export const L10N_KEY_FAKE_STRING = '字符串内伪常量'\n"
+            "`\n"
+            "export const L10N_KEY_REAL = '真实常量'\n"
+        )
+        consts = gen.scan_const_text(text)
+        self.assertEqual(consts, [('L10N_KEY_REAL', '真实常量')])
+
+
 if __name__ == '__main__':
     unittest.main()

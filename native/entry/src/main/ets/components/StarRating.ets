@@ -5,6 +5,8 @@
  * 点当前星再点一次可清零。
  */
 import { RADIUS_CHIP } from '../common/Responsive'
+import { TextTemplate } from '../common/TextTemplate'
+import { L10n } from '../settings/L10n'
 import { Pressable } from './Pressable'
 
 @Component
@@ -39,7 +41,9 @@ export struct StarRating {
       }, (i: number) => i.toString())
 
       if (this.showValue) {
-        Text(this.value === 0 ? '未评分' : (this.value / 20).toFixed(1) + ' 星')
+        Text(this.value === 0
+          ? L10n.translate('未评分')
+          : TextTemplate.fill(L10n.translate('{0} 星'), [(this.value / 20).toFixed(1)]))
           .fontSize(11)
           .fontColor('#99333333')
           .margin({ left: 2 })

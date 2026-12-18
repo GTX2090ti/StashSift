@@ -18,6 +18,17 @@ function hasAsciiPunct(s: string): boolean {
   return s.indexOf(':') >= 0 || s.indexOf('(') >= 0 || s.indexOf(')') >= 0;
 }
 
+/** 是否含 CJK 统一表意文字或全角标点（U+FF00–U+FFEF） */
+function hasCjkOrFullWidth(s: string): boolean {
+  for (let i = 0; i < s.length; i++) {
+    const c: number = s.charCodeAt(i);
+    if ((c >= 0x4e00 && c <= 0x9fff) || (c >= 0xff00 && c <= 0xffef)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 export default function l10nTest() {
   describe('L10n', () => {
     it('en_and_ja_tables_have_identical_key_sets', 0, () => {
@@ -277,6 +288,35 @@ export default function l10nTest() {
       expect(hasFullWidthPunct(EN['（无名）'])).assertFalse();
       expect(EN['（无名）'].split('(').length - 1).assertEqual(1);
       expect(EN['（无名）'].split(')').length - 1).assertEqual(1);
+    });
+
+    it('round73_sort_direction_and_rating_labels_are_localized', 0, () => {
+      const keys: string[] = [
+        '↓ 降序', '↑ 升序', '未评分', '{0} 星', '{0} 星（{1}/100）'
+      ];
+      for (let i = 0; i < keys.length; i++) {
+        expect(EN[keys[i]] === undefined).assertFalse();
+        expect(JA[keys[i]] === undefined).assertFalse();
+        expect(hasCjkOrFullWidth(EN[keys[i]])).assertFalse();
+      }
+      expect(EN['↓ 降序']).assertEqual('↓ Descending');
+      expect(EN['↑ 升序']).assertEqual('↑ Ascending');
+      expect(EN['未评分']).assertEqual('Not rated');
+      expect(JA['↓ 降序']).assertEqual('↓ 降順');
+      expect(JA['未评分']).assertEqual('未評価');
+      const enStar: string = TextTemplate.fill(EN['{0} 星'], ['4.5']);
+      expect(enStar).assertEqual('4.5 stars');
+      expect(hasCjkOrFullWidth(enStar)).assertFalse();
+      const enRating: string = TextTemplate.fill(EN['{0} 星（{1}/100）'], ['4.5', '90']);
+      expect(enRating).assertEqual('4.5 stars (90/100)');
+      expect(hasFullWidthPunct(enRating)).assertFalse();
+      expect(enRating.split('(').length - 1).assertEqual(1);
+      expect(enRating.split(')').length - 1).assertEqual(1);
+      const jaRating: string = TextTemplate.fill(JA['{0} 星（{1}/100）'], ['4.5', '90']);
+      expect(jaRating).assertEqual('4.5 スター（90/100）');
+      expect(hasAsciiPunct(jaRating)).assertFalse();
+      expect(jaRating.split('（').length - 1).assertEqual(1);
+      expect(jaRating.split('）').length - 1).assertEqual(1);
     });
   });
 }

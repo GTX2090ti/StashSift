@@ -262,6 +262,11 @@ export const EN: Record<string, string> = {
   '收藏时间': 'Date Favorited',
   '最新': 'Latest',
   '标题': 'Title',
+  '↓ 降序': '↓ Descending',
+  '↑ 升序': '↑ Ascending',
+  '未评分': 'Not rated',
+  '{0} 星': '{0} stars',
+  '{0} 星（{1}/100）': '{0} stars ({1}/100)',
 }
 
 export const JA: Record<string, string> = {
@@ -520,4 +525,9 @@ export const JA: Record<string, string> = {
   '收藏时间': 'お気に入り日時',
   '最新': '最新',
   '标题': 'タイトル',
+  '↓ 降序': '↓ 降順',
+  '↑ 升序': '↑ 昇順',
+  '未评分': '未評価',
+  '{0} 星': '{0} スター',
+  '{0} 星（{1}/100）': '{0} スター（{1}/100）',
 }
