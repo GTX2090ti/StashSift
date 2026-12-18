@@ -162,7 +162,7 @@ struct ScanPage {
       hilog.info(0x0000, 'StashSift-Scan', 'selective scan dirs=%{public}d', paths.length)
       const ok: boolean = await api.scanLibrary(false, paths)
       this.lastAction = ok ? ('选择性扫描 ' + paths.length.toString() + ' 个目录 已提交') : '提交失败'
-      promptAction.showToast({ message: ok ? '已提交' : '提交失败', duration: 2200 })
+      promptAction.showToast({ message: ok ? L10n.translate('已提交') : '提交失败', duration: 2200 })
     } catch (e) {
       this.lastAction = '失败：' + (e as Error).message
       promptAction.showToast({ message: '扫描失败：' + (e as Error).message, duration: 2500 })

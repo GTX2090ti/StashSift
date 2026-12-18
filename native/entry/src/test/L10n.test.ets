@@ -192,5 +192,54 @@ export default function l10nTest() {
       const jaLine: string = TextTemplate.fill(JA['加载失败：{0}'], ['boom']);
       expect(jaLine).assertEqual('読み込み失敗：boom');
     });
+
+    it('dead_keys_are_removed_from_both_tables', 0, () => {
+      const dead: string[] = [
+        '等待完成…', '保存失败', '导出所选', '搜索失败', '最近失败',
+        '服务端', '操作', '次数', '版本', '诊断', '次'
+      ];
+      for (let i = 0; i < dead.length; i++) {
+        expect(EN[dead[i]] === undefined).assertTrue();
+        expect(JA[dead[i]] === undefined).assertTrue();
+      }
+    });
+
+    it('round71_templates_pair_punctuation_in_both_languages', 0, () => {
+      const enRate: string = TextTemplate.fill(EN['成功率 {0}%'], ['99.5']);
+      expect(enRate).assertEqual('Success rate 99.5%');
+      expect(hasFullWidthPunct(enRate)).assertFalse();
+      const enMs: string = TextTemplate.fill(EN['平均/最大 {0} / {1} ms'], ['12', '34']);
+      expect(enMs).assertEqual('Avg / Max 12 / 34 ms');
+      expect(hasFullWidthPunct(enMs)).assertFalse();
+      const jaRate: string = TextTemplate.fill(JA['成功率 {0}%'], ['99.5']);
+      expect(jaRate).assertEqual('成功率 99.5%');
+      const jaMs: string = TextTemplate.fill(JA['平均/最大 {0} / {1} ms'], ['12', '34']);
+      expect(jaMs).assertEqual('平均/最大 12 / 34 ms');
+
+      const enSwitch: string = TextTemplate.fill(EN['已切换到「{0}」'], ['home']);
+      expect(enSwitch).assertEqual('Switched to "home"');
+      expect(hasFullWidthPunct(enSwitch)).assertFalse();
+      expect(enSwitch.split('"').length - 1).assertEqual(2);
+      const jaSwitch: string = TextTemplate.fill(JA['已切换到「{0}」'], ['home']);
+      expect(jaSwitch).assertEqual('「home」に切り替えました');
+      expect(jaSwitch.split('「').length - 1).assertEqual(1);
+      expect(jaSwitch.split('」').length - 1).assertEqual(1);
+      const enRename: string = TextTemplate.fill(EN['已改名为「{0}」'], ['new']);
+      expect(enRename).assertEqual('Renamed to "new"');
+      expect(hasFullWidthPunct(enRename)).assertFalse();
+      const enDelete: string = TextTemplate.fill(EN['已删除「{0}」'], ['old']);
+      expect(enDelete).assertEqual('Deleted "old"');
+      expect(hasFullWidthPunct(enDelete)).assertFalse();
+
+      const enBatch: string = TextTemplate.fill(EN['批量编辑（{0} 项）'], ['3']);
+      expect(enBatch).assertEqual('Batch edit (3 items)');
+      expect(hasFullWidthPunct(enBatch)).assertFalse();
+      expect(enBatch.split('(').length - 1).assertEqual(1);
+      expect(enBatch.split(')').length - 1).assertEqual(1);
+      const jaBatch: string = TextTemplate.fill(JA['批量编辑（{0} 项）'], ['3']);
+      expect(jaBatch).assertEqual('一括編集（3 件）');
+      expect(jaBatch.split('（').length - 1).assertEqual(1);
+      expect(jaBatch.split('）').length - 1).assertEqual(1);
+    });
   });
 }

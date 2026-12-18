@@ -48,16 +48,47 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\build_hap.ps1
 自动取 `.hvigor\project_caches\<hash>\workspace\node_modules` 里含 `@ohos/hvigor-ohos-plugin` 的那份）
 并执行 `hvigor assembleHap`。
 
+脚本的工具路径全部可用参数覆盖（默认值适配本机；缺 python / java / node / SDK / hvigor.js 时会分别打印
+`[build_hap] ERROR: ...` 明确指出缺的是哪一个并退出）：
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\build_hap.ps1 `
+  -Python 'C:\Python312\python.exe' `
+  -JavaHome 'D:\DevEco Studio\jbr' `
+  -SdkHome 'D:\DevEco Studio\sdk' `
+  -HvigorJs 'D:\DevEco Studio\tools\hvigor\hvigor\bin\hvigor.js' `
+  -NodePath 'C:\Users\<你>\.hvigor\project_caches\<hash>\workspace\node_modules'
+```
+
+`-Python` 省略时会依次尝试 PATH 上的 `python` / `python3` / `py`。
+
 **打包前护栏**（等价命令，在 `native/` 下）：
 
 ```powershell
 python tools/check-l10n.py   # 等价于 python tools/gen-l10n-used-keys.py --check
 ```
 
-新增 / 修改 `L10n.translate` 文案或 `common/L10nKeys.ets` 动态 key 常量后，先运行
-`python tools/gen-l10n-used-keys.py` 重新生成 `entry/src/test/L10nUsedKeys.ets` 并一起提交。
-该文件是提交进仓库的生成物，单测本身并不兜住「忘跑生成器」；`--check` 会生成到临时文件与已提交版本比对，
-不一致时打印差异并以非 0 退出（不会就地重写）。
+护栏扫描 `entry/src/main/ets/**/*.ets` 的两部分：
+1. 所有 `L10n.translate(...)` 的静态字符串字面量（单/双引号、静态反引号模板、跨行调用）；
+2. 所有 `export const` 字符串声明中名字以 `L10N_KEY_` 开头的文案常量（**不限文件**，放在 `common/OtherKeys.ets`
+   这类文件里也会被扫到）。`L10N_KEY_` 前缀是约定：颜色 / 缓存键 / 业务配置等其他 `export const` 字符串不是文案 key，
+   不会进入 `L10nUsedKeys.ets`，避免污染 EN / JA 表的一致性断言。
+
+**跳过汇总可见**：非静态反引号模板（含 `${...}` 插值，无法静态解析）会跳过并在 stderr 打印每条明细；
+`--check` 的 stdout 还会固定汇总 `L10n scan: skipped N non-static templates`（有跳过时为醒目的
+`WARN: skipped N non-static templates ...`），退出码仍为 0（跳过不算失败）。该汇总会原样出现在
+`build_hap.ps1` 的构建输出（Step 1/2）里。
+
+**护栏的真实边界（务必读完）**：
+
+1. `entry/src/test/L10nUsedKeys.ets` 既是单测的断言输入，又是生成物。`L10n.test.ets` 只校验这个生成清单里的 key
+   是否都有 EN / JA 条目——改了源码文案却忘跑生成器时，断言检查的仍是旧清单，测试照样会过（等于没有断言）。
+2. 真正的兜底是 `python tools/gen-l10n-used-keys.py --check` 这个**前置**：它把最新生成结果写到临时文件，与已提交的
+   `L10nUsedKeys.ets` 逐字比对，不一致就打印 diff 并非 0 退出（不就地重写）。但它只在用 `build_hap.ps1` 构建时自动生效；
+   **直接跑 hvigor 会跳过它**，必须自己先手动跑一次 `python tools/check-l10n.py`。
+3. 改了文案后的标准动作：在 `native/` 下先跑 `python tools/gen-l10n-used-keys.py` 重新生成
+   `entry/src/test/L10nUsedKeys.ets`（同时确认新 key 已补进 EN / JA 两表且 key 集合一致），再跑
+   `python tools/check-l10n.py` 确认通过（或者直接跑 `tools\build_hap.ps1`，脚本会先自动跑护栏）；最后把生成物一起提交。
 
 **等价备选：直接跑 hvigor**（注意：直接跑 hvigor 会跳过 L10n 护栏，需先手动跑上面的 `check-l10n.py`）：
 

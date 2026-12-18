@@ -431,7 +431,7 @@ struct GroupDetailPage {
       this.editMode = false
       this.pickMode = ''
       this.pickList = []
-      this.say('已保存')
+      this.say(L10n.translate('已保存'))
       bumpScenes()
       await this.refreshQuiet()
     } catch (e) {

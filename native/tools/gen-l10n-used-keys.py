@@ -10,14 +10,17 @@
    - 单引号 / 双引号均可，允许调用内空白与跨行调用；
    - 反引号模板字符串：不含 ${...} 的静态模板按字面量扫描；含插值的动态模板
      无法静态解析，会打印一条 WARN 到 stderr 并跳过（不静默漏掉）。
-2. common/L10nKeys.ets 里的动态 key 常量：
+2. src/main 下所有 .ets 文件里的动态 key 常量（不限 common/L10nKeys.ets）：
+   - 约定：只有名字以 L10N_KEY_ 开头的 export const 字符串才视为文案常量；
+     颜色 / 存储键 / 其他业务字符串常量（如 HMS_BRAND、CLEAR_VALUE）不是文案 key，
+     不计入 used-keys，避免污染 EN / JA 一致性断言；
    - export const NAME[: string] = '...' 或 "..."；
    - 名字允许小写开头，`: string` 可省略，行尾分号可省略。
 
 输出：entry/src/test/L10nUsedKeys.ets：
 - L10N_USED_KEYS：按出现顺序去重的全部 key；
-- L10N_KEY_CONSTANTS：由 common/L10nKeys.ets 的 const 声明自动收集的常量值
-  （不再由源码手工维护数组）。
+- L10N_KEY_CONSTANTS：由 src/main 下所有 L10N_KEY_* const 声明自动收集的常量值
+  （不再由源码手工维护数组，值去重）。
 L10n.test.ets 用它们与 EN / JA 表比对：漏一条就失败。
 
 --check 会把生成结果先写到临时文件，再与已提交的 L10nUsedKeys.ets 逐字比对；
@@ -32,8 +35,9 @@ import tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 MAIN = os.path.join(ROOT, 'entry', 'src', 'main')
-KEYS_CONST_FILE = os.path.join(MAIN, 'ets', 'common', 'L10nKeys.ets')
 OUT = os.path.join(ROOT, 'entry', 'src', 'test', 'L10nUsedKeys.ets')
+# 约定：只有以该前缀命名的 export const 字符串才是 L10n 文案常量。
+L10N_KEY_PREFIX = 'L10N_KEY_'
 
 # 调用名允许点号两侧有空白；参数允许任意空白（\s 含换行）；参数为单引号、双引号或反引号字面量
 TRANSLATE_PATTERN = re.compile(
@@ -129,11 +133,18 @@ def scan_text(text, rel_path='<text>'):
 
 
 def scan_const_text(text):
-    """扫描 L10nKeys.ets 的 export const 字符串声明，返回 [(name, value), ...]。"""
+    """扫描 export const 字符串声明，返回文案常量 [(name, value), ...]。
+
+    判定约定：只收集名字以 L10N_KEY_ 开头的声明（不限文件）；其余 export const
+    字符串（颜色、缓存键、业务配置等）不是界面文案，不计入 used-keys。
+    """
     consts = []
     for m in CONST_PATTERN.finditer(text):
+        name = m.group(1)
+        if not name.startswith(L10N_KEY_PREFIX):
+            continue
         raw = m.group(2) if m.group(2) is not None else m.group(3)
-        consts.append((m.group(1), _unescape(raw)))
+        consts.append((name, _unescape(raw)))
     return consts
 
 
@@ -142,6 +153,8 @@ def collect_all():
     seen = []
     seen_set = set()
     warnings = []
+    const_values = []
+    const_seen = set()
     # 目录与文件都排序，保证不同机器 / 文件系统上的输出顺序稳定（--check 可比对）
     for dirpath, dirnames, filenames in os.walk(MAIN):
         dirnames.sort()
@@ -156,14 +169,14 @@ def collect_all():
             for key in keys:
                 _add_key(seen, seen_set, key)
             warnings.extend(warns)
-    # 动态 key 常量文件：非 translate 字面量，单独扫描 export const 字符串声明
-    const_values = []
-    if os.path.exists(KEYS_CONST_FILE):
-        with open(KEYS_CONST_FILE, encoding='utf-8') as f:
-            const_text = f.read()
-        for _name, value in scan_const_text(const_text):
-            const_values.append(value)
-            _add_key(seen, seen_set, value)
+            # 动态 key 常量：扫描 src/main 下所有文件的 export const（按名字前缀过滤）
+            for _name, value in scan_const_text(text):
+                if value not in const_seen:
+                    const_seen.add(value)
+                    const_values.append(value)
+    # 常量值也进入 used-keys（与 translate 字面量去重）
+    for value in const_values:
+        _add_key(seen, seen_set, value)
     return seen, const_values, warnings
 
 
@@ -178,6 +191,16 @@ def _emit_warnings(warnings):
         print(w, file=sys.stderr)
 
 
+def _print_skip_summary(warnings):
+    """在 stdout 打出「跳过」汇总（跳过≠失败，退出码仍为 0，但必须可见）。"""
+    n = len(warnings)
+    if n > 0:
+        print('WARN: skipped %d non-static templates during L10n scan '
+              '(dynamic templates cannot be statically checked; details on stderr)' % n)
+    else:
+        print('L10n scan: skipped 0 non-static templates')
+
+
 def _quote(key):
     return "'" + key.replace("'", "\\'") + "'"
 
@@ -188,8 +211,8 @@ def render(keys, const_keys):
         ' * 自动生成，请勿手改：python tools/gen-l10n-used-keys.py',
         ' *',
         ' * L10N_USED_KEYS：src/main 下所有 L10n.translate(...) 的静态字面量 key 与',
-        ' * common/L10nKeys.ets 的动态 key 常量（按出现顺序去重）。',
-        ' * L10N_KEY_CONSTANTS：由 common/L10nKeys.ets 的 export const 声明自动收集。',
+        ' * src/main 下所有 L10N_KEY_* 文案常量（按出现顺序去重）。',
+        ' * L10N_KEY_CONSTANTS：由 src/main 下所有 L10N_KEY_* export const 声明自动收集。',
         ' * L10n.test.ets 用它们校验 EN / JA 表覆盖完整；',
         ' * 真正的「忘跑生成器」护栏是 python tools/gen-l10n-used-keys.py --check。',
         ' */',
@@ -199,7 +222,7 @@ def render(keys, const_keys):
         lines.append('  ' + _quote(k) + ',')
     lines.append('];')
     lines.append('')
-    lines.append('/** common/L10nKeys.ets 的 export const 声明值（自动收集，请勿手改） */')
+    lines.append('/** src/main 下 L10N_KEY_* 的 export const 声明值（自动收集，请勿手改） */')
     lines.append('export const L10N_KEY_CONSTANTS: string[] = [')
     for k in const_keys:
         lines.append('  ' + _quote(k) + ',')
@@ -210,6 +233,7 @@ def render(keys, const_keys):
 def check():
     keys, const_keys, warnings = collect_all()
     _emit_warnings(warnings)
+    _print_skip_summary(warnings)
     expected = render(keys, const_keys)
     existing = ''
     if os.path.exists(OUT):
@@ -250,6 +274,13 @@ def check():
 
 
 def main(argv=None):
+    # Windows 默认控制台编码（gbk）打印 diff 时遇到 › 等字符会抛 UnicodeEncodeError，
+    # 统一按 UTF-8 输出，保证失败时能完整打印 diff 而非因编码崩溃。
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding='utf-8', errors='replace')
+        except Exception:
+            pass
     args = sys.argv[1:] if argv is None else argv
     if '--help' in args or '-h' in args:
         print(__doc__)
@@ -258,6 +289,7 @@ def main(argv=None):
         return check()
     keys, const_keys, warnings = collect_all()
     _emit_warnings(warnings)
+    _print_skip_summary(warnings)
     with open(OUT, 'w', encoding='utf-8', newline='\n') as f:
         f.write(render(keys, const_keys))
     print('wrote %d keys (%d constants) to %s' % (len(keys), len(const_keys), OUT))

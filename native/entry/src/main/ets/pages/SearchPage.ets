@@ -199,7 +199,7 @@ struct SearchPage {
           },
           haptic: true
         }) {
-          Text('查看全部 ›')
+          Text(L10n.translate('查看全部 ›'))
             .fontSize(12)
             .fontColor(this.theme.brandColor)
             .padding({ left: 8, top: 4, bottom: 4 })
@@ -309,7 +309,7 @@ struct SearchPage {
   historyView() {
     Column() {
       Row() {
-        Text('搜索历史')
+        Text(L10n.translate('搜索历史'))
           .fontSize(13)
           .fontColor(this.theme.textSecondary)
         Blank()
@@ -380,7 +380,7 @@ struct SearchPage {
           .fontSize(15)
           .fontColor([this.theme.textSecondary])
           .margin({ right: 6 })
-        TextInput({ text: this.query, placeholder: '搜索全部' })
+        TextInput({ text: this.query, placeholder: L10n.translate('搜索全部') })
           .layoutWeight(1)
           .fontSize(14)
           .height(36)
@@ -443,7 +443,7 @@ struct SearchPage {
           if (this.query.trim().length === 0) {
             this.historyView()
           } else if (this.searched && this.totalCount() === 0 && !this.loading && this.errorText.length === 0) {
-            Text('没有找到相关内容')
+            Text(L10n.translate('没有找到相关内容'))
               .fontSize(14)
               .fontColor(this.theme.textSecondary)
               .width('100%')

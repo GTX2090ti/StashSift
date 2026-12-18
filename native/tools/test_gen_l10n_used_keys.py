@@ -3,9 +3,12 @@
 
 运行（在 native/ 下）：python -m unittest discover -s tools -p "test_*.py" -v
 """
+import contextlib
 import importlib.util
+import io
 import os
 import re
+import tempfile
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -14,6 +17,41 @@ GEN_PATH = os.path.join(HERE, 'gen-l10n-used-keys.py')
 _spec = importlib.util.spec_from_file_location('gen_l10n_used_keys', GEN_PATH)
 gen = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(gen)
+
+
+def _write_file(root, rel, content):
+    path = os.path.join(root, *rel.split('/'))
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, 'w', encoding='utf-8', newline='\n') as f:
+        f.write(content)
+
+
+def _make_project(files):
+    root = tempfile.mkdtemp(prefix='l10n-gen-test-')
+    os.makedirs(os.path.join(root, 'entry', 'src', 'test'), exist_ok=True)
+    for rel, content in files.items():
+        _write_file(root, rel, content)
+    return root
+
+
+@contextlib.contextmanager
+def _point_project(root):
+    old = (gen.ROOT, gen.MAIN, gen.OUT)
+    gen.ROOT = root
+    gen.MAIN = os.path.join(root, 'entry', 'src', 'main')
+    gen.OUT = os.path.join(root, 'entry', 'src', 'test', 'L10nUsedKeys.ets')
+    try:
+        yield
+    finally:
+        gen.ROOT, gen.MAIN, gen.OUT = old
+
+
+def _run_gen(root, args=None):
+    out, err = io.StringIO(), io.StringIO()
+    with _point_project(root):
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            rc = gen.main([] if args is None else args)
+    return rc, out.getvalue(), err.getvalue()
 
 
 class TranslateScannerTest(unittest.TestCase):
@@ -59,30 +97,43 @@ L10n.translate("say \"hi\"")"""
 class ConstScannerTest(unittest.TestCase):
     def test_const_variants_with_semicolon_no_type_lowercase(self):
         text = "\n".join([
-            "export const UPPER_WITH_TYPE: string = '有类型'",
-            "export const WITH_SEMICOLON: string = '带分号';",
-            "export const NO_TYPE = '省类型';",
-            "export const lower_start: string = '小写开头';",
-            "export const lowerNoType = \"双引号常量\"; // trailing comment",
-            "export const NOT_STRING: string[] = ['不算']",
+            "export const L10N_KEY_UPPER_WITH_TYPE: string = '有类型'",
+            "export const L10N_KEY_WITH_SEMICOLON: string = '带分号';",
+            "export const L10N_KEY_NO_TYPE = '省类型';",
+            "export const L10N_KEY_lower_start: string = '小写开头';",
+            "export const L10N_KEY_lowerNoType = \"双引号常量\"; // trailing comment",
+            "export const L10N_KEY_NOT_STRING: string[] = ['不算']",
         ]) + "\n"
         consts = gen.scan_const_text(text)
         self.assertEqual(
             consts,
             [
-                ('UPPER_WITH_TYPE', '有类型'),
-                ('WITH_SEMICOLON', '带分号'),
-                ('NO_TYPE', '省类型'),
-                ('lower_start', '小写开头'),
-                ('lowerNoType', '双引号常量'),
+                ('L10N_KEY_UPPER_WITH_TYPE', '有类型'),
+                ('L10N_KEY_WITH_SEMICOLON', '带分号'),
+                ('L10N_KEY_NO_TYPE', '省类型'),
+                ('L10N_KEY_lower_start', '小写开头'),
+                ('L10N_KEY_lowerNoType', '双引号常量'),
             ],
         )
 
-    def test_real_constants_file_all_collected(self):
-        with open(gen.KEYS_CONST_FILE, encoding='utf-8') as f:
+    def test_non_key_export_const_strings_are_not_collected(self):
+        # 普通业务常量（颜色/缓存键等）不能被当成文案 key 写进 used-keys，
+        # 否则会污染 EN / JA 表的一致性断言。
+        text = "\n".join([
+            "export const L10N_KEY_REAL: string = '真正文案'",
+            "export const HMS_BRAND: string = '#FF0A59F7'",
+            "export const BUSINESS_KEY = '普通业务常量'",
+            "export const lower_l10n_key = '不是文案前缀'",
+        ]) + "\n"
+        consts = gen.scan_const_text(text)
+        self.assertEqual(consts, [('L10N_KEY_REAL', '真正文案')])
+
+    def test_real_constants_files_all_collected(self):
+        keys_const = os.path.join(gen.MAIN, 'ets', 'common', 'L10nKeys.ets')
+        with open(keys_const, encoding='utf-8') as f:
             text = f.read()
         declared = re.findall(
-            r'^[ \t]*export\s+const\s+([A-Za-z_$][A-Za-z0-9_$]*)\s*(?::\s*string\s*)?=',
+            r'^[ \t]*export\s+const\s+(L10N_KEY_[A-Za-z0-9_$]*)\s*(?::\s*string\s*)?=',
             text, re.M)
         consts = gen.scan_const_text(text)
         keys, const_values, warnings = gen.collect_all()
@@ -95,6 +146,101 @@ class ConstScannerTest(unittest.TestCase):
         for value in const_values:
             self.assertIn(value, keys)
             self.assertIn("'" + value + "'", rendered)
+
+
+class CheckNegativeTest(unittest.TestCase):
+    """五类改动都必须被 --check 检出：退出码非 0 + diff 里出现该文案。"""
+
+    BASELINE = {
+        'entry/src/main/ets/pages/Sample.ets': "export const X = L10n.translate('基线文案')\n",
+        'entry/src/main/ets/common/L10nKeys.ets': "export const L10N_KEY_BASE: string = '基线常量'\n",
+    }
+
+    def _assert_check_detects(self, mutate, probe, name):
+        root = _make_project(self.BASELINE)
+        try:
+            rc, out, err = _run_gen(root)
+            self.assertEqual(rc, 0, name + ': initial generate failed: ' + out + err)
+            mutate(root)
+            rc, out, err = _run_gen(root, ['--check'])
+            self.assertNotEqual(rc, 0, name + ': --check should fail')
+            self.assertIn(probe, out, name + ': diff should contain the new copy')
+            self.assertIn('(generated)', out, name + ': expected unified diff')
+        finally:
+            import shutil
+            shutil.rmtree(root, ignore_errors=True)
+
+    def test_check_detects_double_quoted_translate(self):
+        def mutate(root):
+            _write_file(root, 'entry/src/main/ets/pages/Sample.ets',
+                        "export const X = L10n.translate(\"双引号探针\")\n")
+        self._assert_check_detects(mutate, '双引号探针', 'double quote')
+
+    def test_check_detects_const_with_semicolon(self):
+        def mutate(root):
+            _write_file(root, 'entry/src/main/ets/common/L10nKeys.ets',
+                        "export const L10N_KEY_BASE: string = '基线常量'\n"
+                        "export const L10N_KEY_SEMI: string = '带分号探针';\n")
+        self._assert_check_detects(mutate, '带分号探针', 'semicolon')
+
+    def test_check_detects_const_without_type_annotation(self):
+        def mutate(root):
+            _write_file(root, 'entry/src/main/ets/common/L10nKeys.ets',
+                        "export const L10N_KEY_BASE: string = '基线常量'\n"
+                        "export const L10N_KEY_NO_TYPE = '缺类型探针'\n")
+        self._assert_check_detects(mutate, '缺类型探针', 'no type')
+
+    def test_check_detects_multiline_translate_call(self):
+        def mutate(root):
+            _write_file(root, 'entry/src/main/ets/pages/Sample.ets',
+                        "export const X = L10n.translate(\n  '跨行探针'\n)\n")
+        self._assert_check_detects(mutate, '跨行探针', 'multiline')
+
+    def test_check_detects_const_outside_l10n_keys_file(self):
+        def mutate(root):
+            _write_file(root, 'entry/src/main/ets/common/OtherKeys.ets',
+                        "export const L10N_KEY_OTHER_PLACE: string = '外部文件探针'\n")
+            _write_file(root, 'entry/src/main/ets/pages/Sample.ets',
+                        "export const X = L10n.translate(L10N_KEY_OTHER_PLACE)\n")
+        self._assert_check_detects(mutate, '外部文件探针', 'other file')
+
+
+class SkipSummaryTest(unittest.TestCase):
+    def test_check_stdout_summarizes_skipped_non_static_templates(self):
+        root = _make_project({
+            'entry/src/main/ets/pages/Sample.ets': (
+                "export const A = L10n.translate('静态文案')\n"
+                "export const B = L10n.translate(`Hello ${n}`)\n"
+                "export const C = L10n.translate(`Hi ${m}`)\n"
+            ),
+        })
+        try:
+            rc, out, err = _run_gen(root)
+            self.assertEqual(rc, 0, out + err)
+            self.assertIn('skipped 2 non-static templates', out)
+            self.assertEqual(err.count('skipped non-static'), 2)
+
+            rc, out, err = _run_gen(root, ['--check'])
+            self.assertEqual(rc, 0, 'skipping is not a failure: ' + out + err)
+            self.assertIn('WARN: skipped 2 non-static templates', out)
+            self.assertEqual(err.count('skipped non-static'), 2)
+        finally:
+            import shutil
+            shutil.rmtree(root, ignore_errors=True)
+
+    def test_check_reports_zero_skipped_when_all_static(self):
+        root = _make_project({
+            'entry/src/main/ets/pages/Sample.ets': "export const A = L10n.translate('静态文案')\n",
+        })
+        try:
+            rc, out, err = _run_gen(root)
+            self.assertEqual(rc, 0, out + err)
+            rc, out, err = _run_gen(root, ['--check'])
+            self.assertEqual(rc, 0, out + err)
+            self.assertIn('skipped 0 non-static templates', out)
+        finally:
+            import shutil
+            shutil.rmtree(root, ignore_errors=True)
 
 
 if __name__ == '__main__':

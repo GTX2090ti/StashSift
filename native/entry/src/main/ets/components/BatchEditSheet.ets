@@ -7,6 +7,8 @@
 import { GlassTheme, currentGlassTheme } from '../common/GlassUtils'
 import { Pressable } from './Pressable'
 import { PAD_PAGE, RADIUS_CHIP } from '../common/Responsive'
+import { TextTemplate } from '../common/TextTemplate'
+import { L10n } from '../settings/L10n'
 import { tapFeedback } from '../common/Haptics'
 
 @Component
@@ -47,7 +49,9 @@ export struct BatchEditSheet {
   build() {
     Column() {
       Row() {
-        Text('批量编辑' + (this.count > 0 ? '（' + this.count.toString() + ' 项）' : ''))
+        Text(this.count > 0
+          ? TextTemplate.fill(L10n.translate('批量编辑（{0} 项）'), [this.count.toString()])
+          : L10n.translate('批量编辑'))
           .fontSize(16)
           .fontWeight(FontWeight.Medium)
           .fontColor(this.theme.textPrimary)
@@ -76,13 +80,13 @@ export struct BatchEditSheet {
               .width('100%')
               .margin({ bottom: 6 })
             Flex({ wrap: FlexWrap.Wrap }) {
-              this.choiceChip('设为收藏', this.favorite === 1, () => {
+              this.choiceChip(L10n.translate('设为收藏'), this.favorite === 1, () => {
                 this.favorite = 1
               })
-              this.choiceChip('取消收藏', this.favorite === 0, () => {
+              this.choiceChip(L10n.translate('取消收藏'), this.favorite === 0, () => {
                 this.favorite = 0
               })
-              this.choiceChip('不改动', this.favorite === -1, () => {
+              this.choiceChip(L10n.translate('不改动'), this.favorite === -1, () => {
                 this.favorite = -1
               })
             }
@@ -96,7 +100,7 @@ export struct BatchEditSheet {
             .width('100%')
             .margin({ top: 10, bottom: 6 })
           Flex({ wrap: FlexWrap.Wrap }) {
-            this.choiceChip('不改动', this.rating100 === -1, () => {
+            this.choiceChip(L10n.translate('不改动'), this.rating100 === -1, () => {
               this.rating100 = -1
             })
             this.choiceChip('★ 1', this.rating100 === 20, () => {
@@ -114,7 +118,7 @@ export struct BatchEditSheet {
             this.choiceChip('★ 5', this.rating100 === 100, () => {
               this.rating100 = 100
             })
-            this.choiceChip('清除评分', this.rating100 === 0, () => {
+            this.choiceChip(L10n.translate('清除评分'), this.rating100 === 0, () => {
               this.rating100 = 0
             })
           }
@@ -128,7 +132,7 @@ export struct BatchEditSheet {
               .width('100%')
               .margin({ top: 10, bottom: 6 })
             Flex({ wrap: FlexWrap.Wrap }) {
-              this.choiceChip('不改动', this.organized === -1, () => {
+              this.choiceChip(L10n.translate('不改动'), this.organized === -1, () => {
                 this.organized = -1
               })
               this.choiceChip('标记已整理', this.organized === 1, () => {
@@ -163,7 +167,7 @@ export struct BatchEditSheet {
             tapFeedback()
             this.onClose()
           })
-        Button(this.busy ? '处理中…' : '应用')
+        Button(this.busy ? L10n.translate('处理中…') : L10n.translate('应用'))
           .height(34)
           .fontSize(13)
           .backgroundColor(this.theme.brandColor)

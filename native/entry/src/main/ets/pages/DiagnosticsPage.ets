@@ -232,11 +232,11 @@ struct DiagnosticsPage {
       .width('100%')
 
       Row() {
-        Text(L10n.translate('成功率') + ' ' + s.successRate().toFixed(1) + '%')
+        Text(TextTemplate.fill(L10n.translate('成功率 {0}%'), [s.successRate().toFixed(1)]))
           .fontSize(10)
           .fontColor(s.okCount === s.count ? '#FF64BB5C' : '#FFE84026')
-        Text(L10n.translate('平均/最大') + ' ' + s.avgMs().toString() + ' / ' +
-          s.maxMs.toString() + ' ms')
+        Text(TextTemplate.fill(L10n.translate('平均/最大 {0} / {1} ms'),
+          [s.avgMs().toString(), s.maxMs.toString()]))
           .fontSize(10)
           .fontColor(this.theme.textSecondary)
           .margin({ left: 12 })

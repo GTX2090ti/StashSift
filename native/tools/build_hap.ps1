@@ -1,8 +1,19 @@
 # StashSift native build entry (README section 2.2).
 # Step 1: run the L10n generated-artifact guard and abort before hvigor on failure.
 # Step 2: configure the same environment as README and run hvigor assembleHap.
+#
+# Every tool path is overridable; defaults match the author's workstation.
+# Examples:
+#   powershell -NoProfile -ExecutionPolicy Bypass -File tools\build_hap.ps1
+#   powershell -NoProfile -ExecutionPolicy Bypass -File tools\build_hap.ps1 `
+#     -Python 'C:\Python312\python.exe' `
+#     -JavaHome 'D:\DevEco Studio\jbr' `
+#     -SdkHome 'D:\DevEco Studio\sdk' `
+#     -HvigorJs 'D:\DevEco Studio\tools\hvigor\hvigor\bin\hvigor.js' `
+#     -NodePath 'C:\Users\me\.hvigor\project_caches\<hash>\workspace\node_modules'
 param(
     [string]$NodePath = $env:NODE_PATH,
+    [string]$Python = '',
     [string]$JavaHome = 'D:\DevEco Studio\jbr',
     [string]$SdkHome = 'D:\DevEco Studio\sdk',
     [string]$HvigorJs = 'D:\DevEco Studio\tools\hvigor\hvigor\bin\hvigor.js'
@@ -12,8 +23,50 @@ $ErrorActionPreference = 'Stop'
 $NativeDir = Split-Path -Parent $PSScriptRoot
 Set-Location $NativeDir
 
-Write-Host '[build_hap] Step 1/2: L10n guard (python tools/check-l10n.py)'
-& python (Join-Path $PSScriptRoot 'check-l10n.py')
+# --- Resolve tools explicitly, with actionable messages naming what is missing ---
+if ([string]::IsNullOrWhiteSpace($Python)) {
+    foreach ($candidate in @('python', 'python3', 'py')) {
+        $found = Get-Command $candidate -ErrorAction SilentlyContinue
+        if ($null -ne $found) {
+            $Python = $found.Source
+            break
+        }
+    }
+}
+if ([string]::IsNullOrWhiteSpace($Python)) {
+    Write-Host '[build_hap] ERROR: python not found (tried python, python3, py on PATH). Install Python or pass -Python <path-to-python.exe>.'
+    exit 1
+}
+$pythonCmd = Get-Command $Python -ErrorAction SilentlyContinue
+if ($null -ne $pythonCmd) {
+    $Python = $pythonCmd.Source
+}
+if (-not (Test-Path -LiteralPath $Python)) {
+    Write-Host "[build_hap] ERROR: python not found: $Python (pass -Python <path-to-python.exe>)."
+    exit 1
+}
+
+$JavaExe = Join-Path $JavaHome 'bin\java.exe'
+if (-not (Test-Path -LiteralPath $JavaExe)) {
+    Write-Host "[build_hap] ERROR: java not found: $JavaExe (pass -JavaHome <dir containing bin\java.exe>)."
+    exit 1
+}
+if (-not (Test-Path -LiteralPath $SdkHome)) {
+    Write-Host "[build_hap] ERROR: HarmonyOS SDK not found: $SdkHome (pass -SdkHome <sdk-dir>)."
+    exit 1
+}
+$nodeCmd = Get-Command node -ErrorAction SilentlyContinue
+if ($null -eq $nodeCmd) {
+    Write-Host '[build_hap] ERROR: node not found on PATH; install Node.js or add node.exe to PATH.'
+    exit 1
+}
+if (-not (Test-Path -LiteralPath $HvigorJs)) {
+    Write-Host "[build_hap] ERROR: hvigor.js not found: $HvigorJs (pass -HvigorJs <path-to-hvigor.js>)."
+    exit 1
+}
+
+Write-Host "[build_hap] Step 1/2: L10n guard (python tools/check-l10n.py, Python=$Python)"
+& $Python (Join-Path $PSScriptRoot 'check-l10n.py')
 if ($LASTEXITCODE -ne 0) {
     Write-Host "[build_hap] L10n guard failed (exit $LASTEXITCODE); aborting before hvigor build."
     exit $LASTEXITCODE
@@ -39,14 +92,9 @@ if (-not (Test-NodeModulesPath $NodePath)) {
         $NodePath = $candidate
     }
     if (-not (Test-NodeModulesPath $NodePath)) {
-        Write-Host "[build_hap] ERROR: cannot find workspace/node_modules containing @ohos/hvigor-ohos-plugin under $cachesRoot; set NODE_PATH."
+        Write-Host "[build_hap] ERROR: cannot find workspace/node_modules containing @ohos/hvigor-ohos-plugin under $cachesRoot; pass -NodePath or set NODE_PATH."
         exit 1
     }
-}
-
-if (-not (Test-Path $HvigorJs)) {
-    Write-Host "[build_hap] ERROR: hvigor.js not found: $HvigorJs"
-    exit 1
 }
 
 $env:NODE_PATH = $NodePath
@@ -57,5 +105,5 @@ $env:DEVECO_SDK_HOME = $SdkHome
 $env:PATH = (Join-Path $JavaHome 'bin') + ';' + $env:PATH
 
 Write-Host "[build_hap] Step 2/2: hvigor assembleHap (NODE_PATH=$env:NODE_PATH)"
-& node $HvigorJs assembleHap -p product=default -p buildMode=debug --no-daemon
+& $nodeCmd.Source $HvigorJs assembleHap -p product=default -p buildMode=debug --no-daemon
 exit $LASTEXITCODE

@@ -11,6 +11,7 @@ import { GlassCard } from '../components/GlassCard'
 import { GlassNavBar } from '../components/GlassNavBar'
 import { GlassStyle, GlassTheme, GLASS_THEME_LIGHT, GlassBackdrop, currentGlassTheme, currentBackdrop, buildMaterial, syncSystemBar } from '../common/GlassUtils'
 import { L10n, AppLanguage } from '../settings/L10n'
+import { TextTemplate } from '../common/TextTemplate'
 import { openInBrowser } from '../common/Browser'
 import { tapFeedback } from '../common/Haptics'
 import { Pressable } from '../components/Pressable'
@@ -159,7 +160,7 @@ struct SettingsPage {
     try {
       await AppSettings.instance.switchTo(name)
       await NetSwitch.autoPick(true)
-      promptAction.showToast({ message: '已切换到「' + name + '」', duration: 1500 })
+      promptAction.showToast({ message: TextTemplate.fill(L10n.translate('已切换到「{0}」'), [name]), duration: 1500 })
       router.clear()
       router.replaceUrl({ url: 'pages/HomePage' })
     } catch (e) {
@@ -188,7 +189,7 @@ struct SettingsPage {
     this.renameTarget = ''
     this.renameText = ''
     this.loadProfiles()
-    promptAction.showToast({ message: '已改名为「' + name + '」', duration: 1500 })
+    promptAction.showToast({ message: TextTemplate.fill(L10n.translate('已改名为「{0}」'), [name]), duration: 1500 })
   }
 
   private confirmDelete(name: string): void {
@@ -214,7 +215,7 @@ struct SettingsPage {
       return
     }
     this.loadProfiles()
-    promptAction.showToast({ message: '已删除「' + name + '」', duration: 1500 })
+    promptAction.showToast({ message: TextTemplate.fill(L10n.translate('已删除「{0}」'), [name]), duration: 1500 })
   }
 
   /** 网络策略：auto / 锁定内网 / 锁定外网 */
@@ -865,7 +866,7 @@ struct SettingsPage {
                     .fontSize(22).fontColor([this.theme.brandColor]).margin({ right: 12 })
                   Column() {
                     Text('GitHub').fontSize(14).fontColor(this.theme.textPrimary)
-                    Text('查看项目与下载更新')
+                    Text(L10n.translate('查看项目与下载更新'))
                       .fontSize(12).fontColor(this.theme.textSecondary).margin({ top: 2 })
                   }
                   .alignItems(HorizontalAlign.Start).layoutWeight(1)

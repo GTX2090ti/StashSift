@@ -2,13 +2,29 @@
  * 自动生成，请勿手改：python tools/gen-l10n-used-keys.py
  *
  * L10N_USED_KEYS：src/main 下所有 L10n.translate(...) 的静态字面量 key 与
- * common/L10nKeys.ets 的动态 key 常量（按出现顺序去重）。
- * L10N_KEY_CONSTANTS：由 common/L10nKeys.ets 的 export const 声明自动收集。
+ * src/main 下所有 L10N_KEY_* 文案常量（按出现顺序去重）。
+ * L10N_KEY_CONSTANTS：由 src/main 下所有 L10N_KEY_* export const 声明自动收集。
  * L10n.test.ets 用它们校验 EN / JA 表覆盖完整；
  * 真正的「忘跑生成器」护栏是 python tools/gen-l10n-used-keys.py --check。
  */
 export const L10N_USED_KEYS: string[] = [
+  '导出失败',
+  '批量编辑（{0} 项）',
+  '批量编辑',
+  '设为收藏',
+  '取消收藏',
+  '不改动',
+  '清除评分',
+  '处理中…',
+  '应用',
+  '已选 1 项',
+  '请选择目标',
+  '取消',
+  '确定',
   '数据导出',
+  '导出内容',
+  '导出中…',
+  '开始导出',
   '去重',
   '传输错误',
   'HTTP {0}',
@@ -18,8 +34,8 @@ export const L10N_USED_KEYS: string[] = [
   '可重试',
   '{0}：{1}',
   '{0} 次',
-  '成功率',
-  '平均/最大',
+  '成功率 {0}%',
+  '平均/最大 {0} / {1} ms',
   '最近失败：{0}',
   '网络诊断',
   '未检测',
@@ -49,6 +65,7 @@ export const L10N_USED_KEYS: string[] = [
   '没有演员',
   '没有工作室',
   '加载中…',
+  '已保存',
   '集合',
   '没有集合',
   '资料库',
@@ -66,14 +83,15 @@ export const L10N_USED_KEYS: string[] = [
   '共 {0} 条',
   '暂无日志',
   '发起请求后这里会记录每一条 GraphQL 调用',
+  '合并到',
   '刮削演员',
   '插件',
   '版本发布',
+  '已提交',
   '扫描',
   '短片详情',
   '请输入筛选名称',
   '覆盖',
-  '取消',
   '已保存「{0}」',
   '操作失败：{0}',
   '删除',
@@ -101,6 +119,9 @@ export const L10N_USED_KEYS: string[] = [
   '应用筛选',
   '没有短片',
   '重试',
+  '全选',
+  '取消选择',
+  '合并',
   '刮削',
   'Fantia 刮削',
   '读取已安装…',
@@ -139,7 +160,14 @@ export const L10N_USED_KEYS: string[] = [
   '匹配 {0} 个，只显示前 {1} 个：输入关键字缩小范围',
   '刷新列表',
   '返回',
+  '查看全部 ›',
+  '搜索历史',
   '全局搜索',
+  '搜索全部',
+  '没有找到相关内容',
+  '已切换到「{0}」',
+  '已改名为「{0}」',
+  '已删除「{0}」',
   '设置',
   '外观',
   '浅色',
@@ -178,6 +206,7 @@ export const L10N_USED_KEYS: string[] = [
   '连接 / 延迟 / 请求统计',
   '查看 GitHub 更新日志与下载链接',
   '关于',
+  '查看项目与下载更新',
   '任务',
   '正在处理…',
   '进行中',
@@ -211,7 +240,7 @@ export const L10N_USED_KEYS: string[] = [
   '没有文件记录',
 ];
 
-/** common/L10nKeys.ets 的 export const 声明值（自动收集，请勿手改） */
+/** src/main 下 L10N_KEY_* 的 export const 声明值（自动收集，请勿手改） */
 export const L10N_KEY_CONSTANTS: string[] = [
   '来源未知，无法判断更新',
   '服务端返回错误',

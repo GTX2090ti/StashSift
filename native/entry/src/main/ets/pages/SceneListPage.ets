@@ -619,7 +619,7 @@ private sortMenu(): MenuElement[] {
       return '批量加集合'
     }
     if (this.panel === 'merge') {
-      return '合并到'
+      return L10n.translate('合并到')
     }
     return ''
   }
@@ -1463,10 +1463,10 @@ private sortMenu(): MenuElement[] {
             Column() {
               Scroll() {
                 Row() {
-                  this.batchBtn('全选', () => {
+                  this.batchBtn(L10n.translate('全选'), () => {
                     this.selectAll()
                   })
-                  this.batchBtn('取消选择', () => {
+                  this.batchBtn(L10n.translate('取消选择'), () => {
                     this.selected = []
                     this.selectMode = false
                   })
@@ -1823,7 +1823,7 @@ private sortMenu(): MenuElement[] {
             tapFeedback()
             this.closePanel()
           })
-        Button(this.panel === 'merge' ? '合并' : '应用')
+        Button(this.panel === 'merge' ? L10n.translate('合并') : L10n.translate('应用'))
           .height(34)
           .fontSize(13)
           .backgroundColor(this.theme.brandColor)

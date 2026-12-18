@@ -1965,3 +1965,90 @@
 
 - `pages/StashTasksPage.ets:169` — `sort failed, keep原始顺序`
 
+---
+
+## v1.0.71 复核接线台账（补记）
+
+基线 `e6495a1`（v1.0.70/870）→ v1.0.71/871。本轮按成本优先只做「表里已有英译、只差接线」的一批，
+其余硬编码中文仍留在下方清单 B 中，按类别推进。
+
+### 一、表里已有英译，只差接线（本轮已接线）
+
+| 基线 文件:行号 | 原中文串 | L10n key | 类别 |
+|---|---|---|---|
+| `components/BatchEditSheet.ets:50` | `批量编辑` + 计数拼接 | 整句模板 `批量编辑（{0} 项）` / 无计数时 `批量编辑` | 表里已有英译，只差接线（计数拼接顺带模板化） |
+| `components/BatchEditSheet.ets:79` | `设为收藏` | `设为收藏` | 表里已有英译，只差接线 |
+| `components/BatchEditSheet.ets:82` | `取消收藏` | `取消收藏` | 表里已有英译，只差接线 |
+| `components/BatchEditSheet.ets:85`（及同文件 :99/:131） | `不改动` | `不改动` | 表里已有英译，只差接线 |
+| `components/BatchEditSheet.ets:117` | `清除评分` | `清除评分` | 表里已有英译，只差接线 |
+| `components/BatchEditSheet.ets:166` | `处理中…` / `应用` | `处理中…` / `应用` | 表里已有英译，只差接线 |
+| `components/PickerSheet.ets:147` | `请选择目标`（及同句 `已选 1 项`） | `请选择目标` / 新增 `已选 1 项` | 表里已有英译，只差接线 |
+| `components/PickerSheet.ets:161` | 实际为 `处理中…` / `确定`（评审旧快照记为「取消选择」，该文件无此串） | `处理中…` / 新增 `确定`；:151 `取消` 已接线 | 表里已有英译，只差接线 |
+| `pages/DataExportPage.ets:148` | `导出内容` | `导出内容` | 表里已有英译，只差接线 |
+| `pages/DataExportPage.ets:182` | `开始导出` / `导出中…` | `开始导出` / `导出中…` | 表里已有英译，只差接线 |
+| `pages/PerformerListPage.ets:807` | `合并到` | `合并到` | 表里已有英译，只差接线 |
+| `pages/SceneListPage.ets:622` | `合并到` | `合并到` | 表里已有英译，只差接线 |
+| `pages/SceneListPage.ets:1466` | `全选` | `全选` | 表里已有英译，只差接线 |
+| `pages/SceneListPage.ets:1469` | `取消选择` | `取消选择` | 表里已有英译，只差接线 |
+| `pages/SceneListPage.ets:1826` | `应用` / `合并` | `应用`（`合并` 新增 EN/JA 条目） | 表里已有英译，只差接线 |
+| `pages/SearchPage.ets:202` | `查看全部 ›` | `查看全部 ›` | 表里已有英译，只差接线 |
+| `pages/SearchPage.ets:312` | `搜索历史` | `搜索历史` | 表里已有英译，只差接线 |
+| `pages/SearchPage.ets:383` | `搜索全部` | `搜索全部` | 表里已有英译，只差接线 |
+| `pages/SearchPage.ets:446` | `没有找到相关内容` | `没有找到相关内容` | 表里已有英译，只差接线 |
+| `pages/SettingsPage.ets:868` | `查看项目与下载更新` | `查看项目与下载更新` | 表里已有英译，只差接线 |
+| `pages/ScanPage.ets:165` | `已提交` | `已提交` | 表里已有英译，只差接线 |
+| `api/StashApi.ets:3097` | `导出失败` | `导出失败` | 表里已有英译，只差接线 |
+| `pages/GroupDetailPage.ets:434` | `已保存` | `已保存` | 表里已有英译，只差接线 |
+| `pages/TagDetailPage.ets:292` | `已保存` | `已保存` | 表里已有英译，只差接线 |
+| `pages/TagsPage.ets:789` | `合并到` | `合并到` | 表里已有英译，只差接线 |
+
+> 说明：`pages/TagDetailPage.ets:507` 评审记为 `版本`，当前基线该位置是注释（全文件已无裸 `'版本'` 字面量），无需接线。
+
+### 二、顺手模板化的全角标点拼接（本轮完成）
+
+| 基线 文件:行号 | 原写法 | 现在（整句模板 key，EN 半角 / JA 全角） |
+|---|---|---|
+| `pages/DiagnosticsPage.ets:235` | `L10n.translate('成功率') + ' ' + n + '%'` | `成功率 {0}%`（EN `Success rate {0}%` / JA `成功率 {0}%`） |
+| `pages/DiagnosticsPage.ets:238` | `L10n.translate('平均/最大') + ' ' + avg + ' / ' + max + ' ms'` | `平均/最大 {0} / {1} ms`（EN `Avg / Max {0} / {1} ms` / JA `平均/最大 {0} / {1} ms`） |
+| `pages/SettingsPage.ets:162` | `'已切换到「' + name + '」'` | `已切换到「{0}」`（EN `Switched to "{0}"` / JA `「{0}」に切り替えました`） |
+| `pages/SettingsPage.ets:191` | `'已改名为「' + name + '」'` | `已改名为「{0}」`（EN `Renamed to "{0}"` / JA `「{0}」に名前を変更しました`） |
+| `pages/SettingsPage.ets:217` | `'已删除「' + name + '」'` | `已删除「{0}」`（EN `Deleted "{0}"` / JA `「{0}」を削除しました`） |
+
+### 三、全角标点字面量拼接，需整句模板化（本轮不做，留待后续批次）
+
+| 基线 文件:行号 | 现状 |
+|---|---|
+| `api/StashApi.ets:523` | `'HTTP ' + code + '：' + text` |
+| `common/Biometric.ets:37` | `'认证未通过（' + code + '）'` |
+| `components/BatchEditSheet.ets:50` | 已随本轮 26 处接线一并整句模板化（见上表） |
+| `pages/GroupDetailPage.ets:966` | `'（' + count + '）'` 拼接 |
+| `pages/SceneDetailPage.ets:937` | `'；' + source + '：' + message` 拼接 |
+| `pages/SceneDetailPage.ets:1232` | `'，' + n + ' 个名字库里没有'` 拼接 |
+| `pages/SceneDetailPage.ets:1235` | `'，' + n + ' 个查询失败（可重试）'` 拼接 |
+| `pages/SceneDetailPage.ets:2100` | `'（' + count + '）'` 拼接 |
+| `pages/SceneDetailPage.ets:2175` | `'选择集合（' + count + '）'` 拼接 |
+| `pages/StudioDetailPage.ets:190` | `'作品 (' + n + ') · 搜索「' + kw + '」'` 拼接 |
+| `pages/StudioDetailPage.ets:491` | `'选择父工作室（' + count + '）'` 拼接 |
+| `pages/PerformerDetailPage.ets:242` | `'参演短片 (' + n + ') · 搜索「' + kw + '」'` 拼接 |
+| `pages/FantiaPage.ets:126` | `'投稿/' + '商品' + '」'` 拼接 |
+| `pages/PerformerScrapePage.ets:450` | `'；' + source + '：' + message` 拼接 |
+
+### 四、11 个纯死 key 处置对照表
+
+以下 key 在 `src/main` 中已无任何精确引用；本轮从 EN / JA 两表同步删除，保持两表 key 集合一致。
+
+| key | EN | JA | 处置 |
+|---|---|---|---|
+| `等待完成…` | `Waiting…` | `完了待ち…` | 已从 EN/JA 两表删除 |
+| `保存失败` | `Save failed` | `保存失敗` | 已从 EN/JA 两表删除（真正使用的是 `保存失败：{0}` 等整句） |
+| `导出所选` | `Export selected` | `選択項目を書き出し` | 已从 EN/JA 两表删除 |
+| `搜索失败` | `Search failed` | `検索失敗` | 已从 EN/JA 两表删除 |
+| `最近失败` | `Last failure` | `直近の失敗` | 已从 EN/JA 两表删除（已用 `最近失败：{0}`） |
+| `服务端` | `Server` | `サーバー` | 已从 EN/JA 两表删除 |
+| `操作` | `Operation` | `操作` | 已从 EN/JA 两表删除 |
+| `次数` | `Count` | `回数` | 已从 EN/JA 两表删除（已用 `{0} 次`） |
+| `版本` | `Version` | `バージョン` | 已从 EN/JA 两表删除 |
+| `诊断` | `Diagnostics` | `診断` | 已从 EN/JA 两表删除（页面用的是 `网络诊断` / `诊断` 以外的实际 key） |
+| `次` | `times` | `回` | 已从 EN/JA 两表删除（已用 `{0} 次`） |
+
+另：原 `成功率`、`平均/最大` 两个旧 key 在 `DiagnosticsPage` 改为整句模板后也不再被引用，已随本轮从两表删除。

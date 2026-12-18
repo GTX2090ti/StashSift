@@ -804,7 +804,7 @@ struct PerformerListPage {
     if (this.panel === 'merge') {
       Column() {
         PickerSheet({
-          title: '合并到',
+          title: L10n.translate('合并到'),
           items: this.pickItems,
           theme: this.theme,
           confirming: this.busy,

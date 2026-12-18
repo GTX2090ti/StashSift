@@ -3094,7 +3094,7 @@ export class StashApi {
       const arr = errs as Record<string, Object>[]
       if (arr.length > 0) {
         const mv = arr[0]['message']
-        throw new ApiException(mv === undefined || mv === null ? '导出失败' : mv as string)
+        throw new ApiException(mv === undefined || mv === null ? L10n.translate('导出失败') : mv as string)
       }
     }
     const data = env['data']

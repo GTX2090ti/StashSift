@@ -5,6 +5,7 @@ import { GlassTheme, currentGlassTheme } from '../common/GlassUtils'
 import { Pressable } from './Pressable'
 import { PAD_PAGE, RADIUS_CHIP, GAP_M } from '../common/Responsive'
 import { tapFeedback } from '../common/Haptics'
+import { L10n } from '../settings/L10n'
 
 export class PickerItem {
   id: string = ''
@@ -144,11 +145,11 @@ export struct PickerSheet {
       }
 
       Row() {
-        Text(this.pickedId.length > 0 ? '已选 1 项' : '请选择目标')
+        Text(this.pickedId.length > 0 ? L10n.translate('已选 1 项') : L10n.translate('请选择目标'))
           .fontSize(12)
           .fontColor(this.theme.textSecondary)
           .layoutWeight(1)
-        Button('取消')
+        Button(L10n.translate('取消'))
           .height(34)
           .fontSize(13)
           .backgroundColor(this.theme.chipBg)
@@ -158,7 +159,7 @@ export struct PickerSheet {
             tapFeedback()
             this.onClose()
           })
-        Button(this.confirming ? '处理中…' : '确定')
+        Button(this.confirming ? L10n.translate('处理中…') : L10n.translate('确定'))
           .height(34)
           .fontSize(13)
           .backgroundColor(this.theme.brandColor)

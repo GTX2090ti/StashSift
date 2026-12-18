@@ -145,7 +145,7 @@ struct DataExportPage {
       Scroll() {
         Column() {
           Column() {
-          GlassCard({ style: GlassStyle.REGULAR, title: '导出内容', theme: this.theme }) {
+          GlassCard({ style: GlassStyle.REGULAR, title: L10n.translate('导出内容'), theme: this.theme }) {
             Column() {
               Flex({ wrap: FlexWrap.Wrap }) {
                 ForEach(this.types, (t: ExportType) => {
@@ -179,7 +179,7 @@ struct DataExportPage {
           .width('100%')
           .margin({ bottom: 12 })
 
-          Button(this.busy ? '导出中…' : '开始导出')
+          Button(this.busy ? L10n.translate('导出中…') : L10n.translate('开始导出'))
             .width('100%')
             .height(44)
             .fontSize(15)
