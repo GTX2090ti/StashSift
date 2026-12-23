@@ -655,7 +655,7 @@ struct ScrapePage {
       return
     }
 
-    // 4) 写回关联（空数组 / 空字符串在 API 层会被忽略，等价于「不修改」）
+    // 4) 写回关联（传入「当前 + 新增」的完整目标集合，空数组即清空对应关联）
     try {
       // 链接：与已有并集去重（允许追加）
       const urls: string[] = curUrls.slice()

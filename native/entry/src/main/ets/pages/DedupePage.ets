@@ -294,7 +294,12 @@ struct DedupePage {
     this.busy = true
     try {
       const api = new StashApi(AppSettings.instance.baseUrl, AppSettings.instance.apiKey)
-      await api.destroyScenes(ids, withFile)
+      const ok: boolean = await api.destroyScenes(ids, withFile)
+      if (!ok) {
+        this.message = '删除失败：服务端没有返回结果'
+        this.busy = false
+        return
+      }
       this.closeConfirm()
       await this.scan()
       this.message = '已删除 ' + ids.length.toString() + ' 条重复项' +
@@ -319,7 +324,12 @@ struct DedupePage {
     this.busy = true
     try {
       const api = new StashApi(AppSettings.instance.baseUrl, AppSettings.instance.apiKey)
-      await api.mergeScenes(ids, g.keepId, true, true)
+      const ok: boolean = await api.mergeScenes(ids, g.keepId, true, true)
+      if (!ok) {
+        this.message = '合并失败：服务端没有返回结果'
+        this.busy = false
+        return
+      }
       await this.scan()
       this.message = '已合并 ' + ids.length.toString() + ' 条到所选保留项'
     } catch (e) {

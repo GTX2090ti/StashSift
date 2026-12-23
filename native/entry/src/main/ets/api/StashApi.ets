@@ -2104,7 +2104,10 @@ export class StashApi {
     return this.mutationOk(await this.query(m, '{"i":' + i + '}', 20000), 'groupDestroy')
   }
 
-  /** 更新短片的关联（工作室 / 演员 / 标签），空字符串或空数组表示不改 */
+  /**
+   * 更新短片的关联（工作室 / 演员 / 标签 / URL）。
+   * 数组是完整目标集合：空数组会清空对应关联；工作室由 clearStudio 决定是否清空。
+   */
   async updateSceneMeta(
     id: string, studioId: string, performerIds: string[], tagIds: string[],
     clearStudio: boolean = false, urls: string[] = []
@@ -2118,17 +2121,12 @@ export class StashApi {
     } else if (clearStudio) {
       input = input + ',"studio_id":null'
     }
-    if (urls.length > 0) {
-      input = input + ',"urls":' + JSON.stringify(urls)
-    }
-    if (performerIds.length > 0) {
-      input = input + ',"performer_ids":' + JSON.stringify(performerIds)
-    }
-    if (tagIds.length > 0) {
-      input = input + ',"tag_ids":' + JSON.stringify(tagIds)
-    }
+    input = input + ',"urls":' + JSON.stringify(urls)
+    input = input + ',"performer_ids":' + JSON.stringify(performerIds)
+    input = input + ',"tag_ids":' + JSON.stringify(tagIds)
     input = input + '}'
     const text: string = await this.query(m, '{"input":' + input + '}', 15000)
+    this.throwIfErrors(text)
     const env = JSON.parse(text) as SceneUpdateEnvelope
     const data: SceneUpdateData | undefined = env.data
     if (data === undefined) {
@@ -2636,7 +2634,8 @@ export class StashApi {
     const vars: string = '{"input":{"id":' + JSON.stringify(id) +
       ',"delete_file":' + (deleteFile ? 'true' : 'false') + ',"delete_generated":false}}'
     const text: string = await this.query(gq, vars, 20000)
-    return text.length > 0
+    this.throwIfErrors(text)
+    return this.mutationOk(text, 'sceneDestroy')
   }
 
   /** 批量删除短片 */
@@ -2653,7 +2652,8 @@ export class StashApi {
     const vars: string = '{"input":{"ids":' + arr +
       ',"delete_file":' + (deleteFile ? 'true' : 'false') + ',"delete_generated":false}}'
     const text: string = await this.query(gq, vars, 60000)
-    return text.length > 0
+    this.throwIfErrors(text)
+    return this.mutationOk(text, 'scenesDestroy')
   }
 
   /** 合并短片：把 source 并入 destination */
@@ -2678,7 +2678,8 @@ export class StashApi {
     }
     vars = vars + '}}'
     const text: string = await this.query(gq, vars, 60000)
-    return text.length > 0
+    this.throwIfErrors(text)
+    return this.mutationOk(text, 'sceneMerge')
   }
 
   /* ---------- stash-box 识别 ---------- */

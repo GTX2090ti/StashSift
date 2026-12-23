@@ -442,7 +442,12 @@ struct SceneDetailPage {
   private async doDelete(): Promise<void> {
     this.busy = true
     try {
-      await this.api().destroyScene(this.sceneId, false)
+      const ok: boolean = await this.api().destroyScene(this.sceneId, false)
+      if (!ok) {
+        this.say('删除失败：服务端未返回结果')
+        this.busy = false
+        return
+      }
       this.say('已删除')
       bumpScenes()
       router.back()
@@ -525,8 +530,11 @@ struct SceneDetailPage {
           urlLines.push(u)
         }
       }
-      await this.api().updateSceneMeta(this.sceneId, this.editStudioId,
+      const okMeta: boolean = await this.api().updateSceneMeta(this.sceneId, this.editStudioId,
         this.editPerfIds, this.editTagIds, this.editStudioCleared, urlLines)
+      if (!okMeta) {
+        throw new Error('关联字段未写入（服务端未返回 id）')
+      }
       this.scene.title = this.editTitle
       this.scene.date = this.editDate
       this.scene.code = this.editCode
@@ -1415,49 +1423,6 @@ struct SceneDetailPage {
     return n
   }
 
-  /** 用已刮削的那条数据生成 SceneUpdateInput.values */
-  private buildMergeValues(s: Scene): string {
-    let v: string = '{"id":' + JSON.stringify(s.id)
-    if (s.title.length > 0) {
-      v = v + ',"title":' + JSON.stringify(s.title)
-    }
-    if (s.date.length > 0) {
-      v = v + ',"date":' + JSON.stringify(s.date)
-    }
-    if (s.details.length > 0) {
-      v = v + ',"details":' + JSON.stringify(s.details)
-    }
-    if (s.code.length > 0) {
-      v = v + ',"code":' + JSON.stringify(s.code)
-    }
-    if (s.director.length > 0) {
-      v = v + ',"director":' + JSON.stringify(s.director)
-    }
-    if (s.poster.length > 0) {
-      v = v + ',"cover_image":' + JSON.stringify(s.poster)
-    }
-    if (s.urls.length > 0) {
-      v = v + ',"urls":' + JSON.stringify(s.urls)
-    }
-    if (s.studioId.length > 0) {
-      v = v + ',"studio_id":' + JSON.stringify(s.studioId)
-    }
-    const pids: string[] = []
-    for (let i = 0; i < s.performerRefs.length; i++) {
-      if (s.performerRefs[i].id.length > 0) {
-        pids.push(s.performerRefs[i].id)
-      }
-    }
-    if (pids.length > 0) {
-      v = v + ',"performer_ids":' + JSON.stringify(pids)
-    }
-    if (s.tagIds.length > 0) {
-      v = v + ',"tag_ids":' + JSON.stringify(s.tagIds)
-    }
-    v = v + '}'
-    return v
-  }
-
   private async doMerge(destId: string, destTitle: string): Promise<void> {
     this.busy = true
     try {
@@ -1468,15 +1433,26 @@ struct SceneDetailPage {
       if (destDto !== null) {
         destScore = this.scrapedScore(Scene.fromDto(destDto))
       }
+      // sceneMerge 不传 values 时保留 destination 的元数据，只把 source 的文件/历史并过去；
+      // 因此让刮削更完整的那条担任 destination，就不需要再覆盖式写回元数据。
+      let ok: boolean = false
       if (curScore > destScore) {
         // 当前这条刮得更完整：以它为主文件，把对方并进来
-        await this.api().mergeScenes([destId], this.sceneId, true, true, '')
-        this.say('已合并，已刮削的这条作为主文件')
+        ok = await this.api().mergeScenes([destId], this.sceneId, true, true, '')
+        if (ok) {
+          this.say('已合并，已刮削的这条作为主文件')
+        }
       } else {
-        // 对方更完整（或一样）：并到对方，必要时把当前数据覆盖过去
-        const values: string = curScore > destScore ? this.buildMergeValues(this.scene) : ''
-        await this.api().mergeScenes([this.sceneId], destId, true, true, values)
-        this.say('已合并到：' + destTitle)
+        // 对方更完整（或一样）：并到对方
+        ok = await this.api().mergeScenes([this.sceneId], destId, true, true, '')
+        if (ok) {
+          this.say('已合并到：' + destTitle)
+        }
+      }
+      if (!ok) {
+        this.say('合并失败：服务端未返回结果')
+        this.busy = false
+        return
       }
       bumpScenes()
       this.mergeMode = false

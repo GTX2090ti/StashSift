@@ -5,11 +5,11 @@
 - 扫描口径：状态机剥离 `//` 与 `/* ... */` 注释后提取所有单引号 / 双引号 / 反引号字符串字面量；取其中包含 CJK 统一表意文字（U+4E00–U+9FFF）或全角标点（U+FF00–U+FFEF，含全角括号、冒号、分号、逗号、感叹号、问号等）及全角空格（U+3000）的字面量；直接作为 `L10n.translate(...)` 参数的字面量 key 视为「已走 L10n」，不计入硬编码；其余一律计入。
 - 分类口径：**独立字面量** = 该字面量不参与 `+` 拼接；**拼接行** = 该字面量是 `+` 拼接的一部分（通常需要整句模板化，如 `TextTemplate.fill(L10n.translate('…{0}…'), [...])`）。
 - 说明：已接入 `L10n.translate(...)` 或 `L10N_KEY_*` 常量的文案不会再列在下面（每轮重跑本脚本即可把已接线项从清单中移除）。
-- 当前：40 个文件 / 1652 处（独立字面量 1206 处 / 拼接行 446 处）。
+- 当前：40 个文件 / 1657 处（独立字面量 1211 处 / 拼接行 446 处）。
 
 ## 一、独立字面量（按文件分组，按数量降序）
 
-### `pages/SceneDetailPage.ets`（181 处）
+### `pages/SceneDetailPage.ets`（184 处）
 
 - `pages/SceneDetailPage.ets:210` — `已刷新`
 - `pages/SceneDetailPage.ets:212` — `刷新失败：这条已不存在`
@@ -23,175 +23,178 @@
 - `pages/SceneDetailPage.ets:426` — `将从资料库移除这条记录，视频文件保留。确定继续？`
 - `pages/SceneDetailPage.ets:428` — `取消`
 - `pages/SceneDetailPage.ets:433` — `删除`
-- `pages/SceneDetailPage.ets:446` — `已删除`
-- `pages/SceneDetailPage.ets:558` — `已保存`
-- `pages/SceneDetailPage.ets:561` — `字段已保存，但集合关联保存失败`
-- `pages/SceneDetailPage.ets:776` — `服务端没有配置 BOX 源`
-- `pages/SceneDetailPage.ets:859` — `请先选择一个 BOX 源`
-- `pages/SceneDetailPage.ets:863` — `请先选择一个 BOX 源`
-- `pages/SceneDetailPage.ets:886` — `智能选择未找到结果：请检查短片/演员信息或手动选源`
-- `pages/SceneDetailPage.ets:900` — `没有找到候选：换一个源，或确认短片信息（番号/标题）再试`
-- `pages/SceneDetailPage.ets:913` — `这个 BOX 源不支持按短片刮削：换一个源再试。`
-- `pages/SceneDetailPage.ets:916` — `BOX 源拒绝访问（403）：检查服务端该源的 API Key 是否有效。`
-- `pages/SceneDetailPage.ets:919` — `BOX 源没找到这条短片（404）：换一个源再试。`
-- `pages/SceneDetailPage.ets:921` — `超时`
-- `pages/SceneDetailPage.ets:922` — `刮削超时：BOX 源响应太慢，稍后重试或换一个源。`
-- `pages/SceneDetailPage.ets:925` — `刮削器返回了空结果，换一个源试试。`
-- `pages/SceneDetailPage.ets:933` — `智能选择未找到结果：请检查短片/演员信息或手动选源`
-- `pages/SceneDetailPage.ets:949` — `（无标题）`
-- `pages/SceneDetailPage.ets:1094` — `写回失败：读取当前短片失败（可能已不存在）`
-- `pages/SceneDetailPage.ets:1156` — `写回失败：基础字段写回失败（服务端未返回 id）`
-- `pages/SceneDetailPage.ets:1226` — `关联字段写回失败（服务端未返回 id），基础字段已写入`
-- `pages/SceneDetailPage.ets:1230` — `写回成功`
-- `pages/SceneDetailPage.ets:1291` — `已跳过，可换一个源再刮`
-- `pages/SceneDetailPage.ets:1297` — `清除刮削数据`
-- `pages/SceneDetailPage.ets:1298` — `会清空这条的标题、简介、日期、番号、导演、URL、工作室、演员、标签。\n文件本身不受影响。`
-- `pages/SceneDetailPage.ets:1299` — `取消`
-- `pages/SceneDetailPage.ets:1301` — `清除`
-- `pages/SceneDetailPage.ets:1321` — `已清除刮削数据`
-- `pages/SceneDetailPage.ets:1324` — `清除失败`
-- `pages/SceneDetailPage.ets:1342` — `操作失败：服务端未返回结果`
-- `pages/SceneDetailPage.ets:1352` — `（已自动创建 FAVORITE 标签）`
-- `pages/SceneDetailPage.ets:1353` — `已取消收藏`
-- `pages/SceneDetailPage.ets:1374` — `确认合并`
-- `pages/SceneDetailPage.ets:1375` — `（无标题）`
-- `pages/SceneDetailPage.ets:1378` — `取消`
-- `pages/SceneDetailPage.ets:1383` — `合并`
-- `pages/SceneDetailPage.ets:1474` — `已合并，已刮削的这条作为主文件`
-- `pages/SceneDetailPage.ets:1501` — `已设为主文件`
-- `pages/SceneDetailPage.ets:1503` — `设置失败：服务端未返回 id`
-- `pages/SceneDetailPage.ets:1531` — `已收藏`
-- `pages/SceneDetailPage.ets:1531` — `收藏`
-- `pages/SceneDetailPage.ets:1601` — `按名称 / URL 刮削`
-- `pages/SceneDetailPage.ets:1603` — `Fantia 刮削`
-- `pages/SceneDetailPage.ets:1626` — `刮削中…`
-- `pages/SceneDetailPage.ets:1626` — `刮削`
-- `pages/SceneDetailPage.ets:1662` — `编辑短片`
-- `pages/SceneDetailPage.ets:1665` — `标题`
-- `pages/SceneDetailPage.ets:1666` — `标题`
-- `pages/SceneDetailPage.ets:1675` — `日期`
-- `pages/SceneDetailPage.ets:1687` — `编号`
-- `pages/SceneDetailPage.ets:1688` — `如 ABC-123`
-- `pages/SceneDetailPage.ets:1700` — `导演`
-- `pages/SceneDetailPage.ets:1701` — `导演`
-- `pages/SceneDetailPage.ets:1714` — `详情`
-- `pages/SceneDetailPage.ets:1715` — `简介 / 备注`
-- `pages/SceneDetailPage.ets:1725` — `已整理`
-- `pages/SceneDetailPage.ets:1735` — `工作室`
-- `pages/SceneDetailPage.ets:1765` — `选择`
-- `pages/SceneDetailPage.ets:1777` — `新建`
-- `pages/SceneDetailPage.ets:1813` — `选择`
-- `pages/SceneDetailPage.ets:1825` — `新建`
-- `pages/SceneDetailPage.ets:1861` — `选择`
-- `pages/SceneDetailPage.ets:1873` — `新建`
-- `pages/SceneDetailPage.ets:1910` — `+ 添加`
-- `pages/SceneDetailPage.ets:1920` — `URL（每行一个）`
-- `pages/SceneDetailPage.ets:1948` — `取消`
-- `pages/SceneDetailPage.ets:1963` — `保存中…`
-- `pages/SceneDetailPage.ets:1963` — `保存`
-- `pages/SceneDetailPage.ets:1997` — `请输入名称`
-- `pages/SceneDetailPage.ets:2012` — `新建工作室失败`
-- `pages/SceneDetailPage.ets:2025` — `新建演员失败`
-- `pages/SceneDetailPage.ets:2038` — `新建标签失败`
-- `pages/SceneDetailPage.ets:2051` — `新建工作室`
-- `pages/SceneDetailPage.ets:2051` — `新建演员`
-- `pages/SceneDetailPage.ets:2051` — `新建标签`
-- `pages/SceneDetailPage.ets:2060` — `关闭`
-- `pages/SceneDetailPage.ets:2067` — `输入名称`
-- `pages/SceneDetailPage.ets:2081` — `创建中…`
-- `pages/SceneDetailPage.ets:2081` — `创建`
-- `pages/SceneDetailPage.ets:2099` — `选择工作室`
-- `pages/SceneDetailPage.ets:2099` — `选择演员`
-- `pages/SceneDetailPage.ets:2099` — `选择标签`
-- `pages/SceneDetailPage.ets:2110` — `关闭`
-- `pages/SceneDetailPage.ets:2117` — `搜索名称`
-- `pages/SceneDetailPage.ets:2131` — `搜索`
-- `pages/SceneDetailPage.ets:2143` — `加载中…`
-- `pages/SceneDetailPage.ets:2156` — `选择`
-- `pages/SceneDetailPage.ets:2185` — `关闭`
-- `pages/SceneDetailPage.ets:2192` — `搜索集合名称`
-- `pages/SceneDetailPage.ets:2206` — `搜索`
-- `pages/SceneDetailPage.ets:2218` — `加载中…`
-- `pages/SceneDetailPage.ets:2222` — `没有匹配的集合`
-- `pages/SceneDetailPage.ets:2226` — `（无名称）`
-- `pages/SceneDetailPage.ets:2231` — `已选`
-- `pages/SceneDetailPage.ets:2240` — `选择`
-- `pages/SceneDetailPage.ets:2259` — `合并到另一条短片`
-- `pages/SceneDetailPage.ets:2261` — `当前这条会并入你选中的目标，播放记录与 O 计数一起带过去`
-- `pages/SceneDetailPage.ets:2265` — `搜索标题 / 编号`
-- `pages/SceneDetailPage.ets:2279` — `搜索`
-- `pages/SceneDetailPage.ets:2291` — `加载中…`
-- `pages/SceneDetailPage.ets:2295` — `没有可选短片`
-- `pages/SceneDetailPage.ets:2303` — `（无标题）`
-- `pages/SceneDetailPage.ets:2314` — `选它`
-- `pages/SceneDetailPage.ets:2329` — `取消`
-- `pages/SceneDetailPage.ets:2346` — `BOX 刮削`
-- `pages/SceneDetailPage.ets:2348` — `选择 BOX 源后点「开始刮削」，或选「智能」自动尝试所有源；从候选中挑一条手动写回。标题、简介、日期、URL 只补空缺，已有内容不覆盖。`
-- `pages/SceneDetailPage.ets:2354` — `允许新建工作室 / 演员 / 标签`
-- `pages/SceneDetailPage.ets:2377` — `智能`
-- `pages/SceneDetailPage.ets:2421` — `正在刮削…`
-- `pages/SceneDetailPage.ets:2421` — `智能刮削`
-- `pages/SceneDetailPage.ets:2421` — `开始刮削`
-- `pages/SceneDetailPage.ets:2442` — `重试`
-- `pages/SceneDetailPage.ets:2465` — `取消`
-- `pages/SceneDetailPage.ets:2541` — `选择要写回的字段（只补空缺，不覆盖已有内容）`
-- `pages/SceneDetailPage.ets:2543` — `标题`
-- `pages/SceneDetailPage.ets:2544` — `详情`
-- `pages/SceneDetailPage.ets:2545` — `日期`
-- `pages/SceneDetailPage.ets:2547` — `工作室`
-- `pages/SceneDetailPage.ets:2548` — `演员`
-- `pages/SceneDetailPage.ets:2549` — `标签`
-- `pages/SceneDetailPage.ets:2560` — `写回中…`
-- `pages/SceneDetailPage.ets:2560` — `写回`
-- `pages/SceneDetailPage.ets:2573` — `都不是，跳过`
-- `pages/SceneDetailPage.ets:2675` — `没有可用浏览器，网址已复制`
-- `pages/SceneDetailPage.ets:2685` — `没有可复制的内容`
-- `pages/SceneDetailPage.ets:2833` — `下拉刷新详情`
-- `pages/SceneDetailPage.ets:2838` — `（无标题）`
-- `pages/SceneDetailPage.ets:2846` — `刮削中…`
-- `pages/SceneDetailPage.ets:2852` — `编辑中`
-- `pages/SceneDetailPage.ets:2852` — `编辑`
-- `pages/SceneDetailPage.ets:2859` — `合并中`
-- `pages/SceneDetailPage.ets:2859` — `合并`
-- `pages/SceneDetailPage.ets:2866` — `删除`
-- `pages/SceneDetailPage.ets:2888` — `基本情報`
-- `pages/SceneDetailPage.ets:2889` — `日期`
-- `pages/SceneDetailPage.ets:2891` — `番号`
-- `pages/SceneDetailPage.ets:2894` — `导演`
-- `pages/SceneDetailPage.ets:2896` — `字幕`
-- `pages/SceneDetailPage.ets:2897` — `O 计数`
-- `pages/SceneDetailPage.ets:2898` — `已看次数`
-- `pages/SceneDetailPage.ets:2899` — `分辨率`
-- `pages/SceneDetailPage.ets:2900` — `时长`
-- `pages/SceneDetailPage.ets:2901` — `整理`
-- `pages/SceneDetailPage.ets:2901` — `已整理`
-- `pages/SceneDetailPage.ets:2901` — `未整理`
-- `pages/SceneDetailPage.ets:2902` — `创建时间`
-- `pages/SceneDetailPage.ets:2903` — `修改时间`
-- `pages/SceneDetailPage.ets:2905` — `评分`
-- `pages/SceneDetailPage.ets:2920` — `清除刮削`
-- `pages/SceneDetailPage.ets:2924` — `已整理`
-- `pages/SceneDetailPage.ets:2924` — `整理`
-- `pages/SceneDetailPage.ets:2928` — `封面`
-- `pages/SceneDetailPage.ets:2942` — `工作室`
-- `pages/SceneDetailPage.ets:2944` — `未知工作室`
-- `pages/SceneDetailPage.ets:2999` — ` · 拍摄时年龄`
-- `pages/SceneDetailPage.ets:3001` — `没有演员信息`
-- `pages/SceneDetailPage.ets:3090` — `该条目合并了多个文件`
-- `pages/SceneDetailPage.ets:3097` — `主`
-- `pages/SceneDetailPage.ets:3111` — `设为主文件`
-- `pages/SceneDetailPage.ets:3115` — `复制`
-- `pages/SceneDetailPage.ets:3163` — `文件夹`
-- `pages/SceneDetailPage.ets:3173` — `复制`
-- `pages/SceneDetailPage.ets:3185` — `路径`
-- `pages/SceneDetailPage.ets:3186` — `大小`
-- `pages/SceneDetailPage.ets:3187` — `时长`
-- `pages/SceneDetailPage.ets:3188` — `修改时间`
-- `pages/SceneDetailPage.ets:3190` — `编码`
-- `pages/SceneDetailPage.ets:3200` — `文件名`
-- `pages/SceneDetailPage.ets:3207` — `复制`
-- `pages/SceneDetailPage.ets:3212` — `文件夹`
-- `pages/SceneDetailPage.ets:3219` — `复制`
+- `pages/SceneDetailPage.ets:447` — `删除失败：服务端未返回结果`
+- `pages/SceneDetailPage.ets:451` — `已删除`
+- `pages/SceneDetailPage.ets:536` — `关联字段未写入（服务端未返回 id）`
+- `pages/SceneDetailPage.ets:566` — `已保存`
+- `pages/SceneDetailPage.ets:569` — `字段已保存，但集合关联保存失败`
+- `pages/SceneDetailPage.ets:784` — `服务端没有配置 BOX 源`
+- `pages/SceneDetailPage.ets:867` — `请先选择一个 BOX 源`
+- `pages/SceneDetailPage.ets:871` — `请先选择一个 BOX 源`
+- `pages/SceneDetailPage.ets:894` — `智能选择未找到结果：请检查短片/演员信息或手动选源`
+- `pages/SceneDetailPage.ets:908` — `没有找到候选：换一个源，或确认短片信息（番号/标题）再试`
+- `pages/SceneDetailPage.ets:921` — `这个 BOX 源不支持按短片刮削：换一个源再试。`
+- `pages/SceneDetailPage.ets:924` — `BOX 源拒绝访问（403）：检查服务端该源的 API Key 是否有效。`
+- `pages/SceneDetailPage.ets:927` — `BOX 源没找到这条短片（404）：换一个源再试。`
+- `pages/SceneDetailPage.ets:929` — `超时`
+- `pages/SceneDetailPage.ets:930` — `刮削超时：BOX 源响应太慢，稍后重试或换一个源。`
+- `pages/SceneDetailPage.ets:933` — `刮削器返回了空结果，换一个源试试。`
+- `pages/SceneDetailPage.ets:941` — `智能选择未找到结果：请检查短片/演员信息或手动选源`
+- `pages/SceneDetailPage.ets:957` — `（无标题）`
+- `pages/SceneDetailPage.ets:1102` — `写回失败：读取当前短片失败（可能已不存在）`
+- `pages/SceneDetailPage.ets:1164` — `写回失败：基础字段写回失败（服务端未返回 id）`
+- `pages/SceneDetailPage.ets:1234` — `关联字段写回失败（服务端未返回 id），基础字段已写入`
+- `pages/SceneDetailPage.ets:1238` — `写回成功`
+- `pages/SceneDetailPage.ets:1299` — `已跳过，可换一个源再刮`
+- `pages/SceneDetailPage.ets:1305` — `清除刮削数据`
+- `pages/SceneDetailPage.ets:1306` — `会清空这条的标题、简介、日期、番号、导演、URL、工作室、演员、标签。\n文件本身不受影响。`
+- `pages/SceneDetailPage.ets:1307` — `取消`
+- `pages/SceneDetailPage.ets:1309` — `清除`
+- `pages/SceneDetailPage.ets:1329` — `已清除刮削数据`
+- `pages/SceneDetailPage.ets:1332` — `清除失败`
+- `pages/SceneDetailPage.ets:1350` — `操作失败：服务端未返回结果`
+- `pages/SceneDetailPage.ets:1360` — `（已自动创建 FAVORITE 标签）`
+- `pages/SceneDetailPage.ets:1361` — `已取消收藏`
+- `pages/SceneDetailPage.ets:1382` — `确认合并`
+- `pages/SceneDetailPage.ets:1383` — `（无标题）`
+- `pages/SceneDetailPage.ets:1386` — `取消`
+- `pages/SceneDetailPage.ets:1391` — `合并`
+- `pages/SceneDetailPage.ets:1443` — `已合并，已刮削的这条作为主文件`
+- `pages/SceneDetailPage.ets:1453` — `合并失败：服务端未返回结果`
+- `pages/SceneDetailPage.ets:1477` — `已设为主文件`
+- `pages/SceneDetailPage.ets:1479` — `设置失败：服务端未返回 id`
+- `pages/SceneDetailPage.ets:1507` — `已收藏`
+- `pages/SceneDetailPage.ets:1507` — `收藏`
+- `pages/SceneDetailPage.ets:1577` — `按名称 / URL 刮削`
+- `pages/SceneDetailPage.ets:1579` — `Fantia 刮削`
+- `pages/SceneDetailPage.ets:1602` — `刮削中…`
+- `pages/SceneDetailPage.ets:1602` — `刮削`
+- `pages/SceneDetailPage.ets:1638` — `编辑短片`
+- `pages/SceneDetailPage.ets:1641` — `标题`
+- `pages/SceneDetailPage.ets:1642` — `标题`
+- `pages/SceneDetailPage.ets:1651` — `日期`
+- `pages/SceneDetailPage.ets:1663` — `编号`
+- `pages/SceneDetailPage.ets:1664` — `如 ABC-123`
+- `pages/SceneDetailPage.ets:1676` — `导演`
+- `pages/SceneDetailPage.ets:1677` — `导演`
+- `pages/SceneDetailPage.ets:1690` — `详情`
+- `pages/SceneDetailPage.ets:1691` — `简介 / 备注`
+- `pages/SceneDetailPage.ets:1701` — `已整理`
+- `pages/SceneDetailPage.ets:1711` — `工作室`
+- `pages/SceneDetailPage.ets:1741` — `选择`
+- `pages/SceneDetailPage.ets:1753` — `新建`
+- `pages/SceneDetailPage.ets:1789` — `选择`
+- `pages/SceneDetailPage.ets:1801` — `新建`
+- `pages/SceneDetailPage.ets:1837` — `选择`
+- `pages/SceneDetailPage.ets:1849` — `新建`
+- `pages/SceneDetailPage.ets:1886` — `+ 添加`
+- `pages/SceneDetailPage.ets:1896` — `URL（每行一个）`
+- `pages/SceneDetailPage.ets:1924` — `取消`
+- `pages/SceneDetailPage.ets:1939` — `保存中…`
+- `pages/SceneDetailPage.ets:1939` — `保存`
+- `pages/SceneDetailPage.ets:1973` — `请输入名称`
+- `pages/SceneDetailPage.ets:1988` — `新建工作室失败`
+- `pages/SceneDetailPage.ets:2001` — `新建演员失败`
+- `pages/SceneDetailPage.ets:2014` — `新建标签失败`
+- `pages/SceneDetailPage.ets:2027` — `新建工作室`
+- `pages/SceneDetailPage.ets:2027` — `新建演员`
+- `pages/SceneDetailPage.ets:2027` — `新建标签`
+- `pages/SceneDetailPage.ets:2036` — `关闭`
+- `pages/SceneDetailPage.ets:2043` — `输入名称`
+- `pages/SceneDetailPage.ets:2057` — `创建中…`
+- `pages/SceneDetailPage.ets:2057` — `创建`
+- `pages/SceneDetailPage.ets:2075` — `选择工作室`
+- `pages/SceneDetailPage.ets:2075` — `选择演员`
+- `pages/SceneDetailPage.ets:2075` — `选择标签`
+- `pages/SceneDetailPage.ets:2086` — `关闭`
+- `pages/SceneDetailPage.ets:2093` — `搜索名称`
+- `pages/SceneDetailPage.ets:2107` — `搜索`
+- `pages/SceneDetailPage.ets:2119` — `加载中…`
+- `pages/SceneDetailPage.ets:2132` — `选择`
+- `pages/SceneDetailPage.ets:2161` — `关闭`
+- `pages/SceneDetailPage.ets:2168` — `搜索集合名称`
+- `pages/SceneDetailPage.ets:2182` — `搜索`
+- `pages/SceneDetailPage.ets:2194` — `加载中…`
+- `pages/SceneDetailPage.ets:2198` — `没有匹配的集合`
+- `pages/SceneDetailPage.ets:2202` — `（无名称）`
+- `pages/SceneDetailPage.ets:2207` — `已选`
+- `pages/SceneDetailPage.ets:2216` — `选择`
+- `pages/SceneDetailPage.ets:2235` — `合并到另一条短片`
+- `pages/SceneDetailPage.ets:2237` — `当前这条会并入你选中的目标，播放记录与 O 计数一起带过去`
+- `pages/SceneDetailPage.ets:2241` — `搜索标题 / 编号`
+- `pages/SceneDetailPage.ets:2255` — `搜索`
+- `pages/SceneDetailPage.ets:2267` — `加载中…`
+- `pages/SceneDetailPage.ets:2271` — `没有可选短片`
+- `pages/SceneDetailPage.ets:2279` — `（无标题）`
+- `pages/SceneDetailPage.ets:2290` — `选它`
+- `pages/SceneDetailPage.ets:2305` — `取消`
+- `pages/SceneDetailPage.ets:2322` — `BOX 刮削`
+- `pages/SceneDetailPage.ets:2324` — `选择 BOX 源后点「开始刮削」，或选「智能」自动尝试所有源；从候选中挑一条手动写回。标题、简介、日期、URL 只补空缺，已有内容不覆盖。`
+- `pages/SceneDetailPage.ets:2330` — `允许新建工作室 / 演员 / 标签`
+- `pages/SceneDetailPage.ets:2353` — `智能`
+- `pages/SceneDetailPage.ets:2397` — `正在刮削…`
+- `pages/SceneDetailPage.ets:2397` — `智能刮削`
+- `pages/SceneDetailPage.ets:2397` — `开始刮削`
+- `pages/SceneDetailPage.ets:2418` — `重试`
+- `pages/SceneDetailPage.ets:2441` — `取消`
+- `pages/SceneDetailPage.ets:2517` — `选择要写回的字段（只补空缺，不覆盖已有内容）`
+- `pages/SceneDetailPage.ets:2519` — `标题`
+- `pages/SceneDetailPage.ets:2520` — `详情`
+- `pages/SceneDetailPage.ets:2521` — `日期`
+- `pages/SceneDetailPage.ets:2523` — `工作室`
+- `pages/SceneDetailPage.ets:2524` — `演员`
+- `pages/SceneDetailPage.ets:2525` — `标签`
+- `pages/SceneDetailPage.ets:2536` — `写回中…`
+- `pages/SceneDetailPage.ets:2536` — `写回`
+- `pages/SceneDetailPage.ets:2549` — `都不是，跳过`
+- `pages/SceneDetailPage.ets:2651` — `没有可用浏览器，网址已复制`
+- `pages/SceneDetailPage.ets:2661` — `没有可复制的内容`
+- `pages/SceneDetailPage.ets:2809` — `下拉刷新详情`
+- `pages/SceneDetailPage.ets:2814` — `（无标题）`
+- `pages/SceneDetailPage.ets:2822` — `刮削中…`
+- `pages/SceneDetailPage.ets:2828` — `编辑中`
+- `pages/SceneDetailPage.ets:2828` — `编辑`
+- `pages/SceneDetailPage.ets:2835` — `合并中`
+- `pages/SceneDetailPage.ets:2835` — `合并`
+- `pages/SceneDetailPage.ets:2842` — `删除`
+- `pages/SceneDetailPage.ets:2864` — `基本情報`
+- `pages/SceneDetailPage.ets:2865` — `日期`
+- `pages/SceneDetailPage.ets:2867` — `番号`
+- `pages/SceneDetailPage.ets:2870` — `导演`
+- `pages/SceneDetailPage.ets:2872` — `字幕`
+- `pages/SceneDetailPage.ets:2873` — `O 计数`
+- `pages/SceneDetailPage.ets:2874` — `已看次数`
+- `pages/SceneDetailPage.ets:2875` — `分辨率`
+- `pages/SceneDetailPage.ets:2876` — `时长`
+- `pages/SceneDetailPage.ets:2877` — `整理`
+- `pages/SceneDetailPage.ets:2877` — `已整理`
+- `pages/SceneDetailPage.ets:2877` — `未整理`
+- `pages/SceneDetailPage.ets:2878` — `创建时间`
+- `pages/SceneDetailPage.ets:2879` — `修改时间`
+- `pages/SceneDetailPage.ets:2881` — `评分`
+- `pages/SceneDetailPage.ets:2896` — `清除刮削`
+- `pages/SceneDetailPage.ets:2900` — `已整理`
+- `pages/SceneDetailPage.ets:2900` — `整理`
+- `pages/SceneDetailPage.ets:2904` — `封面`
+- `pages/SceneDetailPage.ets:2918` — `工作室`
+- `pages/SceneDetailPage.ets:2920` — `未知工作室`
+- `pages/SceneDetailPage.ets:2975` — ` · 拍摄时年龄`
+- `pages/SceneDetailPage.ets:2977` — `没有演员信息`
+- `pages/SceneDetailPage.ets:3066` — `该条目合并了多个文件`
+- `pages/SceneDetailPage.ets:3073` — `主`
+- `pages/SceneDetailPage.ets:3087` — `设为主文件`
+- `pages/SceneDetailPage.ets:3091` — `复制`
+- `pages/SceneDetailPage.ets:3139` — `文件夹`
+- `pages/SceneDetailPage.ets:3149` — `复制`
+- `pages/SceneDetailPage.ets:3161` — `路径`
+- `pages/SceneDetailPage.ets:3162` — `大小`
+- `pages/SceneDetailPage.ets:3163` — `时长`
+- `pages/SceneDetailPage.ets:3164` — `修改时间`
+- `pages/SceneDetailPage.ets:3166` — `编码`
+- `pages/SceneDetailPage.ets:3176` — `文件名`
+- `pages/SceneDetailPage.ets:3183` — `复制`
+- `pages/SceneDetailPage.ets:3188` — `文件夹`
+- `pages/SceneDetailPage.ets:3195` — `复制`
 
 ### `pages/PerformerDetailPage.ets`（113 处）
 
@@ -971,7 +974,7 @@
 - `pages/SettingsPage.ets:848` — `Stash 媒体库的鸿蒙原生客户端`
 - `pages/SettingsPage.ets:853` — `读取中…`
 
-### `pages/DedupePage.ets`（34 处）
+### `pages/DedupePage.ets`（36 处）
 
 - `pages/DedupePage.ets:69` — `正在扫描…`
 - `pages/DedupePage.ets:84` — `没有找到重复项（调大指纹距离再试）`
@@ -982,31 +985,33 @@
 - `pages/DedupePage.ets:244` — `当前保留`
 - `pages/DedupePage.ets:248` — `与所选一致`
 - `pages/DedupePage.ets:274` — `删除文件`
-- `pages/DedupePage.ets:301` — `（含磁盘文件）`
-- `pages/DedupePage.ets:301` — `（文件保留）`
-- `pages/DedupePage.ets:335` — `指纹距离`
-- `pages/DedupePage.ets:337` — `完全一致`
-- `pages/DedupePage.ets:358` — `0 = 完全一致；调大后会多出相似但不完全相同的条目`
-- `pages/DedupePage.ets:363` — `时长差`
-- `pages/DedupePage.ets:365` — `不限`
-- `pages/DedupePage.ets:386` — `0 = 不限；组内时长跨度超过阈值就整组隐藏（本地过滤，拖动即时生效）`
-- `pages/DedupePage.ets:399` — `处理中…`
-- `pages/DedupePage.ets:399` — `开始扫描`
-- `pages/DedupePage.ets:435` — `保留`
-- `pages/DedupePage.ets:511` — `合并到所选`
-- `pages/DedupePage.ets:526` — `删除其余`
-- `pages/DedupePage.ets:544` — `删除重复项`
-- `pages/DedupePage.ets:554` — `同时删除磁盘文件`
-- `pages/DedupePage.ets:555` — `默认只删库内记录，文件留在磁盘上`
-- `pages/DedupePage.ets:570` — `文件将被永久删除，无法恢复。请输入「删除文件」确认：`
-- `pages/DedupePage.ets:574` — `删除文件`
-- `pages/DedupePage.ets:588` — `取消`
-- `pages/DedupePage.ets:598` — `删除（含文件）`
-- `pages/DedupePage.ets:598` — `删除`
-- `pages/DedupePage.ets:655` — `正在扫描…`
-- `pages/DedupePage.ets:657` — `当前时长差下没有可显示的组，调大阈值试试`
-- `pages/DedupePage.ets:657` — `没有找到重复项`
-- `pages/DedupePage.ets:658` — `调好距离后点「开始扫描」`
+- `pages/DedupePage.ets:299` — `删除失败：服务端没有返回结果`
+- `pages/DedupePage.ets:306` — `（含磁盘文件）`
+- `pages/DedupePage.ets:306` — `（文件保留）`
+- `pages/DedupePage.ets:329` — `合并失败：服务端没有返回结果`
+- `pages/DedupePage.ets:345` — `指纹距离`
+- `pages/DedupePage.ets:347` — `完全一致`
+- `pages/DedupePage.ets:368` — `0 = 完全一致；调大后会多出相似但不完全相同的条目`
+- `pages/DedupePage.ets:373` — `时长差`
+- `pages/DedupePage.ets:375` — `不限`
+- `pages/DedupePage.ets:396` — `0 = 不限；组内时长跨度超过阈值就整组隐藏（本地过滤，拖动即时生效）`
+- `pages/DedupePage.ets:409` — `处理中…`
+- `pages/DedupePage.ets:409` — `开始扫描`
+- `pages/DedupePage.ets:445` — `保留`
+- `pages/DedupePage.ets:521` — `合并到所选`
+- `pages/DedupePage.ets:536` — `删除其余`
+- `pages/DedupePage.ets:554` — `删除重复项`
+- `pages/DedupePage.ets:564` — `同时删除磁盘文件`
+- `pages/DedupePage.ets:565` — `默认只删库内记录，文件留在磁盘上`
+- `pages/DedupePage.ets:580` — `文件将被永久删除，无法恢复。请输入「删除文件」确认：`
+- `pages/DedupePage.ets:584` — `删除文件`
+- `pages/DedupePage.ets:598` — `取消`
+- `pages/DedupePage.ets:608` — `删除（含文件）`
+- `pages/DedupePage.ets:608` — `删除`
+- `pages/DedupePage.ets:665` — `正在扫描…`
+- `pages/DedupePage.ets:667` — `当前时长差下没有可显示的组，调大阈值试试`
+- `pages/DedupePage.ets:667` — `没有找到重复项`
+- `pages/DedupePage.ets:668` — `调好距离后点「开始扫描」`
 
 ### `pages/TagsPage.ets`（25 处）
 
@@ -1262,7 +1267,7 @@
 - `api/StashApi.ets:1471` — `读取待整理计数失败：服务端未返回结果`
 - `api/StashApi.ets:1850` — `写入失败`
 - `api/StashApi.ets:1870` — `写入失败`
-- `api/StashApi.ets:2731` — `请至少选择一个识别来源`
+- `api/StashApi.ets:2732` — `请至少选择一个识别来源`
 
 ### `pages/Index.ets`（6 处）
 
@@ -1345,59 +1350,59 @@
 - `pages/SceneDetailPage.ets:394` — `操作失败：`
 - `pages/SceneDetailPage.ets:407` — `操作失败：`
 - `pages/SceneDetailPage.ets:418` — `操作失败：`
-- `pages/SceneDetailPage.ets:450` — `删除失败：`
-- `pages/SceneDetailPage.ets:458` — `评分失败：`
-- `pages/SceneDetailPage.ets:538` — `保存失败：`
-- `pages/SceneDetailPage.ets:561` — `字段已保存，集合保存失败：`
-- `pages/SceneDetailPage.ets:606` — `加载失败：`
-- `pages/SceneDetailPage.ets:707` — `加载集合失败：`
-- `pages/SceneDetailPage.ets:749` — `加载列表失败：`
-- `pages/SceneDetailPage.ets:771` — `读取 BOX 配置失败：`
-- `pages/SceneDetailPage.ets:871` — `正在智能刮削（自动尝试 `
-- `pages/SceneDetailPage.ets:871` — ` 个源）…`
-- `pages/SceneDetailPage.ets:892` — `正在用 `
-- `pages/SceneDetailPage.ets:892` — ` 刮削…`
-- `pages/SceneDetailPage.ets:927` — `刮削失败：`
-- `pages/SceneDetailPage.ets:935` — ` 个源均失败`
-- `pages/SceneDetailPage.ets:937` — `；`
-- `pages/SceneDetailPage.ets:937` — `：`
-- `pages/SceneDetailPage.ets:1232` — `，`
-- `pages/SceneDetailPage.ets:1232` — ` 个名字库里没有`
-- `pages/SceneDetailPage.ets:1235` — `，`
-- `pages/SceneDetailPage.ets:1235` — ` 个查询失败（可重试）`
-- `pages/SceneDetailPage.ets:1239` — `有 `
-- `pages/SceneDetailPage.ets:1239` — ` 个名字查询失败，可再点一次写回重试`
-- `pages/SceneDetailPage.ets:1243` — `写回失败：`
-- `pages/SceneDetailPage.ets:1327` — `清除失败：`
-- `pages/SceneDetailPage.ets:1352` — `已收藏`
-- `pages/SceneDetailPage.ets:1360` — `操作失败：`
-- `pages/SceneDetailPage.ets:1375` — `会与「`
-- `pages/SceneDetailPage.ets:1376` — `」合并：刮削更完整的那条留作主文件，另一条随后被删除。此操作不可撤销。`
-- `pages/SceneDetailPage.ets:1479` — `已合并到：`
-- `pages/SceneDetailPage.ets:1485` — `合并失败：`
-- `pages/SceneDetailPage.ets:1506` — `设置失败：`
-- `pages/SceneDetailPage.ets:1787` — `演员 (`
-- `pages/SceneDetailPage.ets:1835` — `标签 (`
-- `pages/SceneDetailPage.ets:1883` — `集合 (`
-- `pages/SceneDetailPage.ets:2009` — `已新建工作室：`
-- `pages/SceneDetailPage.ets:2022` — `已新建演员：`
-- `pages/SceneDetailPage.ets:2035` — `已新建标签：`
-- `pages/SceneDetailPage.ets:2042` — `新建失败：`
-- `pages/SceneDetailPage.ets:2100` — `（`
-- `pages/SceneDetailPage.ets:2100` — `）`
-- `pages/SceneDetailPage.ets:2175` — `选择集合（`
-- `pages/SceneDetailPage.ets:2175` — `）`
-- `pages/SceneDetailPage.ets:2517` — `来源：`
-- `pages/SceneDetailPage.ets:2678` — `打开链接失败：`
-- `pages/SceneDetailPage.ets:2692` — `已复制：`
-- `pages/SceneDetailPage.ets:2694` — `复制失败：`
-- `pages/SceneDetailPage.ets:2697` — `复制失败：`
-- `pages/SceneDetailPage.ets:2971` — `所属集合 (`
-- `pages/SceneDetailPage.ets:2999` — `演员 (`
-- `pages/SceneDetailPage.ets:3035` — `标签 (`
-- `pages/SceneDetailPage.ets:3087` — `文件（`
-- `pages/SceneDetailPage.ets:3087` — ` 个）`
-- `pages/SceneDetailPage.ets:3140` — `修改时间  `
+- `pages/SceneDetailPage.ets:455` — `删除失败：`
+- `pages/SceneDetailPage.ets:463` — `评分失败：`
+- `pages/SceneDetailPage.ets:546` — `保存失败：`
+- `pages/SceneDetailPage.ets:569` — `字段已保存，集合保存失败：`
+- `pages/SceneDetailPage.ets:614` — `加载失败：`
+- `pages/SceneDetailPage.ets:715` — `加载集合失败：`
+- `pages/SceneDetailPage.ets:757` — `加载列表失败：`
+- `pages/SceneDetailPage.ets:779` — `读取 BOX 配置失败：`
+- `pages/SceneDetailPage.ets:879` — `正在智能刮削（自动尝试 `
+- `pages/SceneDetailPage.ets:879` — ` 个源）…`
+- `pages/SceneDetailPage.ets:900` — `正在用 `
+- `pages/SceneDetailPage.ets:900` — ` 刮削…`
+- `pages/SceneDetailPage.ets:935` — `刮削失败：`
+- `pages/SceneDetailPage.ets:943` — ` 个源均失败`
+- `pages/SceneDetailPage.ets:945` — `；`
+- `pages/SceneDetailPage.ets:945` — `：`
+- `pages/SceneDetailPage.ets:1240` — `，`
+- `pages/SceneDetailPage.ets:1240` — ` 个名字库里没有`
+- `pages/SceneDetailPage.ets:1243` — `，`
+- `pages/SceneDetailPage.ets:1243` — ` 个查询失败（可重试）`
+- `pages/SceneDetailPage.ets:1247` — `有 `
+- `pages/SceneDetailPage.ets:1247` — ` 个名字查询失败，可再点一次写回重试`
+- `pages/SceneDetailPage.ets:1251` — `写回失败：`
+- `pages/SceneDetailPage.ets:1335` — `清除失败：`
+- `pages/SceneDetailPage.ets:1360` — `已收藏`
+- `pages/SceneDetailPage.ets:1368` — `操作失败：`
+- `pages/SceneDetailPage.ets:1383` — `会与「`
+- `pages/SceneDetailPage.ets:1384` — `」合并：刮削更完整的那条留作主文件，另一条随后被删除。此操作不可撤销。`
+- `pages/SceneDetailPage.ets:1449` — `已合并到：`
+- `pages/SceneDetailPage.ets:1461` — `合并失败：`
+- `pages/SceneDetailPage.ets:1482` — `设置失败：`
+- `pages/SceneDetailPage.ets:1763` — `演员 (`
+- `pages/SceneDetailPage.ets:1811` — `标签 (`
+- `pages/SceneDetailPage.ets:1859` — `集合 (`
+- `pages/SceneDetailPage.ets:1985` — `已新建工作室：`
+- `pages/SceneDetailPage.ets:1998` — `已新建演员：`
+- `pages/SceneDetailPage.ets:2011` — `已新建标签：`
+- `pages/SceneDetailPage.ets:2018` — `新建失败：`
+- `pages/SceneDetailPage.ets:2076` — `（`
+- `pages/SceneDetailPage.ets:2076` — `）`
+- `pages/SceneDetailPage.ets:2151` — `选择集合（`
+- `pages/SceneDetailPage.ets:2151` — `）`
+- `pages/SceneDetailPage.ets:2493` — `来源：`
+- `pages/SceneDetailPage.ets:2654` — `打开链接失败：`
+- `pages/SceneDetailPage.ets:2668` — `已复制：`
+- `pages/SceneDetailPage.ets:2670` — `复制失败：`
+- `pages/SceneDetailPage.ets:2673` — `复制失败：`
+- `pages/SceneDetailPage.ets:2947` — `所属集合 (`
+- `pages/SceneDetailPage.ets:2975` — `演员 (`
+- `pages/SceneDetailPage.ets:3011` — `标签 (`
+- `pages/SceneDetailPage.ets:3063` — `文件（`
+- `pages/SceneDetailPage.ets:3063` — ` 个）`
+- `pages/SceneDetailPage.ets:3116` — `修改时间  `
 
 ### `pages/PerformerDetailPage.ets`（36 处）
 
@@ -1484,26 +1489,26 @@
 - `pages/DedupePage.ets:87` — `扫描失败：`
 - `pages/DedupePage.ets:226` — `时长 `
 - `pages/DedupePage.ets:231` — `大小 `
-- `pages/DedupePage.ets:300` — `已删除 `
-- `pages/DedupePage.ets:300` — ` 条重复项`
-- `pages/DedupePage.ets:303` — `删除失败：`
-- `pages/DedupePage.ets:324` — `已合并 `
-- `pages/DedupePage.ets:324` — ` 条到所选保留项`
-- `pages/DedupePage.ets:326` — `合并失败：`
-- `pages/DedupePage.ets:365` — ` 秒`
-- `pages/DedupePage.ets:478` — `第 `
-- `pages/DedupePage.ets:478` — ` 组`
-- `pages/DedupePage.ets:481` — ` 条`
-- `pages/DedupePage.ets:498` — `保留：`
-- `pages/DedupePage.ets:628` — `保留《`
-- `pages/DedupePage.ets:628` — `》，删除其余 `
-- `pages/DedupePage.ets:628` — ` 条`
-- `pages/DedupePage.ets:645` — `共 `
-- `pages/DedupePage.ets:645` — ` 组 · 显示 `
-- `pages/DedupePage.ets:646` — ` 组`
-- `pages/DedupePage.ets:647` — `（时长差隐藏 `
-- `pages/DedupePage.ets:647` — ` 组）`
-- `pages/DedupePage.ets:648` — `　点封面选保留，长按看详情`
+- `pages/DedupePage.ets:305` — `已删除 `
+- `pages/DedupePage.ets:305` — ` 条重复项`
+- `pages/DedupePage.ets:308` — `删除失败：`
+- `pages/DedupePage.ets:334` — `已合并 `
+- `pages/DedupePage.ets:334` — ` 条到所选保留项`
+- `pages/DedupePage.ets:336` — `合并失败：`
+- `pages/DedupePage.ets:375` — ` 秒`
+- `pages/DedupePage.ets:488` — `第 `
+- `pages/DedupePage.ets:488` — ` 组`
+- `pages/DedupePage.ets:491` — ` 条`
+- `pages/DedupePage.ets:508` — `保留：`
+- `pages/DedupePage.ets:638` — `保留《`
+- `pages/DedupePage.ets:638` — `》，删除其余 `
+- `pages/DedupePage.ets:638` — ` 条`
+- `pages/DedupePage.ets:655` — `共 `
+- `pages/DedupePage.ets:655` — ` 组 · 显示 `
+- `pages/DedupePage.ets:656` — ` 组`
+- `pages/DedupePage.ets:657` — `（时长差隐藏 `
+- `pages/DedupePage.ets:657` — ` 组）`
+- `pages/DedupePage.ets:658` — `　点封面选保留，长按看详情`
 
 ### `pages/PerformerListPage.ets`（23 处）
 
