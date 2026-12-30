@@ -412,6 +412,7 @@ class Scene {
         title: title,
         details: details,
         date: date,
+        createdAt: createdAt,
         rating100: rating100,
         oCounter: oCounter,
         duration: duration,
@@ -421,6 +422,7 @@ class Scene {
         performers: performers,
         tags: tags,
         paths: paths,
+        cover: cover,
         files: files,
         captions: captions,
       );

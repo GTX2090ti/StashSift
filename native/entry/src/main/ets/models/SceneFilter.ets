@@ -113,7 +113,9 @@ export class SceneFilterState {
     const parts: string[] = []
 
     if (this.rating100 > 0) {
-      parts.push('"rating100":{"value":' + this.rating100.toString() + ',"modifier":"GREATER_THAN"}')
+      // GREATER_THAN 是严格大于：value 减 1 才表达「≥ rating100」，
+      // 否则边界值被排除、且「5.0」（>100）永远匹配不到任何短片
+      parts.push('"rating100":{"value":' + (this.rating100 - 1).toString() + ',"modifier":"GREATER_THAN"}')
     }
 
     if (this.durationMin > 0 && this.durationMax > 0) {

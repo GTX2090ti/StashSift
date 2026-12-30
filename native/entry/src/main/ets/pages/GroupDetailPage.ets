@@ -169,20 +169,29 @@ struct GroupDetailPage {
     this.refreshing = false
   }
 
+  /** 翻页在途守卫：onReachEnd 会连续触发，避免并发重复请求 */
+  private moreLoading: boolean = false
+
   private async more(): Promise<void> {
-    if (!this.hasMore || this.refreshing) {
+    if (!this.hasMore || this.refreshing || this.moreLoading) {
       return
     }
-    const sf: string = '{"groups":{"value":[' + JSON.stringify(this.groupId) + '],"modifier":"INCLUDES"}}'
-    const raw: SceneDto[] = await this.api().findScenesFiltered(this.page, 24, '', 'date', 'DESC', sf)
-    const list: Scene[] = Scene.listFromDto(raw)
-    const merged: Scene[] = this.scenes.slice()
-    for (let i = 0; i < list.length; i++) {
-      merged.push(list[i])
+    this.moreLoading = true
+    try {
+      const sf: string = '{"groups":{"value":[' + JSON.stringify(this.groupId) + '],"modifier":"INCLUDES"}}'
+      const raw: SceneDto[] = await this.api().findScenesFiltered(this.page, 24, '', 'date', 'DESC', sf)
+      const list: Scene[] = Scene.listFromDto(raw)
+      const merged: Scene[] = this.scenes.slice()
+      for (let i = 0; i < list.length; i++) {
+        merged.push(list[i])
+      }
+      this.scenes = merged
+      this.hasMore = list.length >= 24
+      this.page = this.page + 1
+    } catch (e) {
+      this.say('加载下一页失败：' + (e as Error).message)
     }
-    this.scenes = merged
-    this.hasMore = list.length >= 24
-    this.page = this.page + 1
+    this.moreLoading = false
   }
 
   /* ---------------- 展示辅助 ---------------- */

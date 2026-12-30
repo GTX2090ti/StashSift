@@ -220,7 +220,10 @@ struct FantiaPage {
     this.status = '写回中…'
     const api = new StashApi(AppSettings.instance.baseUrl, AppSettings.instance.apiKey)
 
-    // 1) 读当前值
+    // 1) 读当前值：评分/整理状态必须透传，读不到就放弃写回（避免覆盖已有数据）
+    let curRating: number = 0
+    let curOrganized: boolean = false
+    let readOk: boolean = false
     let curTitle: string = ''
     let curDetails: string = ''
     let curDate: string = ''
@@ -233,6 +236,10 @@ struct FantiaPage {
     try {
       const cur: SceneDto | null = await api.findScene(this.sceneId)
       if (cur !== null && cur !== undefined) {
+        readOk = true
+        const rv: number | undefined = cur.rating100
+        curRating = (rv === undefined || rv === null) ? 0 : rv
+        curOrganized = cur.organized === true
         curTitle = this.str(cur.title)
         curDetails = this.str(cur.details)
         curDate = this.str(cur.date)
@@ -273,6 +280,12 @@ struct FantiaPage {
     } catch (e) {
       hilog.warn(0x0000, 'StashSift-Fantia', 'read scene failed: %{public}s', (e as Error).message)
     }
+    if (!readOk) {
+      this.statusError = true
+      this.status = '无法读取短片当前元数据，已放弃写回（避免覆盖已有数据），请重试'
+      this.busy = false
+      return
+    }
 
     // 2) 基础字段：标题可覆盖（相同＝重复不写），其它只补空
     const scrapedTitle: string = this.rTitle.trim()
@@ -296,7 +309,7 @@ struct FantiaPage {
       }
     }
     try {
-      const ok: boolean = await api.updateScene(this.sceneId, 0, false,
+      const ok: boolean = await api.updateScene(this.sceneId, curRating, curOrganized,
         fTitle, fDetails, fDate, fCode, fDirector, coverPayload)
       if (!ok) {
         this.statusError = true

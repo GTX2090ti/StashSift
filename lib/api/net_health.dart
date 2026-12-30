@@ -4,10 +4,17 @@ import 'dart:io';
 import 'package:http/http.dart' as http;
 
 import 'net_log.dart';
+import 'stash_api.dart' show ApiException;
 
 /// 是否为「链路层」失败：只有这类失败才值得重建会话 / 重新选路
 /// （业务错误 HTTP 401 / GraphQL errors / 解析失败说明链路是通的，换地址也没用）。
 bool isConnectivity(Object e) {
+  // _queryOnce 会把链路异常包装成 ApiException（保留 cause），先解包再判定；
+  // 否则重试 / 重建会话 / NetHealth 自愈对超时与连接错误永远不生效。
+  if (e is ApiException) {
+    final c = e.cause;
+    return c != null && isConnectivity(c);
+  }
   if (e is TimeoutException) return true;
   if (e is SocketException) return true;
   if (e is HandshakeException) return true;

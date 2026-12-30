@@ -492,7 +492,8 @@ struct ScrapePage {
     this.status = '写回中…'
     const api = new StashApi(AppSettings.instance.baseUrl, AppSettings.instance.apiKey)
 
-    // 1) 读当前短片：已有内容的字段一律不覆盖
+    // 1) 读当前短片：已有内容的字段一律不覆盖；读不到就放弃写回（避免清零评分/覆盖已有数据）
+    let readOk: boolean = false
     let rating: number = 0
     let organized: boolean = false
     let curTitle: string = ''
@@ -507,6 +508,7 @@ struct ScrapePage {
     try {
       const cur: SceneDto | null = await api.findScene(this.sceneId)
       if (cur !== null && cur !== undefined) {
+        readOk = true
         const rv: number | undefined = cur.rating100
         rating = (rv === undefined || rv === null) ? 0 : rv
         organized = cur.organized === true
@@ -549,6 +551,12 @@ struct ScrapePage {
       }
     } catch (e) {
       hilog.warn(0x0000, 'StashSift-Scrape', 'read scene failed: %{public}s', (e as Error).message)
+    }
+    if (!readOk) {
+      this.statusError = true
+      this.status = '无法读取短片当前元数据，已放弃写回（避免覆盖已有数据），请重试'
+      this.busy = false
+      return
     }
 
     // 2) 基础字段：标题允许用刮削结果覆盖（与现有完全相同＝重复，不写）；其余只补空

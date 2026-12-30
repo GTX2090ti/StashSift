@@ -305,15 +305,9 @@ class _DuplicatePageState extends State<DuplicatePage> {
                         color: theme.colorScheme.surfaceContainerHighest,
                         child: const Icon(Icons.movie_outlined, size: 18),
                       )
-                    : Image.network(
-                        cover,
-                        fit: BoxFit.cover,
-                        errorBuilder: (_, __, ___) => Container(
-                          color: theme.colorScheme.surfaceContainerHighest,
-                          child: const Icon(Icons.broken_image_outlined,
-                              size: 16),
-                        ),
-                      ),
+                    // 必须带 ApiKey 请求头并归一化地址：裸 Image.network 在
+                    // 开启鉴权的服务器上恒 401 裂图
+                    : AuthImage(rawPath: cover, radius: 6),
               ),
             ),
             const SizedBox(width: 10),

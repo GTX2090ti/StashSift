@@ -108,6 +108,9 @@ struct SceneDetailPage {
   @State wTags: boolean = true
   /** 正在写回候选（避免重复提交） */
   @State boxApplyBusy: boolean = false
+  /** 提交短片草稿 / 指纹到 BOX 源 */
+  @State submitBusy: boolean = false
+  @State draftUrl: string = ''
   @State isFav: boolean = false
   /** 收藏按钮按压态（缩放 + 变淡，松手回弹） */
   @State favPressed: boolean = false
@@ -790,6 +793,76 @@ struct SceneDetailPage {
     this.candidatePicked = -1
     this.identifyError = ''
     this.identifyMode = true
+  }
+
+  /** 当前选中的具体 BOX 源（智能模式不能提交，必须选定一个源） */
+  private selectedBox(): StashBoxSource | null {
+    if (this.boxSmart || this.boxSelectedIdx < 0 || this.boxSelectedIdx >= this.stashBoxes.length) {
+      return null
+    }
+    const box: StashBoxSource = this.stashBoxes[this.boxSelectedIdx]
+    return box === undefined || box === null ? null : box
+  }
+
+  /** 把当前短片作为草稿提交到 BOX 源，返回草稿链接供到站点继续确认 */
+  private async onSubmitBoxDraft(): Promise<void> {
+    if (this.submitBusy) {
+      return
+    }
+    const box: StashBoxSource | null = this.selectedBox()
+    if (box === null) {
+      this.identifyError = '请先选择一个具体的 BOX 源（智能模式不支持提交）'
+      return
+    }
+    this.submitBusy = true
+    this.identifyError = ''
+    this.draftUrl = ''
+    try {
+      const url: string = await this.api().submitStashBoxSceneDraft(this.sceneId, box.endpoint)
+      if (url.length > 0) {
+        this.draftUrl = url
+        this.say('草稿已提交到 ' + box.name)
+      } else {
+        this.identifyError = '提交完成，但服务端未返回草稿链接'
+      }
+    } catch (e) {
+      this.identifyError = '提交草稿失败：' + (e as Error).message
+    }
+    this.submitBusy = false
+  }
+
+  /** 把当前短片指纹提交到 BOX 源，用于关联站点上已有的条目 */
+  private async onSubmitBoxFingerprints(): Promise<void> {
+    if (this.submitBusy) {
+      return
+    }
+    const box: StashBoxSource | null = this.selectedBox()
+    if (box === null) {
+      this.identifyError = '请先选择一个具体的 BOX 源（智能模式不支持提交）'
+      return
+    }
+    this.submitBusy = true
+    this.identifyError = ''
+    try {
+      const ok: boolean = await this.api().submitStashBoxFingerprints([this.sceneId], box.endpoint)
+      this.say(ok ? ('指纹已提交到 ' + box.name) : '提交失败：服务端未确认')
+    } catch (e) {
+      this.identifyError = '提交指纹失败：' + (e as Error).message
+    }
+    this.submitBusy = false
+  }
+
+  /** 打开 BOX 草稿链接；打不开时降级为复制到剪贴板 */
+  private async openDraftUrl(): Promise<void> {
+    const url: string = this.draftUrl
+    if (url.length === 0) {
+      return
+    }
+    const ctx = getContext(this) as common.UIAbilityContext
+    const ok: boolean = await openInBrowser(ctx, url)
+    if (!ok) {
+      this.copyText(url)
+    }
   }
 
   /** 智能刮削：单个 BOX 源的一次尝试（空列表=未命中；异常=失败，保留原因） */
@@ -2400,6 +2473,71 @@ struct SceneDetailPage {
           .backgroundColor(this.identifyBusy ? this.theme.textSecondary : this.theme.brandColor)
           .borderRadius(RADIUS_CHIP).padding({ top: 9, bottom: 9 })
           .margin({ top: GAP_M })
+      }
+
+      // 提交到 BOX：草稿 / 指纹，需选定具体源
+      Text('提交到 BOX（需选定具体源）')
+        .fontSize(11).fontColor(this.theme.textSecondary).width('100%').margin({ top: GAP_M })
+      Row() {
+        Pressable({
+          onTap: () => {
+            this.onSubmitBoxDraft()
+          },
+          haptic: true,
+          weight: 1
+        }) {
+          Text(this.submitBusy ? '提交中…' : '提交草稿')
+            .fontSize(12).fontColor(this.theme.brandColor)
+            .width('100%').textAlign(TextAlign.Center)
+            .backgroundColor(this.theme.chipBg)
+            .borderRadius(RADIUS_CHIP).padding({ top: 8, bottom: 8 })
+        }
+        Pressable({
+          onTap: () => {
+            this.onSubmitBoxFingerprints()
+          },
+          haptic: true,
+          weight: 1
+        }) {
+          Text('提交指纹')
+            .fontSize(12).fontColor(this.theme.brandColor)
+            .width('100%').textAlign(TextAlign.Center)
+            .backgroundColor(this.theme.chipBg)
+            .borderRadius(RADIUS_CHIP).padding({ top: 8, bottom: 8 })
+            .margin({ left: GAP_S })
+        }
+      }
+      .width('100%')
+
+      if (this.draftUrl.length > 0) {
+        Row() {
+          Pressable({
+            onTap: () => {
+              this.openDraftUrl()
+            },
+            haptic: true,
+            weight: 1
+          }) {
+            Text(this.draftUrl)
+              .fontSize(11).fontColor(this.theme.brandColor)
+              .width('100%').maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+          }
+          Pressable({
+            onTap: () => {
+              this.copyText(this.draftUrl)
+            },
+            haptic: true
+          }) {
+            Text('复制链接')
+              .fontSize(11).fontColor(this.theme.textSecondary)
+              .margin({ left: GAP_S })
+          }
+        }
+        .width('100%').alignItems(VerticalAlign.Center)
+        .padding({ left: 10, right: 10, top: 8, bottom: 8 })
+        .backgroundColor(this.theme.chipBg).borderRadius(RADIUS_CHIP)
+        .margin({ top: GAP_S })
       }
 
       if (this.identifyError.length > 0) {

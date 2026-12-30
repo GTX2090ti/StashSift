@@ -10,7 +10,11 @@ import 'net_log.dart';
 
 class ApiException implements Exception {
   final String message;
-  ApiException(this.message);
+
+  /// 原始异常（链路层失败时保留 TimeoutException / SocketException 等），
+  /// 供 isConnectivity 判定是否值得重试 / 重建会话 / 触发选路自愈。
+  final Object? cause;
+  ApiException(this.message, {this.cause});
 
   @override
   String toString() => message;
@@ -84,7 +88,7 @@ class StashApi {
       resp = await ApiSession.instance.client
           .post(_endpoint, headers: _headers, body: body)
           .timeout(timeout ?? const Duration(seconds: 10));
-    } on TimeoutException {
+    } on TimeoutException catch (e) {
       NetLog.instance.record(
           category: 'Network',
           level: 'ERROR',
@@ -93,7 +97,8 @@ class StashApi {
           method: 'POST',
           url: _endpoint.toString(),
           ms: sw.elapsedMilliseconds);
-      throw ApiException('连接超时');
+      // 保留原始异常：外层 isConnectivity 据此判定链路失败并重试/自愈
+      throw ApiException('连接超时', cause: e);
     } catch (e) {
       NetLog.instance.record(
           category: 'Network',
@@ -103,7 +108,7 @@ class StashApi {
           method: 'POST',
           url: _endpoint.toString(),
           ms: sw.elapsedMilliseconds);
-      throw ApiException('网络错误: $e');
+      throw ApiException('网络错误: $e', cause: e);
     }
     if (resp.statusCode != 200) {
       // 尽力带出服务端返回的具体错误信息（GraphQL errors / message / body 片段）。
@@ -1549,13 +1554,14 @@ class StashApi {
       input['date'] = s.date;
       changed++;
     }
-    // 本地现状：工作室保留判断与标签并入都依赖它
+    // 本地现状：工作室保留判断与标签并入都依赖它。
+    // 读失败必须中止写回：否则标签「并集」退化为仅刮削集合（清空已有标签），
+    // keepOriginalStudio 也会因 cur=null 失效而覆盖原工作室。
     Scene? cur;
     if (s.studio != null || s.tags.isNotEmpty) {
-      try {
-        cur = await findScene(targetId);
-      } catch (_) {
-        // 查询失败时按原逻辑写入，不阻塞削刮
+      cur = await findScene(targetId);
+      if (cur == null) {
+        throw ApiException('无法读取短片当前元数据，已放弃写回（避免覆盖已有数据）');
       }
     }
     if (s.studio != null) {
@@ -1617,12 +1623,15 @@ class StashApi {
       }
     }
 
-    // 本地现状：名字保留判断与标签并入都依赖它
+    // 本地现状：名字保留判断与标签并入都依赖它。
+    // 读失败必须中止写回：否则标签「并集」退化为仅刮削集合（清空已有标签），
+    // keepOriginalName 也会因 local=null 失效而把演员改名。
     Performer? local;
     if ((writeName && keepOriginalName) || p.tags.isNotEmpty) {
-      try {
-        local = await findPerformer(targetId);
-      } catch (_) {}
+      local = await findPerformer(targetId);
+      if (local == null) {
+        throw ApiException('无法读取演员当前元数据，已放弃写回（避免覆盖已有数据）');
+      }
     }
 
     // writeName=false 用于名字与库中已有演员冲突时跳过名字字段

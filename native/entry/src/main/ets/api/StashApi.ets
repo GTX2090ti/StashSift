@@ -765,9 +765,8 @@ export class StashApi {
     const input: string = '{"id":' + JSON.stringify(id) +
       ',"studio_id":null,"performer_ids":[],"tag_ids":[],"urls":[]}'
     const text: string = await this.query(m, '{"input":' + input + '}', 15000)
-    const env = JSON.parse(text) as Record<string, Object>
-    const data = env['data']
-    return data !== undefined && data !== null
+    // GraphQL errors 必须抛出：HTTP 200 + errors 时 data 可能仍存在，不能只看 data
+    return this.mutationOk(text, 'sceneUpdate')
   }
   /** 设置短片的演员（覆盖） */
   async setScenePerformers(sceneId: string, performerIds: string[]): Promise<boolean> {
@@ -776,9 +775,8 @@ export class StashApi {
     const input: string = '{"id":' + JSON.stringify(sceneId) +
       ',"performer_ids":' + JSON.stringify(performerIds) + '}'
     const text: string = await this.query(m, '{"input":' + input + '}', 15000)
-    const env = JSON.parse(text) as Record<string, Object>
-    const data = env['data']
-    return data !== undefined && data !== null
+    // GraphQL errors 必须抛出：HTTP 200 + errors 时 data 可能仍存在，不能只看 data
+    return this.mutationOk(text, 'sceneUpdate')
   }
 
   /** 设置短片的工作室 */
@@ -788,9 +786,8 @@ export class StashApi {
     const input: string = '{"id":' + JSON.stringify(sceneId) +
       ',"studio_id":' + JSON.stringify(studioId) + '}'
     const text: string = await this.query(m, '{"input":' + input + '}', 15000)
-    const env = JSON.parse(text) as Record<string, Object>
-    const data = env['data']
-    return data !== undefined && data !== null
+    // GraphQL errors 必须抛出：HTTP 200 + errors 时 data 可能仍存在，不能只看 data
+    return this.mutationOk(text, 'sceneUpdate')
   }
 
   /** 设置短片所属集合（覆盖） */
@@ -802,9 +799,8 @@ export class StashApi {
       'mutation UpdateScene($input: SceneUpdateInput!) { sceneUpdate(input: $input) { id } }'
     const input: string = '{"id":' + JSON.stringify(sceneId) + ',"groups":' + arr + '}'
     const text: string = await this.query(m, '{"input":' + input + '}', 15000)
-    const env = JSON.parse(text) as Record<string, Object>
-    const data = env['data']
-    return data !== undefined && data !== null
+    // GraphQL errors 必须抛出：HTTP 200 + errors 时 data 可能仍存在，不能只看 data
+    return this.mutationOk(text, 'sceneUpdate')
   }
 
   /** 批量查询若干短片已属的集合 id */
@@ -856,9 +852,8 @@ export class StashApi {
     const input: string = '{"id":' + JSON.stringify(sceneId) +
       ',"tag_ids":' + JSON.stringify(tagIds) + '}'
     const text: string = await this.query(m, '{"input":' + input + '}', 15000)
-    const env = JSON.parse(text) as Record<string, Object>
-    const data = env['data']
-    return data !== undefined && data !== null
+    // GraphQL errors 必须抛出：HTTP 200 + errors 时 data 可能仍存在，不能只看 data
+    return this.mutationOk(text, 'sceneUpdate')
   }
   async findScenesByPerformer(
     performerId: string, page: number, perPage: number, q: string = ''
@@ -1196,9 +1191,8 @@ export class StashApi {
     const input: string = '{"ids":' + idArr + ',"tag_ids":{"ids":[' +
       JSON.stringify(tagId) + '],"mode":"' + (favorite ? 'ADD' : 'REMOVE') + '"},' + cf + '}'
     const text: string = await this.query(m, '{"input":' + input + '}', 60000)
-    const env = JSON.parse(text) as Record<string, Object>
-    const data = env['data']
-    return data !== undefined && data !== null
+    // GraphQL errors 必须抛出：HTTP 200 + errors 时 data 可能仍存在，不能只看 data
+    return this.mutationOk(text, 'bulkSceneUpdate')
   }
 
   async updatePerformerFavorite(id: string, favorite: boolean): Promise<boolean> {    const gq: string =
@@ -1206,7 +1200,8 @@ export class StashApi {
     const vars: string = '{"input":{"id":' + JSON.stringify(id) +
       ',"favorite":' + (favorite ? 'true' : 'false') + '}}'
     const text: string = await this.query(gq, vars, 15000)
-    return text.length > 0
+    // GraphQL errors 必须抛出：HTTP 200 + errors 时不能按成功处理
+    return this.mutationOk(text, 'performerUpdate')
   }
 
   /** 演员评分 */
@@ -1216,7 +1211,8 @@ export class StashApi {
     const vars: string = '{"input":{"id":' + JSON.stringify(id) +
       ',"rating100":' + rating100.toString() + '}}'
     const text: string = await this.query(gq, vars, 15000)
-    return text.length > 0
+    // GraphQL errors 必须抛出：HTTP 200 + errors 时不能按成功处理
+    return this.mutationOk(text, 'performerUpdate')
   }
 
   /** 工作室列表 */
@@ -1528,12 +1524,14 @@ export class StashApi {
     // 带封面时要下载 + 缩放 + 落盘，15s 不够
     const ms: number = cv.length > 0 ? 60000 : 15000
     const text: string = await this.query(m, '{"input":' + input + '}', ms)
+    // GraphQL errors 必须抛出；sceneUpdate 为 null 也算失败（HTTP 200 不代表写成功）
+    this.throwIfErrors(text)
     const env = JSON.parse(text) as SceneUpdateEnvelope
     const data: SceneUpdateData | undefined = env.data
-    if (data === undefined) {
+    if (data === undefined || data === null) {
       return false
     }
-    return data.sceneUpdate !== undefined
+    return data.sceneUpdate !== undefined && data.sceneUpdate !== null
   }
 
 
@@ -2141,12 +2139,14 @@ export class StashApi {
     const input: string = '{"id":' + JSON.stringify(sceneId) +
       ',"primary_file_id":' + JSON.stringify(fileId) + '}'
     const text: string = await this.query(m, '{"input":' + input + '}', 15000)
+    // GraphQL errors 必须抛出；sceneUpdate 为 null 也算失败
+    this.throwIfErrors(text)
     const env = JSON.parse(text) as SceneUpdateEnvelope
     const data: SceneUpdateData | undefined = env.data
-    if (data === undefined) {
+    if (data === undefined || data === null) {
       return false
     }
-    return data.sceneUpdate !== undefined
+    return data.sceneUpdate !== undefined && data.sceneUpdate !== null
   }
   /** 已安装的刮削器包 */
   async installedScraperPackages(): Promise<PackageDto[]> {
@@ -2244,7 +2244,8 @@ export class StashApi {
   async resetScenePlayCount(id: string): Promise<boolean> {
     const m: string = 'mutation SceneResetPlayCount($id: ID!) { sceneResetPlayCount(id: $id) }'
     const text: string = await this.query(m, '{"id":' + JSON.stringify(id) + '}', 15000)
-    return text.length > 0
+    // GraphQL errors 必须抛出：HTTP 200 + errors 时不能按成功处理
+    return this.mutationOk(text, 'sceneResetPlayCount')
   }
 
   /** 任务队列；队列空时服务端返回 jobQueue: null（不是空数组），统一按空数组处理 */
@@ -2553,7 +2554,8 @@ export class StashApi {
     const m: string =
       'mutation BulkSceneUpdate($input: BulkSceneUpdateInput!) { bulkSceneUpdate(input: $input) { id } }'
     const text: string = await this.query(m, '{"input":' + input + '}', 60000)
-    return text.length > 0
+    // GraphQL errors 必须抛出：HTTP 200 + errors 时不能按成功处理
+    return this.mutationOk(text, 'bulkSceneUpdate')
   }
 
   /** 批量改标签（mode: ADD / REMOVE / SET） */
@@ -2581,14 +2583,25 @@ export class StashApi {
     const m: string =
       'mutation BulkSceneUpdate($input: BulkSceneUpdateInput!) { bulkSceneUpdate(input: $input) { id } }'
     const text: string = await this.query(m, '{"input":' + input + '}', 60000)
-    return text.length > 0
+    // GraphQL errors 必须抛出：HTTP 200 + errors 时不能按成功处理
+    return this.mutationOk(text, 'bulkSceneUpdate')
   }
 
-  /** 触发扫描 */
+  /** 触发扫描；paths 非空时只扫指定目录，rescan=true 强制重扫 */
   async metadataScan(paths: string[], rescan: boolean): Promise<boolean> {
-    const gq: string = 'mutation { metadataScan(input: {}) }'
+    let input: string = '{'
+    const fields: string[] = []
+    if (paths.length > 0) {
+      fields.push('"paths":' + JSON.stringify(paths))
+    }
+    if (rescan) {
+      fields.push('"rescan":true')
+    }
+    input = input + fields.join(',') + '}'
+    const gq: string = 'mutation { metadataScan(input: ' + input + ') }'
     const text: string = await this.query(gq, '{}', 20000)
-    return text.length > 0
+    // GraphQL errors 必须抛出：HTTP 200 + errors 时不能按成功处理
+    return this.mutationOk(text, 'metadataScan')
   }
 
   /** 生成封面（按短片 ID） */
@@ -2604,7 +2617,8 @@ export class StashApi {
     const gq: string =
       'mutation($sceneIDs: [ID!]!) { metadataGenerate(input: { covers: true, sceneIDs: $sceneIDs }) }'
     const text: string = await this.query(gq, '{"sceneIDs":' + ids + '}', 30000)
-    return text.length > 0
+    // GraphQL errors 必须抛出：HTTP 200 + errors 时不能按成功处理
+    return this.mutationOk(text, 'metadataGenerate')
   }
 
   /* ============ 去重 / 合并 / 识别 / 插件 / 标签集合详情 ============ */
@@ -2718,6 +2732,75 @@ export class StashApi {
         nm === undefined || nm === null ? (ep as string) : nm as string, ep as string))
     }
     return out
+  }
+
+  /** 工作室层级树：一次取回全量工作室及其父工作室，供列表页构建树视图 */
+  async findStudiosTree(): Promise<StudioDto[]> {
+    const gq: string =
+      'query FindStudiosTree($filter: FindFilterType!) { findStudios(filter: $filter) { studios {' +
+      ' id name image_path scene_count rating100 favorite details parent_studio { id name } } } }'
+    const vars: string = '{"filter":{"page":1,"per_page":1000,"sort":"name","direction":"ASC"}}'
+    const text: string = await this.query(gq, vars, 20000)
+    this.throwIfErrors(text)
+    const env = JSON.parse(text) as Record<string, Object>
+    const data = env['data'] as Record<string, Object> | undefined
+    if (data === undefined || data === null) {
+      return []
+    }
+    const payload = data['findStudios'] as Record<string, Object> | undefined
+    if (payload === undefined || payload === null) {
+      return []
+    }
+    const list = payload['studios'] as Object[] | undefined
+    return list === undefined || list === null ? [] : list as StudioDto[]
+  }
+
+  /** 把短片作为草稿提交到指定 stash-box；返回草稿链接。
+   * 上游该 mutation 返回 String 标量（草稿 URL），不是带 id 的对象，
+   * 不能走 mutationId（对字符串取 ['id'] 恒为 undefined，链接永远拿不到）。 */
+  async submitStashBoxSceneDraft(id: string, stashBoxEndpoint: string): Promise<string> {
+    const gq: string =
+      'mutation SubmitStashBoxSceneDraft($input: StashBoxDraftSubmissionInput!) {' +
+      ' submitStashBoxSceneDraft(input: $input) }'
+    const vars: string = '{"input":{"id":' + JSON.stringify(id) +
+      ',"stash_box_endpoint":' + JSON.stringify(stashBoxEndpoint) + '}}'
+    const text: string = await this.query(gq, vars, 60000)
+    this.throwIfErrors(text)
+    const env = JSON.parse(text) as Record<string, Object>
+    const data = env['data']
+    if (data === undefined || data === null) {
+      return ''
+    }
+    const url: Object | undefined = (data as Record<string, Object>)['submitStashBoxSceneDraft']
+    return url === undefined || url === null ? '' : url as string
+  }
+
+  /** 把短片指纹提交到指定 stash-box，用于关联该站已有条目 */
+  async submitStashBoxFingerprints(sceneIds: string[], stashBoxEndpoint: string): Promise<boolean> {
+    if (sceneIds.length === 0) {
+      return false
+    }
+    let arr: string = '['
+    for (let i = 0; i < sceneIds.length; i++) {
+      if (i > 0) {
+        arr = arr + ','
+      }
+      arr = arr + JSON.stringify(sceneIds[i])
+    }
+    arr = arr + ']'
+    const gq: string =
+      'mutation SubmitStashBoxFingerprints($input: StashBoxFingerprintSubmissionInput!) {' +
+      ' submitStashBoxFingerprints(input: $input) }'
+    const vars: string = '{"input":{"scene_ids":' + arr +
+      ',"stash_box_endpoint":' + JSON.stringify(stashBoxEndpoint) + '}}'
+    const text: string = await this.query(gq, vars, 60000)
+    this.throwIfErrors(text)
+    const env = JSON.parse(text) as Record<string, Object>
+    const data = env['data'] as Record<string, Object> | undefined
+    if (data === undefined || data === null) {
+      return false
+    }
+    return data['submitStashBoxFingerprints'] === true
   }
 
   /**
@@ -2946,7 +3029,8 @@ export class StashApi {
     const gq: string = 'mutation En($m: BoolMap!) { setPluginsEnabled(enabledMap: $m) }'
     const vars: string = '{"m":{' + JSON.stringify(id) + ':' + (enabled ? 'true' : 'false') + '}}'
     const text: string = await this.query(gq, vars, 20000)
-    return text.length > 0
+    // GraphQL errors 必须抛出：HTTP 200 + errors 时不能按成功处理
+    return this.mutationOk(text, 'setPluginsEnabled')
   }
 
   /** 运行插件任务 */
@@ -2954,7 +3038,16 @@ export class StashApi {
     const gq: string =
       'mutation Run($pid: ID!, $t: String!) { runPluginTask(plugin_id: $pid, task_name: $t) }'
     const vars: string = '{"pid":' + JSON.stringify(pluginId) + ',"t":' + JSON.stringify(taskName) + '}'
-    return await this.query(gq, vars, 300000)
+    const text: string = await this.query(gq, vars, 300000)
+    // GraphQL errors 必须抛出：否则调用方会把失败当「已执行」
+    this.throwIfErrors(text)
+    const env = JSON.parse(text) as Record<string, Object>
+    const data = env['data']
+    if (data === undefined || data === null) {
+      return ''
+    }
+    const job: Object | undefined = (data as Record<string, Object>)['runPluginTask']
+    return job === undefined || job === null ? '' : job as string
   }
 
   /* ---------------- 批量编辑 / 删除 / 导出 ---------------- */
