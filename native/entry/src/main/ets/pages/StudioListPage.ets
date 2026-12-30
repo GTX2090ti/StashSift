@@ -398,7 +398,7 @@ struct StudioListPage {
         d.scene_count === undefined || d.scene_count === null ? 0 : d.scene_count,
         d.favorite === true, 0, hasKids))
       if (hasKids) {
-        if (this.collapsedIds.indexOf(id) < 0) {
+        if (!this.isCollapsed(id)) {
           this.walkTree(byParent, visited, id, 1, rows)
         } else {
           // 折叠隐藏的子树也要标 visited，否则会被当成孤儿补回顶层
@@ -427,6 +427,14 @@ struct StudioListPage {
     }
   }
 
+  /** 折叠判定：搜索态（keyword 非空）下视同全部展开，避免命中项被折叠祖先隐藏 */
+  private isCollapsed(id: string): boolean {
+    if (this.keyword.trim().length > 0) {
+      return false
+    }
+    return this.collapsedIds.indexOf(id) >= 0
+  }
+
   private walkTree(byParent: Map<string, StudioDto[]>, visited: Map<string, boolean>,
     parentId: string, depth: number, rows: StudioTreeNode[]): void {
     const bucket: StudioDto[] | undefined = byParent.get(parentId)
@@ -446,7 +454,7 @@ struct StudioListPage {
         d.scene_count === undefined || d.scene_count === null ? 0 : d.scene_count,
         d.favorite === true, depth, hasKids))
       if (hasKids) {
-        if (this.collapsedIds.indexOf(id) < 0) {
+        if (!this.isCollapsed(id)) {
           this.walkTree(byParent, visited, id, depth + 1, rows)
         } else {
           // 折叠隐藏的子树也要标 visited，否则会被孤儿兜底补回顶层
@@ -807,7 +815,7 @@ struct StudioListPage {
                 },
                 haptic: true
               }) {
-                SymbolGlyph(this.collapsedIds.indexOf(row.id) >= 0
+                SymbolGlyph(this.isCollapsed(row.id)
                   ? $r('sys.symbol.chevron_right') : $r('sys.symbol.chevron_down'))
                   .fontSize(12)
                   .fontColor([this.theme.textSecondary])
@@ -888,7 +896,7 @@ struct StudioListPage {
       Text(this.langVersion >= 0 ? '' : '').fontSize(0).height(0).width(0)
       GlassNavBar({
         title: L10n.translate('工作室'),
-        subtitle: '共 ' + this.items.length + ' 个',
+        subtitle: '共 ' + (this.treeMode ? this.treeCache.length : this.items.length) + ' 个',
         theme: this.theme,
         style: GlassStyle.REGULAR,
         showSearch: true,
